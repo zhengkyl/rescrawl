@@ -1,18 +1,18 @@
-import { useApp } from "../context";
+import type { Playhead } from "../hooks/usePlayhead";
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
-export function Timeline() {
-  const { clock } = useApp();
+// play/pause button and a draggable playhead
+export function Timeline({ clock }: { clock: Playhead }) {
   const { seek, isPlaying } = clock;
 
   const elapsed = clock.elapsed.value;
   const duration = clock.duration.value;
 
   return (
-    <div id="timeline">
+    <div class="timeline">
       <button
-        id="btn-play"
+        class="play"
         disabled={duration <= 0}
         onClick={isPlaying ? clock.pause : clock.startPlayback}
         title={isPlaying ? "Pause" : "Replay"}

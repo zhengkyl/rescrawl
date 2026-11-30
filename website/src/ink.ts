@@ -36,7 +36,7 @@ export class StrokeInk {
     this.stroke = stroke;
     this.color = stroke.color;
     const { thinnest, ...knobs } = options;
-    // the library's lengths are screen px at the stroke's zoom
+    // the library takes lengths in screen px at the stroke's zoom
     const width = stroke.size * stroke.zoom;
     const o = {
       ...knobs,

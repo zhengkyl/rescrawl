@@ -19,7 +19,7 @@ import {
 import { load, save } from "../storage";
 import { applyStrokeOp, useStrokes } from "../strokeStore";
 import { Canvas } from "./Canvas";
-import { Knobs } from "./Knobs";
+import { ExportDialog } from "./ExportDialog";
 import { Selection } from "./Selection";
 import { Actions } from "./Actions";
 import { Tools } from "./Tools";
@@ -29,13 +29,13 @@ const TYPING =
 
 export function Workspace() {
   const store = useStrokes();
-  const view = useCanvasView();
+  const prefs = useSignal<Prefs>({ ...PREFS_DEFAULTS, ...load(PREFS_STORAGE_KEY, PREFS_DEFAULTS) });
+  useSignalEffect(() => save(PREFS_STORAGE_KEY, prefs.value));
+  const view = useCanvasView(prefs);
   const replay = useSignal<ReplayOptions>(load(REPLAY_STORAGE_KEY, REPLAY_DEFAULTS));
   const timing = useComputed(() => replayTimes(store.strokes.value, replay.value.maxPause));
   const clock = usePlayhead(useComputed(() => timing.value.duration));
   useSignalEffect(() => save(REPLAY_STORAGE_KEY, replay.value));
-  const prefs = useSignal<Prefs>(load(PREFS_STORAGE_KEY, PREFS_DEFAULTS));
-  useSignalEffect(() => save(PREFS_STORAGE_KEY, prefs.value));
 
   const [inkOptions, setInkOptions] = useState<InkOptions>(() =>
     load(INK_STORAGE_KEY, INK_DEFAULTS),
@@ -48,7 +48,7 @@ export function Workspace() {
     };
   });
   const sizePreview = useSignal<StrokeStyle | null>(null);
-  const [knobsOpen, setKnobsOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [tool, setToolState] = useState<Tool>("brush");
   const [selected, setSelected] = useState<number[]>([]);
   const closingPress = useRef<number | null>(null);
@@ -79,11 +79,6 @@ export function Workspace() {
       store.historyIndex.value++;
     });
   }
-  // one undo step brings it all back
-  function clear() {
-    store.replace([]);
-  }
-
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       // a text field keeps its own undo
@@ -126,17 +121,11 @@ export function Workspace() {
       }}
     >
       <div id="canvas-wrapper">
-        <Actions
-          onUndo={undo}
-          onRedo={redo}
-          onClear={clear}
-          knobsOpen={knobsOpen}
-          onToggleKnobs={() => setKnobsOpen((o) => !o)}
-        />
+        <Actions onUndo={undo} onRedo={redo} onExport={() => setExportOpen(true)} />
         <Canvas />
         <Tools />
         <Selection />
-        {knobsOpen && <Knobs />}
+        <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
       </div>
     </AppContext.Provider>
   );

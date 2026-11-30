@@ -2,8 +2,10 @@ import { useEffect, useRef } from "preact/hooks";
 import { useApp } from "../context";
 import { useStrokes } from "../strokeStore";
 
+const ZOOM_KEY = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
+
 export function ZoomControl() {
-  const { view, tool, selected } = useApp();
+  const { view, tool, selected, prefs } = useApp();
   const strokes = useStrokes().strokes.value;
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -34,7 +36,11 @@ export function ZoomControl() {
         id="btn-zoom"
         ref={buttonRef}
         popovertarget="zoom-menu"
-        title="Zoom (Ctrl+scroll); Space+drag to pan"
+        title={
+          prefs.value.scroll === "mouse"
+            ? `Zoom (scroll or ${ZOOM_KEY}Space+drag); middle-drag or Space+drag to pan`
+            : `Zoom (pinch, Ctrl+scroll or ${ZOOM_KEY}Space+drag); Space+drag to pan`
+        }
         aria-label={`Zoom ${Math.round(view.zoom.value * 100)}%`}
       >
         {Math.round(view.zoom.value * 100)}%

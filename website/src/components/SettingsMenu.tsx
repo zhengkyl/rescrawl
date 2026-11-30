@@ -1,10 +1,12 @@
 import { useEffect, useRef } from "preact/hooks";
 import { useApp } from "../context";
-import type { CursorStyle, Prefs, Texture } from "../prefs";
+import { useStrokes } from "../strokeStore";
+import type { CursorStyle, Prefs, ScrollDevice, Texture } from "../prefs";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
 import { Slider } from "./Knobs";
+import { PreviewPicker } from "./PreviewPicker";
 
-// each drawn as it shows over the canvas: a thin plus, and Canvas.tsx's faint ring
+// cursor previews: the crosshair as a thin plus, the outline as Canvas.tsx's ring
 function CursorArt({ crosshair, circle }: { crosshair: boolean; circle: boolean }) {
   return (
     <svg aria-hidden="true" width="48" height="48" viewBox="0 0 48 48">
@@ -19,7 +21,7 @@ function CursorArt({ crosshair, circle }: { crosshair: boolean; circle: boolean 
   );
 }
 
-// a patch of the paper, at a spacing that shows a few rows
+// texture preview with spacing tight enough to show a few rows
 function TextureArt({ texture }: { texture: Texture }) {
   return (
     <svg aria-hidden="true" width="48" height="48" viewBox="0 0 48 48">
@@ -40,6 +42,12 @@ const TEXTURES: { value: Texture; label: string }[] = [
   { value: "lines", label: "Lines" },
 ];
 
+// Trackpad: two-finger scrolling pans. Mouse: the wheel zooms, and a middle-button drag pans.
+const SCROLL_DEVICES: { value: ScrollDevice; label: string }[] = [
+  { value: "trackpad", label: "Trackpad" },
+  { value: "mouse", label: "Mouse" },
+];
+
 const CURSORS: { value: CursorStyle; label: string; crosshair: boolean; circle: boolean }[] = [
   { value: "crosshair", label: "Crosshair", crosshair: true, circle: false },
   { value: "circle", label: "Outline", crosshair: false, circle: true },
@@ -47,11 +55,13 @@ const CURSORS: { value: CursorStyle; label: string; crosshair: boolean; circle: 
 ];
 
 export function SettingsMenu() {
+  const store = useStrokes();
+  const confirmRef = useRef<HTMLDialogElement>(null);
   const { prefs } = useApp();
   const set = (patch: Partial<Prefs>) => (prefs.value = { ...prefs.value, ...patch });
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  // the menu opens in the top layer, out of the page's layout: put it under the button
+  // the popover opens in the top layer, outside the page layout, so position it under the button
   useEffect(() => {
     const menu = menuRef.current;
     if (menu === null) return;
@@ -91,48 +101,35 @@ export function SettingsMenu() {
       <div id="settings-menu" popover="auto" ref={menuRef}>
         <section>
           <h2 id="cursor-heading">Cursor</h2>
-          <div class="previews" role="radiogroup" aria-labelledby="cursor-heading">
-            {CURSORS.map((c) => {
-              const on = prefs.value.cursor === c.value;
-              return (
-                <button
-                  key={c.value}
-                  class={`preview${on ? " on" : ""}`}
-                  role="radio"
-                  aria-checked={on}
-                  onClick={() => set({ cursor: c.value })}
-                >
-                  <CursorArt crosshair={c.crosshair} circle={c.circle} />
-                  <span>{c.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <PreviewPicker
+            labelledBy="cursor-heading"
+            options={CURSORS.map((c) => ({
+              value: c.value,
+              label: c.label,
+              art: <CursorArt crosshair={c.crosshair} circle={c.circle} />,
+            }))}
+            value={prefs.value.cursor}
+            onPick={(v) => set({ cursor: v })}
+          />
         </section>
         <section>
           <h2 id="texture-heading">Canvas</h2>
-          <div class="previews" role="radiogroup" aria-labelledby="texture-heading">
-            {TEXTURES.map((t) => {
-              const on = prefs.value.texture === t.value;
-              return (
-                <button
-                  key={t.value}
-                  class={`preview${on ? " on" : ""}`}
-                  role="radio"
-                  aria-checked={on}
-                  onClick={() => set({ texture: t.value })}
-                >
-                  <TextureArt texture={t.value} />
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <PreviewPicker
+            labelledBy="texture-heading"
+            options={TEXTURES.map((t) => ({
+              value: t.value,
+              label: t.label,
+              art: <TextureArt texture={t.value} />,
+            }))}
+            value={prefs.value.texture}
+            onPick={(v) => set({ texture: v })}
+          />
           {prefs.value.texture !== "none" && (
             <Slider
               label="spacing (drawing px)"
-              // At 100%, the middle layer fully shown, up to the finest layer fully shown too;
-              // past that the paper only grows
+              // At 100% zoom the range runs from the middle layer fully visible to the
+              // finest layer fully visible. Larger spacings scale the grid up without
+              // changing how it looks.
               min={FADE_TO_PX}
               max={FADE_TO_PX * TEXTURE_STEP}
               step={1}
@@ -141,7 +138,58 @@ export function SettingsMenu() {
             />
           )}
         </section>
+        <section>
+          <h2 id="scroll-heading">Scrolling with</h2>
+          <div class="pill" role="group" aria-labelledby="scroll-heading">
+            {SCROLL_DEVICES.map((d) => (
+              <button
+                key={d.value}
+                class={prefs.value.scroll === d.value ? "on" : ""}
+                aria-pressed={prefs.value.scroll === d.value}
+                onClick={() => set({ scroll: d.value })}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section>
+          <button
+            class="clear"
+            disabled={store.strokes.value.length === 0}
+            onClick={() => {
+              menuRef.current?.hidePopover();
+              confirmRef.current?.showModal();
+            }}
+          >
+            Clear drawing…
+          </button>
+        </section>
       </div>
+      <dialog
+        id="confirm-clear"
+        ref={confirmRef}
+        aria-labelledby="confirm-clear-title"
+        // clicks on the dialog element itself land on the backdrop
+        onClick={(e) => {
+          if (e.target === confirmRef.current) confirmRef.current?.close();
+        }}
+      >
+        <h2 id="confirm-clear-title">Clear the drawing?</h2>
+        <p>All strokes are removed. Undo brings them back.</p>
+        <div class="actions">
+          <button onClick={() => confirmRef.current?.close()}>Cancel</button>
+          <button
+            class="danger"
+            onClick={() => {
+              store.replace([]);
+              confirmRef.current?.close();
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      </dialog>
     </>
   );
 }

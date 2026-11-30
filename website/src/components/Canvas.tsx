@@ -25,10 +25,11 @@ const TAP_PX = 10;
 const CURVE_COLOR = "#06b6d4";
 const HANDLE_COLOR = "#ec4899";
 const MARQUEE_COLOR = "#4f8ef7";
-// Three layers of texture, each TEXTURE_STEP times the last one's spacing, the set spacing
-// the middle one's. A layer fades in as its spacing on screen grows from FADE_FROM_PX to
-// FADE_TO_PX. The layers share a black whose alphas add where they coincide, so the coarser
-// marks are the darker. A line runs the screen's width, so it is drawn fainter than a dot.
+// The texture has TEXTURE_LAYERS layers, each TEXTURE_STEP times the spacing of the one
+// before; the set spacing is the middle layer's. A layer fades in as its screen spacing grows
+// from FADE_FROM_PX to FADE_TO_PX. The layers draw in translucent black, so where marks
+// coincide the alphas add and coarser marks come out darker. Lines span the screen width, so
+// they use a lower alpha than dots.
 const TEXTURE_LAYERS = 3;
 export const TEXTURE_STEP = 4;
 const FADE_FROM_PX = 6;
@@ -36,7 +37,7 @@ export const FADE_TO_PX = 24;
 const DOT_ALPHA = 0.14;
 const LINE_ALPHA = 0.05;
 
-// 0 to 1, eased, on a log scale of the spacing
+// fade from 0 to 1, smoothstepped over the log of the spacing
 function textureFade(px: number): number {
   const u = Math.log(px / FADE_FROM_PX) / Math.log(FADE_TO_PX / FADE_FROM_PX);
   const c = Math.max(0, Math.min(1, u));
@@ -126,7 +127,7 @@ function LiveStroke({ ink }: { ink: Signal<Drawn | null> }) {
   return <g>{drawInk(ink.value, "live")}</g>;
 }
 
-// a faint ring, in screen px, seen on dark ink and white paper alike
+// faint ring with a white halo, so it shows on dark ink and on white paper
 function Ring({ cx, cy, r }: { cx: number | string; cy: number | string; r: number }) {
   return (
     <g opacity="0.35" fill="none">
@@ -136,8 +137,8 @@ function Ring({ cx, cy, r }: { cx: number | string; cy: number | string; r: numb
   );
 }
 
-// The brush's widest, where the pen hovers, in screen px so a scroll leaves it under the
-// pointer. It trails the hardware crosshair by a frame, which stays the precise point.
+// Ring at the pointer showing the brush's max width. It's positioned in screen px so it stays
+// under the pointer when the canvas scrolls, and it lags the hardware cursor by a frame.
 function BrushCursor({
   at,
   size,
@@ -152,7 +153,7 @@ function BrushCursor({
   return <Ring cx={p.x} cy={p.y} r={(size * zoom.value) / 2} />;
 }
 
-// the size being adjusted, at the canvas's center as it would draw at this zoom
+// ring at the canvas center showing the brush size being adjusted, scaled by the zoom
 function SizePreview({
   style,
   brushes,
@@ -353,7 +354,7 @@ export function Canvas() {
     null,
   );
   const marquee = useSignal<Box | null>(null);
-  // the hovering mouse or stylus, in screen px from the canvas's corner; a finger doesn't hover
+  // hover position of a mouse or stylus in screen px relative to the canvas; null for touch
   const hover = useSignal<{ x: number; y: number } | null>(null);
   // The drawing or selecting press: where and when it went down, whether it has moved, and
   // whether it closed something on the way. A tap that closed something does nothing else.
@@ -387,8 +388,9 @@ export function Canvas() {
     [],
   );
 
-  // Spaced in drawing px, so it moves with the ink; dots and lines 1 screen px. A background,
-  // so a pan only moves it.
+  // Texture spacing is in drawing px so the grid pans and zooms with the ink, while dots and
+  // lines stay 1 screen px. It's a CSS background, so panning updates background-position
+  // without re-rendering.
   useSignalEffect(() => {
     const style = view.svgRef.current!.style;
     const { texture, spacing } = prefs.value;
@@ -456,7 +458,7 @@ export function Canvas() {
       }
       if (pinchingRef.current) return;
     }
-    // Middle-button and Space drags pan, handled by useCanvasView.
+    // Middle-button and Space drags pan, handled by usePanZoom.
     if (e.button !== 0 || drawingIdRef.current !== null || replaying || view.spaceHeld()) return;
     drawingIdRef.current = e.pointerId;
     view.svgRef.current!.setPointerCapture(e.pointerId);

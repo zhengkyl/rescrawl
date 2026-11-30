@@ -1,10 +1,23 @@
-// what marks the pen and the brush over the canvas: the hardware crosshair, the brush's
-// outline, or both
+// cursor over the canvas for pen and brush: hardware crosshair, brush outline, or both
 export type CursorStyle = "crosshair" | "both" | "circle";
 
-// paper under the ink; `spacing`: between the middle layer's dots or lines, in drawing px
+// canvas texture; `spacing` is the middle layer's dot or line spacing in drawing px
 export type Texture = "none" | "dots" | "lines";
 
-export type Prefs = { cursor: CursorStyle; texture: Texture; spacing: number };
-export const PREFS_DEFAULTS: Prefs = { cursor: "crosshair", texture: "none", spacing: 48 };
+// The device that scrolls. With a trackpad, two-finger scrolling pans; with a mouse, the
+// wheel zooms and a middle-button drag pans. Pinches and Ctrl+scroll zoom with either.
+export type ScrollDevice = "trackpad" | "mouse";
+
+export type Prefs = {
+  cursor: CursorStyle;
+  texture: Texture;
+  spacing: number;
+  scroll: ScrollDevice;
+};
+export const PREFS_DEFAULTS: Prefs = {
+  cursor: "crosshair",
+  texture: "none",
+  spacing: 48,
+  scroll: "trackpad",
+};
 export const PREFS_STORAGE_KEY = "rescrawl-prefs-1";

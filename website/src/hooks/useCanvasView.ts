@@ -1,6 +1,8 @@
-import { batch, useComputed, useSignal } from "@preact/signals";
+import { type ReadonlySignal, batch, useComputed, useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
+import type { Prefs } from "../prefs";
 import { useStrokes } from "../strokeStore";
+import { usePanZoom } from "./usePanZoom";
 import { type Stroke, strokesBounds } from "../stroke";
 
 const MIN_ZOOM = 0.05;
@@ -12,20 +14,12 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2
 
 type View = { panX: number; panY: number; zoom: number };
 
-// a text field takes a space as a space
-const TYPING =
-  'input:not([type="range"], [type="checkbox"], [type="color"]), textarea, [contenteditable]';
-
-// Safari's own pinch events; `scale` is since the gesture began
-type GestureEvent = UIEvent & { scale: number; clientX: number; clientY: number };
-
 const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
 
-export function useCanvasView() {
+// `prefs.scroll` decides what a plain wheel event does
+export function useCanvasView(prefs: ReadonlySignal<Prefs>) {
   const { strokes } = useStrokes();
   const svgRef = useRef<SVGSVGElement>(null);
-  // Space held: a mouse or pen drag pans instead of drawing
-  const spaceRef = useRef(false);
 
   const panX = useSignal(0);
   const panY = useSignal(0);
@@ -148,125 +142,17 @@ export function useCanvasView() {
   useEffect(() => {
     const first = fitView(strokes.value);
     if (first !== null) applyView(first);
+    // the view holds still under a stroke or gesture starting
     const svg = svgRef.current!;
-
-    let panning = false;
-    let lastX = 0;
-    let lastY = 0;
-    // fingers down: their pinch is the canvas's, so only a trackpad's is handled here
-    let touches = 0;
-    let lastScale = 1;
-
-    function handleWheel(e: WheelEvent) {
-      e.preventDefault();
-      const unit =
-        e.deltaMode === WheelEvent.DOM_DELTA_LINE
-          ? 16
-          : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
-            ? rect().height
-            : 1;
-      if (e.ctrlKey) {
-        zoomAt(e.clientX, e.clientY, 1.001 ** (-e.deltaY * unit));
-      } else {
-        pan(-e.deltaX * unit, -e.deltaY * unit);
-      }
-    }
-    const rect = () => svg.getBoundingClientRect();
-    function handleGestureStart(e: Event) {
-      e.preventDefault();
-      lastScale = 1;
-    }
-    function handleGestureChange(e: Event) {
-      e.preventDefault();
-      const g = e as GestureEvent;
-      if (touches === 0) zoomAt(g.clientX, g.clientY, g.scale / lastScale);
-      lastScale = g.scale;
-    }
-    function countTouch(e: PointerEvent) {
-      if (e.pointerType !== "touch") return;
-      touches = Math.max(0, touches + (e.type === "pointerdown" ? 1 : -1));
-    }
-    function hand() {
-      svg.dataset.hand = panning ? "grabbing" : spaceRef.current ? "grab" : "";
-    }
-    // A button focused by a click would take Space as a press; one reached by keyboard keeps it.
-    function takesSpace(e: KeyboardEvent): boolean {
-      const el = e.target as Element;
-      if (el.closest?.(TYPING)) return false;
-      return el === document.body || !el.matches(":focus-visible");
-    }
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.code !== "Space" || !takesSpace(e)) return;
-      e.preventDefault();
-      spaceRef.current = true;
-      hand();
-    }
-    function handleKeyUp(e: KeyboardEvent) {
-      if (e.code !== "Space" || !spaceRef.current) return;
-      e.preventDefault();
-      spaceRef.current = false;
-      hand();
-    }
-    function handleBlur() {
-      spaceRef.current = false;
-      hand();
-    }
-    // A middle press starts the browser's autoscroll, badge and all, off mousedown; it pans here.
-    function handleMouseDown(e: MouseEvent) {
-      if (e.button === 1) e.preventDefault();
-    }
-    function handlePointerDown(e: PointerEvent) {
-      // the view holds still under a stroke or gesture starting
-      stopAnimation();
-      countTouch(e);
-      const spaceDrag = e.button === 0 && spaceRef.current && e.pointerType !== "touch";
-      if (e.button !== 1 && !spaceDrag) return;
-      svg.setPointerCapture(e.pointerId);
-      panning = true;
-      hand();
-      lastX = e.clientX;
-      lastY = e.clientY;
-    }
-    function handlePointerMove(e: PointerEvent) {
-      if (!panning) return;
-      pan(e.clientX - lastX, e.clientY - lastY);
-      lastX = e.clientX;
-      lastY = e.clientY;
-    }
-    function endPan(e: PointerEvent) {
-      countTouch(e);
-      panning = false;
-      hand();
-    }
-
-    svg.addEventListener("wheel", handleWheel, { passive: false });
-    svg.addEventListener("mousedown", handleMouseDown);
-    svg.addEventListener("pointerdown", handlePointerDown);
-    svg.addEventListener("pointermove", handlePointerMove);
-    svg.addEventListener("pointerup", endPan);
-    svg.addEventListener("pointercancel", endPan);
-    svg.addEventListener("gesturestart", handleGestureStart);
-    svg.addEventListener("gesturechange", handleGestureChange);
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
-    window.addEventListener("blur", handleBlur);
+    svg.addEventListener("pointerdown", stopAnimation);
     return () => {
       stopAnimation();
-      svg.removeEventListener("wheel", handleWheel);
-      svg.removeEventListener("mousedown", handleMouseDown);
-      svg.removeEventListener("pointerdown", handlePointerDown);
-      svg.removeEventListener("pointermove", handlePointerMove);
-      svg.removeEventListener("pointerup", endPan);
-      svg.removeEventListener("pointercancel", endPan);
-      svg.removeEventListener("gesturestart", handleGestureStart);
-      svg.removeEventListener("gesturechange", handleGestureChange);
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
-      window.removeEventListener("blur", handleBlur);
+      svg.removeEventListener("pointerdown", stopAnimation);
     };
   }, []);
 
-  const spaceHeld = () => spaceRef.current;
+  // Space held: a mouse or pen drag pans instead of drawing
+  const { spaceHeld } = usePanZoom(svgRef, { pan, zoomAt, prefs, dragPans: false });
 
   return {
     svgRef,

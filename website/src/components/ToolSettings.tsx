@@ -2,7 +2,7 @@ import { type Tool, useApp } from "../context";
 import { INK_DEFAULTS, type InkOptions } from "../ink";
 import { REPLAY_DEFAULTS } from "../stroke";
 import { BrushControls } from "./Brushes";
-import { type Knob, Slider } from "./Knobs";
+import { type Knob, Knobs, Slider } from "./Knobs";
 
 const BRUSH_KNOBS: Knob[] = [
   { key: "thinnest", label: "thinnest (of size)", min: 0.05, max: 1, step: 0.05 },
@@ -58,17 +58,23 @@ export function ToolSettings({ tool }: { tool: Tool }) {
     return (
       <>
         <Slider
-          label="longest pause (ms)"
+          label="Max pause between strokes (s)"
           min={0}
-          max={5000}
-          step={100}
-          value={replay.value.maxPause}
-          onInput={(v) => (replay.value = { ...replay.value, maxPause: v })}
+          max={10}
+          step={0.1}
+          decimals={1}
+          value={replay.value.maxPause / 1000}
+          onInput={(v) => (replay.value = { ...replay.value, maxPause: Math.round(v * 1000) })}
         />
         <button onClick={() => (replay.value = { ...REPLAY_DEFAULTS })}>Reset</button>
       </>
     );
   }
   if (tool === "pen") return <BrushControls style="pen" />;
-  return <p class="note">Click or drag to select strokes; Shift adds to the selection.</p>;
+  return (
+    <>
+      <p class="note">Click or drag to select strokes; Shift adds to the selection.</p>
+      <Knobs />
+    </>
+  );
 }

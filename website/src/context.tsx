@@ -22,7 +22,7 @@ type AppContextValue = {
   // what the pen and the brush draw new strokes with
   brushes: Record<StrokeStyle, BrushSettings>;
   setBrushes: Dispatch<StateUpdater<Record<StrokeStyle, BrushSettings>>>;
-  // the tool whose size is being adjusted, shown at the canvas's center
+  // tool whose size slider is moving; Canvas shows its size preview
   sizePreview: Signal<StrokeStyle | null>;
   tool: Tool;
   setTool: (tool: Tool) => void;

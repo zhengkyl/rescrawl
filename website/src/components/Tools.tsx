@@ -118,8 +118,8 @@ function BrushArt({ color, size }: ArtProps) {
   );
 }
 
-// The pointing hand cursor on a telescoping stick: the index finger up, the other three
-// curled to their knuckles, the thumb out to the left. The palm centers on the stick.
+// Pointing-hand cursor on a telescoping stick. The index finger points up, the other three
+// fingers are curled, and the thumb sticks out left. The palm is centered over the stick.
 function HandArt() {
   return (
     <svg viewBox={ART_BOX} width="40" height={ART_HEIGHT}>
@@ -128,7 +128,7 @@ function HandArt() {
         <Shade id="hand-collar" dark="#3c3f44" mid="#80858c" light="#c9cdd2" />
         <Shade id="hand-grip" dark="#141414" mid="#2e2e33" light="#6a6a72" />
       </defs>
-      {/* thinner sections slide out of thicker ones, each joint ringed by a collar */}
+      {/* telescoping sections, narrowest at the top, with a collar at each joint */}
       <rect x="18.5" y="30" width="3" height="30" fill="url(#hand-chrome)" />
       <rect x="17.75" y="58" width="4.5" height="26" fill="url(#hand-chrome)" />
       <rect x="16.5" y="82" width="7" height="38" rx="2" fill="url(#hand-grip)" />
@@ -147,7 +147,7 @@ function HandArt() {
   );
 }
 
-// three columns of keys, `rows` of them from `top`
+// 3-column keypad with `rows` rows starting at y `top`
 function remoteKeys(top: number, rows: number) {
   return Array.from({ length: rows * 3 }, (_, i) => (
     <rect
@@ -163,9 +163,9 @@ function remoteKeys(top: number, rows: number) {
 
 const REMOTE_COLORS = ["#b5484b", "#3f8f5f", "#c9a53e", "#3f6fb0"];
 
-// A media remote standing on end, its buttons unlabeled: power and another at its top, a
-// keypad, a row of colors, then a pad of arrows, rockers, and another keypad, which show as
-// it's taken up.
+// Media remote with unlabeled buttons. Top to bottom: power and one other button, a keypad,
+// a row of colored buttons, an arrow pad, rockers, and a second keypad. The lower buttons
+// show when the tool is lifted.
 function RemoteArt() {
   return (
     <svg viewBox={ART_BOX} width="40" height={ART_HEIGHT}>
@@ -287,7 +287,7 @@ type Press = {
 };
 
 export function Tools() {
-  const { tool, setTool, brushes, closingPress } = useApp();
+  const { tool, setTool, brushes, closingPress, clock } = useApp();
   const [open, setOpen] = useState(false);
   // how far, in px, a press has dragged the drawer up from where it was
   const [drag, setDrag] = useState<number | null>(null);
@@ -367,7 +367,7 @@ export function Tools() {
 
   return (
     <div id="tray-wrap" class={paged ? "paged" : ""}>
-      {tool === "replay" && <Timeline />}
+      {tool === "replay" && <Timeline clock={clock} />}
       <div id="base">
         <div id="dock">
           <div id="tray">

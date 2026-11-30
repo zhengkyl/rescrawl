@@ -2,9 +2,11 @@ import type { ReadonlySignal } from "@preact/signals";
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-// replay time, in ms; runs to `duration` and parks there
-export function usePlayhead(duration: ReadonlySignal<number>) {
+// replay time in ms; stops at `duration`, or wraps to 0 when `loop` is set
+export function usePlayhead(duration: ReadonlySignal<number>, loop = false) {
   const [playing, setPlaying] = useState(false);
+  const loopRef = useRef(loop);
+  loopRef.current = loop;
   const elapsed = useSignal(0);
   const rafRef = useRef<number | null>(null);
 
@@ -22,13 +24,17 @@ export function usePlayhead(duration: ReadonlySignal<number>) {
   function startPlayback() {
     pause();
     const from = elapsed.value >= duration.value ? 0 : elapsed.value;
-    const origin = performance.now() - from;
+    let origin = performance.now() - from;
     elapsed.value = from;
     setPlaying(true);
     const frame = () => {
       const t = performance.now() - origin;
       if (t < duration.value) {
         elapsed.value = t;
+        rafRef.current = requestAnimationFrame(frame);
+      } else if (loopRef.current && duration.value > 0) {
+        origin += duration.value * Math.floor(t / duration.value);
+        elapsed.value = performance.now() - origin;
         rafRef.current = requestAnimationFrame(frame);
       } else {
         seek(duration.value);

@@ -34,6 +34,7 @@ const KNOB_SECTIONS: { label: string; knobs: Knob[] }[] = [
   },
 ];
 
+// `decimals`: fixed decimals for the readout; without it the value shows as is
 export function Slider({
   label,
   min,
@@ -41,6 +42,7 @@ export function Slider({
   step,
   value,
   onInput,
+  decimals,
 }: {
   label: string;
   min: number;
@@ -48,6 +50,7 @@ export function Slider({
   step: number;
   value: number;
   onInput: (v: number) => void;
+  decimals?: number;
 }) {
   return (
     <label class="knob">
@@ -60,17 +63,17 @@ export function Slider({
         value={value}
         onInput={(e) => onInput(+(e.target as HTMLInputElement).value)}
       />
-      <output>{value}</output>
+      <output>{decimals === undefined ? value : value.toFixed(decimals)}</output>
     </label>
   );
 }
 
-// the fit both the pen and the brush draw from
+// the fit both the pen and the brush draw from, in the select tool's drawer
 export function Knobs() {
   const { inkOptions, setInkOptions } = useApp();
   const keys = KNOB_SECTIONS.flatMap((s) => s.knobs.map((k) => k.key));
   return (
-    <div id="knobs">
+    <>
       {KNOB_SECTIONS.map((section) => (
         <section key={section.label}>
           <h2>{section.label}</h2>
@@ -95,8 +98,8 @@ export function Knobs() {
           }))
         }
       >
-        Reset to defaults
+        Reset
       </button>
-    </div>
+    </>
   );
 }

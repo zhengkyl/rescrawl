@@ -4,7 +4,7 @@ import type { BrushSettings, StrokeStyle } from "../stroke";
 import { Slider } from "./Knobs";
 
 const COLORS = [
-  { hex: "#1a1a1a", name: "Black" },
+  { hex: "#000000", name: "Black" },
   { hex: "#8b8d98", name: "Gray" },
   { hex: "#e5484d", name: "Red" },
   { hex: "#f76b15", name: "Orange" },
@@ -14,7 +14,7 @@ const COLORS = [
   { hex: "#8e4ec6", name: "Purple" },
 ];
 
-const PREVIEW_MS = 600; // the size preview lingers this long after the last change
+const PREVIEW_MS = 600; // ms the size preview stays up after the slider stops
 
 export const SIZE_RANGE: Record<StrokeStyle, { min: number; max: number; step: number }> = {
   pen: { min: 0.5, max: 20, step: 0.5 },
