@@ -1,28 +1,15 @@
-import { useEffect, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import { useApp } from "../context";
+import { usePopoverBelow } from "../hooks/usePopoverBelow";
+import { MOD } from "../keys";
 import { useStrokes } from "../strokeStore";
-
-const ZOOM_KEY = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
 
 export function ZoomControl() {
   const { view, tool, selected, prefs } = useApp();
   const strokes = useStrokes().strokes.value;
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  // the menu opens in the top layer, out of the page's layout: put it under the button
-  useEffect(() => {
-    const menu = menuRef.current;
-    if (menu === null) return;
-    const place = (e: Event) => {
-      const button = buttonRef.current;
-      if ((e as ToggleEvent).newState !== "open" || button === null) return;
-      const r = button.getBoundingClientRect();
-      menu.style.left = `${r.left}px`;
-      menu.style.top = `${r.bottom + 6}px`;
-    };
-    menu.addEventListener("beforetoggle", place);
-    return () => menu.removeEventListener("beforetoggle", place);
-  }, []);
+  usePopoverBelow(menuRef, buttonRef);
 
   const picked = tool === "select" ? selected.filter((i) => i < strokes.length) : [];
   const then = (f: () => void) => () => {
@@ -38,8 +25,8 @@ export function ZoomControl() {
         popovertarget="zoom-menu"
         title={
           prefs.value.scroll === "mouse"
-            ? `Zoom (scroll or ${ZOOM_KEY}Space+drag); middle-drag or Space+drag to pan`
-            : `Zoom (pinch, Ctrl+scroll or ${ZOOM_KEY}Space+drag); Space+drag to pan`
+            ? `Zoom (scroll or ${MOD}Space+drag); middle-drag or Space+drag to pan`
+            : `Zoom (pinch, Ctrl+scroll or ${MOD}Space+drag); Space+drag to pan`
         }
         aria-label={`Zoom ${Math.round(view.zoom.value * 100)}%`}
       >

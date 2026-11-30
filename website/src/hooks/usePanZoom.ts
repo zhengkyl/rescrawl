@@ -1,6 +1,7 @@
 import type { ReadonlySignal } from "@preact/signals";
 import type { RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
+import { IS_MAC, TYPING } from "../keys";
 import type { Prefs } from "../prefs";
 
 // Wheel zoom: each WHEEL_ZOOM_PX of delta zooms by a factor of e, capped at WHEEL_ZOOM_MAX
@@ -14,12 +15,7 @@ const WHEEL_ZOOM_MAX = 0.2;
 // factor of e per ZOOM_DRAG_PX dragged right or up, as in Photoshop and Krita. The zoom key
 // is Cmd on Apple devices and Ctrl elsewhere.
 const ZOOM_DRAG_PX = 150;
-const IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
 const zoomKey = (e: KeyboardEvent | PointerEvent) => (IS_MAC ? e.metaKey : e.ctrlKey);
-
-// a text field takes a space as a space
-const TYPING =
-  'input:not([type="range"], [type="checkbox"], [type="color"]), textarea, [contenteditable]';
 
 // Safari's own pinch events; `scale` is since the gesture began
 type GestureEvent = UIEvent & { scale: number; clientX: number; clientY: number };

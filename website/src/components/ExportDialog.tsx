@@ -23,8 +23,7 @@ import { Timeline } from "./Timeline";
 type Settings = Omit<ExportOptions, "maxPause" | "width" | "height" | "precision" | "dark">;
 const DEFAULTS: Settings = {
   margin: 0,
-  animate: true,
-  loop: true,
+  play: "loop",
   speed: 1,
   delay: 1000,
   hold: 5000,
@@ -39,8 +38,7 @@ const SPEEDS = [1, 2, 4, 8];
 // Animation row summary: "off", or the play mode and speed, such as "loop at 2x". The times
 // would be cut off in the row's width.
 function animationSummary(o: Settings): string {
-  if (!o.animate) return "off";
-  return `${o.loop ? "loop" : "once"} at ${o.speed}x`;
+  return o.play === "off" ? "off" : `${o.play} at ${o.speed}x`;
 }
 
 // Colors row summary, such as "transparent, 2 colors, dark", where "dark" means dark mode
@@ -57,7 +55,7 @@ function colorsSummary(background: string | null, strokeColors: number, darkMode
 // Advanced row summary, such as "SMIL, 2 decimals"; the method shows when animating
 function advancedSummary(o: Settings, decimals: number): string {
   const parts = [`${decimals} ${decimals === 1 ? "decimal" : "decimals"}`];
-  if (o.animate) parts.unshift(o.method === "smil" ? "SMIL" : "CSS");
+  if (o.play !== "off") parts.unshift(o.method === "smil" ? "SMIL" : "CSS");
   return parts.join(", ");
 }
 
@@ -90,13 +88,12 @@ function TimeSlider({
 // dark colors picked by hand or computed; missing means use the light color
 type DarkPicks = { background?: string | null; colors: Record<string, string> };
 
-type Saved = Pick<Settings, "animate" | "loop" | "method" | "respectReducedMotion"> & {
+type Saved = Pick<Settings, "play" | "method" | "respectReducedMotion"> & {
   darkMode: boolean;
   pause: number | null;
 };
 const SAVED_DEFAULTS: Saved = {
-  animate: DEFAULTS.animate,
-  loop: DEFAULTS.loop,
+  play: DEFAULTS.play,
   method: DEFAULTS.method,
   respectReducedMotion: DEFAULTS.respectReducedMotion,
   darkMode: false,
@@ -111,8 +108,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [initial] = useState(() => load(EXPORT_STORAGE_KEY, SAVED_DEFAULTS));
   const [settings, setSettings] = useState<Settings>({
     ...DEFAULTS,
-    animate: initial.animate,
-    loop: initial.loop,
+    play: initial.play,
     method: initial.method,
     respectReducedMotion: initial.respectReducedMotion,
   });
@@ -143,10 +139,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   });
   const [darkMode, setDarkMode] = useState(initial.darkMode);
   const [darkPicks, setDarkPicks] = useState<DarkPicks>({ colors: {} });
-  const { margin, animate, delay, speed, loop, hold, reset, method, background, colors } = settings;
+  const { margin, play, delay, speed, hold, reset, method, background, colors } = settings;
   const saved: Saved = {
-    animate,
-    loop,
+    play,
     method,
     respectReducedMotion: settings.respectReducedMotion,
     darkMode,
@@ -181,11 +176,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     width: Math.max(1, Math.ceil(ink?.width ?? 0)),
     height: Math.max(1, Math.ceil(ink?.height ?? 0)),
   };
-  const options = { ...settings, maxPause, dark, width: out.width, height: out.height };
-  const exported = useMemo(
-    () => (fitted ? exportSvg(strokes, fitted, { ...options, precision }) : null),
-    [fitted, settings, maxPause, dark, out.width, out.height, precision],
-  );
+  const exported = useMemo(() => {
+    if (fitted === null) return null;
+    const { width, height } = out;
+    return exportSvg(strokes, fitted, { ...settings, maxPause, dark, precision, width, height });
+  }, [fitted, settings, maxPause, dark, precision, out.width, out.height]);
   // natural decimals depend on the output size, so the picked precision can exceed them
   const finest = exported?.finest ?? 0;
   const decimals = Math.min(precision ?? finest, finest);
@@ -193,7 +188,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const gzipped = useGzipBytes(exported?.svg ?? "");
 
   const duration = useSignal(0);
-  const clock = usePlayhead(duration, animate && loop);
+  const clock = usePlayhead(duration, play === "loop");
   useEffect(() => {
     duration.value = exported?.duration ?? 0;
   }, [exported]);
@@ -291,7 +286,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     ))}
                   </div>
                 </Preview>
-                {animate && <Timeline clock={clock} />}
+                {play !== "off" && <Timeline clock={clock} />}
               </div>
             ) : (
               <div class="export-code" role="tabpanel">
@@ -325,10 +320,10 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     { value: "once" as const, label: "Once" },
                     { value: "loop" as const, label: "Loop" },
                   ]}
-                  value={!animate ? "off" : loop ? "loop" : "once"}
-                  onPick={(v) => set({ animate: v !== "off", loop: v === "loop" })}
+                  value={play}
+                  onPick={(v) => set({ play: v })}
                 />
-                {animate && (
+                {play !== "off" && (
                   <>
                     <Segmented
                       label="Playback speed"
@@ -337,7 +332,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       onPick={(v) => set({ speed: v })}
                     />
                     <TimeSlider label="Start delay" ms={delay} onInput={(v) => set({ delay: v })} />
-                    {loop && (
+                    {play === "loop" && (
                       <>
                         <TimeSlider label="End hold" ms={hold} onInput={(v) => set({ hold: v })} />
                         <TimeSlider
@@ -438,7 +433,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 summary={advancedSummary(settings, decimals)}
                 {...row("advanced")}
               >
-                {animate && (
+                {play !== "off" && (
                   <>
                     <Segmented
                       label="Animation method"

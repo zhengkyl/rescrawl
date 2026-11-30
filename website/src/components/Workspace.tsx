@@ -16,6 +16,7 @@ import {
   replayTimes,
   type StrokeStyle,
 } from "../stroke";
+import { TYPING } from "../keys";
 import { load, save } from "../storage";
 import { applyStrokeOp, useStrokes } from "../strokeStore";
 import { Canvas } from "./Canvas";
@@ -24,12 +25,9 @@ import { Selection } from "./Selection";
 import { Actions } from "./Actions";
 import { Tools } from "./Tools";
 
-const TYPING =
-  'input:not([type="range"], [type="checkbox"], [type="color"]), textarea, [contenteditable]';
-
 export function Workspace() {
   const store = useStrokes();
-  const prefs = useSignal<Prefs>({ ...PREFS_DEFAULTS, ...load(PREFS_STORAGE_KEY, PREFS_DEFAULTS) });
+  const prefs = useSignal<Prefs>(load(PREFS_STORAGE_KEY, PREFS_DEFAULTS));
   useSignalEffect(() => save(PREFS_STORAGE_KEY, prefs.value));
   const view = useCanvasView(prefs);
   const replay = useSignal<ReplayOptions>(load(REPLAY_STORAGE_KEY, REPLAY_DEFAULTS));

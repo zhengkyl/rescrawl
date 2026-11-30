@@ -192,7 +192,6 @@ function pickStroke(
   x: number,
   y: number,
   reach: number,
-  o: InkOptions,
 ): number | null {
   let best: number | null = null;
   let bestD = reach;
@@ -605,7 +604,7 @@ export function Canvas() {
       return;
     }
     const { x, y } = view.svgToContent(e.clientX, e.clientY);
-    const hit = pickStroke(strokes, x, y, PICK_PX / view.zoom.peek(), inkOptions);
+    const hit = pickStroke(strokes, x, y, PICK_PX / view.zoom.peek());
     if (!sel.add) setSelected(hit === null ? [] : [hit]);
     else if (hit !== null) {
       setSelected(

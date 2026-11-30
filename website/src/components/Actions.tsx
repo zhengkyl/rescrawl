@@ -1,9 +1,7 @@
+import { IS_MAC, MOD } from "../keys";
 import { useStrokes } from "../strokeStore";
 import { SettingsMenu } from "./SettingsMenu";
 import { ZoomControl } from "./ZoomControl";
-
-const IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
-const MOD = IS_MAC ? "⌘" : "Ctrl+";
 
 export function Actions({
   onUndo,

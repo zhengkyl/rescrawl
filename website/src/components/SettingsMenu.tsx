@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import { useApp } from "../context";
+import { usePopoverBelow } from "../hooks/usePopoverBelow";
 import { useStrokes } from "../strokeStore";
 import type { CursorStyle, Prefs, ScrollDevice, Texture } from "../prefs";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
@@ -61,20 +62,7 @@ export function SettingsMenu() {
   const set = (patch: Partial<Prefs>) => (prefs.value = { ...prefs.value, ...patch });
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  // the popover opens in the top layer, outside the page layout, so position it under the button
-  useEffect(() => {
-    const menu = menuRef.current;
-    if (menu === null) return;
-    const place = (e: Event) => {
-      const button = buttonRef.current;
-      if ((e as ToggleEvent).newState !== "open" || button === null) return;
-      const r = button.getBoundingClientRect();
-      menu.style.left = `${r.left}px`;
-      menu.style.top = `${r.bottom + 6}px`;
-    };
-    menu.addEventListener("beforetoggle", place);
-    return () => menu.removeEventListener("beforetoggle", place);
-  }, []);
+  usePopoverBelow(menuRef, buttonRef);
 
   return (
     <>

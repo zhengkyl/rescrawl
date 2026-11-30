@@ -11,10 +11,10 @@ export const CLOCK = { name: "--t", syntax: "<number>", inherits: true, initialV
 // `width`, `height`: output size in px. The view box matches them, so SVG units are output
 // px. The drawing is centered and scaled to the largest size that leaves the margin.
 // `margin`: minimum output px between the ink and the edges
-// `animate`: draw the strokes on; false exports the finished drawing
+// `play`: "off" exports the finished drawing, "once" draws the strokes on, and "loop" draws
+// them on again after `hold` ms
 // `delay`: ms before the first stroke starts
 // `speed`: playback speed relative to how the drawing was drawn
-// `loop`: restart after holding the finished drawing for `hold` ms
 // `reset`: ms a loop takes to play the drawing backwards before it restarts; 0 restarts at
 // once
 // `method`: "smil" uses measured path lengths and plays in older browsers; "css" needs
@@ -30,10 +30,9 @@ export type ExportOptions = {
   width: number;
   height: number;
   margin: number;
-  animate: boolean;
+  play: "off" | "once" | "loop";
   delay: number;
   speed: number;
-  loop: boolean;
   hold: number;
   reset: number;
   method: "smil" | "css";
@@ -78,7 +77,7 @@ export function fitStrokes(strokes: Stroke[], inkOptions: InkOptions): FittedStr
 export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions): Exported {
   const place = placement(strokes, fitted, o);
   const t = timing(strokes, o);
-  const method = o.animate ? o.method : null;
+  const method = o.play === "off" ? null : o.method;
   // Natural decimals: the fit tolerance in output px decides how fine the grid needs to be.
   // A larger output needs fewer decimals.
   const natural = fitted.map((f) => gridDigits(f.tolerance * place.scale));
@@ -117,7 +116,7 @@ export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOp
       `keyTimes="${keyTimes.join(";")}"`,
       `dur="${t.playTime}ms"`,
       `begin="${o.delay}ms"`,
-      ...(o.loop ? [`repeatCount="indefinite"`] : []),
+      ...(o.play === "loop" ? [`repeatCount="indefinite"`] : []),
       `fill="freeze"`,
     ]);
     return element("path", attributes, [animate]);
@@ -332,8 +331,9 @@ function timing(strokes: Stroke[], o: ExportOptions): Timing {
   const durations = strokes.map((s) => Math.max(1, Math.round(strokeEnd(s) - strokeStart(s))));
   const drawn = Math.max(1, ...starts.map((start, i) => start + durations[i]));
   // the hold and reset are in real ms, so scale them into drawing time
-  const hold = o.loop ? Math.round(o.hold * o.speed) : 0;
-  const reset = o.loop ? Math.round(o.reset * o.speed) : 0;
+  const loop = o.play === "loop";
+  const hold = loop ? Math.round(o.hold * o.speed) : 0;
+  const reset = loop ? Math.round(o.reset * o.speed) : 0;
   const cycle = drawn + hold + reset;
   return {
     starts,
@@ -426,7 +426,7 @@ function cssClock(t: Timing, o: ExportOptions): string[] {
     "  }",
     "}",
     "svg {",
-    `  animation: clock ${t.playTime}ms linear ${o.delay}ms ${o.loop ? "infinite both" : "both"};`,
+    `  animation: clock ${t.playTime}ms linear ${o.delay}ms ${o.play === "loop" ? "infinite both" : "both"};`,
     `  --p: ${playhead};`,
     "}",
     "path {",
