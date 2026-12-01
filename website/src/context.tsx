@@ -9,7 +9,7 @@ import type { Prefs } from "./prefs";
 import type { BrushSettings, ReplayOptions, ReplayTimes, StrokeStyle } from "./stroke";
 
 // the pen and the brush draw new strokes in their style
-export type Tool = StrokeStyle | "select" | "replay";
+export type Tool = StrokeStyle | "select" | "eraser" | "replay";
 
 type AppContextValue = {
   view: ReturnType<typeof useCanvasView>;
@@ -29,6 +29,8 @@ type AppContextValue = {
   // indices of the strokes the select tool picked
   selected: number[];
   setSelected: (indices: number[]) => void;
+  // removes the selected strokes as one undo step
+  deleteSelected: () => void;
   undo: () => void;
   redo: () => void;
   // the pointer whose press on the canvas closed the drawer; a tap of it only closes

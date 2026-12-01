@@ -12,6 +12,8 @@ import { drawInk } from "./drawInk";
 
 const INK_CHUNK = 128; // strokes per settled band
 const PICK_PX = 8; // how close, in screen px, a click must come to a stroke's edge
+const ERASE_PX = 10; // the eraser's radius in screen px
+const ERASING_OPACITY = 0.3; // opacity of strokes an eraser drag has touched
 const DRAG_PX = 6; // screen px a select press moves before it is a drag, not a click
 // Two fingers always pan; zoom starts once their spread changes by ZOOM_SLOP,
 // or PAN_ZOOM_SLOP once the midpoint has moved PAN_PX screen px.
@@ -64,6 +66,7 @@ function sameStrokes(a: Stroke[], b: Stroke[]): boolean {
 }
 
 // the settled count is the subscription; the playhead is only peeked
+// `erasing`: strokes an eraser drag has touched, drawn faded until the drag ends
 function InkBand({
   strokes,
   ends,
@@ -71,9 +74,16 @@ function InkBand({
   elapsed,
   inkOptions,
   cache,
-}: Band & { elapsed: Signal<number>; inkOptions: InkOptions; cache: InkCache }) {
+  erasing,
+}: Band & {
+  elapsed: Signal<number>;
+  inkOptions: InkOptions;
+  cache: InkCache;
+  erasing: Signal<Set<Stroke>>;
+}) {
   if (settled.value === 0) return null;
   const drawTime = elapsed.peek();
+  const faded = erasing.value;
   return (
     <g>
       {strokes.map((s, j) => {
@@ -83,7 +93,13 @@ function InkBand({
           ink = new StrokeInk(s, inkOptions).whole();
           cache.set(s, ink);
         }
-        return drawInk(ink, j);
+        return faded.has(s) ? (
+          <g key={j} opacity={ERASING_OPACITY}>
+            {drawInk(ink, j)}
+          </g>
+        ) : (
+          drawInk(ink, j)
+        );
       })}
     </g>
   );
@@ -153,6 +169,13 @@ function BrushCursor({
   return <Ring cx={p.x} cy={p.y} r={(size * zoom.value) / 2} />;
 }
 
+// ring at the pointer showing the eraser's reach, which is in screen px
+function EraserCursor({ at }: { at: Signal<{ x: number; y: number } | null> }) {
+  const p = at.value;
+  if (p === null) return null;
+  return <Ring cx={p.x} cy={p.y} r={ERASE_PX} />;
+}
+
 // ring at the canvas center showing the brush size being adjusted, scaled by the zoom
 function SizePreview({
   style,
@@ -187,12 +210,7 @@ function distToPath(points: Point[], x: number, y: number): number {
 }
 
 // the latest drawn wins, being on top
-function pickStroke(
-  strokes: Stroke[],
-  x: number,
-  y: number,
-  reach: number,
-): number | null {
+function pickStroke(strokes: Stroke[], x: number, y: number, reach: number): number | null {
   let best: number | null = null;
   let bestD = reach;
   strokes.forEach((s, i) => {
@@ -204,6 +222,29 @@ function pickStroke(
     }
   });
   return best;
+}
+
+// Indices of the strokes within `reach` of the segment from a to b, measured to the stroke's
+// edge. The segment is sampled every half reach, so a fast drag doesn't skip a thin stroke.
+function strokesTouched(
+  strokes: Stroke[],
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  reach: number,
+): Set<number> {
+  const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (reach / 2)));
+  const hits = new Set<number>();
+  strokes.forEach((s, i) => {
+    for (let k = 0; k <= steps; k++) {
+      const x = a.x + ((b.x - a.x) * k) / steps;
+      const y = a.y + ((b.y - a.y) * k) / steps;
+      if (distToPath(s.points, x, y) - s.size / 2 <= reach) {
+        hits.add(i);
+        return;
+      }
+    }
+  });
+  return hits;
 }
 
 // Liang-Barsky: some part of a to b lies in the box
@@ -353,6 +394,10 @@ export function Canvas() {
     null,
   );
   const marquee = useSignal<Box | null>(null);
+  // last point of an erasing drag in content px. Touched strokes fade until release, which
+  // removes them as one undo step. Escape cancels the drag.
+  const eraseRef = useRef<{ last: { x: number; y: number } } | null>(null);
+  const erasing = useSignal<Set<Stroke>>(new Set());
   // hover position of a mouse or stylus in screen px relative to the canvas; null for touch
   const hover = useSignal<{ x: number; y: number } | null>(null);
   // The drawing or selecting press: where and when it went down, whether it has moved, and
@@ -457,11 +502,20 @@ export function Canvas() {
       }
       if (pinchingRef.current) return;
     }
+    // A stylus eraser end reports button 5. It erases regardless of the tool in hand.
+    const penEraser = e.pointerType === "pen" && e.button === 5;
     // Middle-button and Space drags pan, handled by usePanZoom.
-    if (e.button !== 0 || drawingIdRef.current !== null || replaying || view.spaceHeld()) return;
+    if (e.button !== 0 && !penEraser) return;
+    if (drawingIdRef.current !== null || replaying || view.spaceHeld()) return;
     drawingIdRef.current = e.pointerId;
     view.svgRef.current!.setPointerCapture(e.pointerId);
     pressRef.current = { x: e.clientX, y: e.clientY, t0: e.timeStamp, moved: false, closing };
+    if (tool === "eraser" || penEraser) {
+      const pt = view.svgToContent(e.clientX, e.clientY);
+      eraseRef.current = { last: pt };
+      eraseAlong(pt);
+      return;
+    }
     if (tool === "select") {
       const { x, y } = view.svgToContent(e.clientX, e.clientY);
       selectRef.current = { x, y, sx: e.clientX, sy: e.clientY, add: e.shiftKey };
@@ -480,6 +534,36 @@ export function Canvas() {
     strokeInkRef.current = new StrokeInk(stroke, inkOptions);
     drawFrame();
   }
+
+  // marks the strokes the eraser passes on its way from the last point to `to`
+  function eraseAlong(to: { x: number; y: number }) {
+    const erase = eraseRef.current!;
+    const all = store.strokes.peek();
+    const hits = strokesTouched(all, erase.last, to, ERASE_PX / view.zoom.peek());
+    erase.last = to;
+    const marked = erasing.peek();
+    const added = [...hits].map((i) => all[i]).filter((s) => !marked.has(s));
+    if (added.length > 0) erasing.value = new Set([...marked, ...added]);
+  }
+
+  // `keep` removes the marked strokes as one undo step; false leaves the drawing as it was
+  function finishErase(keep: boolean) {
+    const marked = erasing.peek();
+    eraseRef.current = null;
+    drawingIdRef.current = null;
+    pressRef.current = null;
+    erasing.value = new Set();
+    if (keep && marked.size > 0) store.replace(store.strokes.peek().filter((s) => !marked.has(s)));
+  }
+
+  // Escape cancels an erasing drag; the pointer's later events are ignored
+  useEffect(() => {
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && eraseRef.current !== null) finishErase(false);
+    };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, []);
 
   function drawFrame() {
     const ink = strokeInkRef.current;
@@ -529,6 +613,10 @@ export function Canvas() {
     const press = pressRef.current;
     if (press !== null && Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_PX) {
       press.moved = true;
+    }
+    if (eraseRef.current !== null) {
+      eraseAlong(view.svgToContent(e.clientX, e.clientY));
+      return;
     }
     const sel = selectRef.current;
     if (sel !== null) {
@@ -585,7 +673,8 @@ export function Canvas() {
   }
 
   function release(e: PointerEvent) {
-    if (closingTap(e)) dropStroke();
+    if (eraseRef.current !== null) finishErase(!closingTap(e) && e.type !== "pointercancel");
+    else if (closingTap(e)) dropStroke();
     else if (selectRef.current === null) commitStroke(e);
     else if (e.type === "pointercancel") dropStroke();
     else finishSelect(e);
@@ -625,6 +714,10 @@ export function Canvas() {
   }
 
   function dropStroke() {
+    if (eraseRef.current !== null) {
+      finishErase(false);
+      return;
+    }
     if (selectRef.current !== null) {
       selectRef.current = null;
       marquee.value = null;
@@ -710,6 +803,7 @@ export function Canvas() {
             elapsed={clock.elapsed}
             inkOptions={inkOptions}
             cache={cache}
+            erasing={erasing}
           />
         ))}
         {replaying && (
@@ -730,6 +824,7 @@ export function Canvas() {
       {(tool === "pen" || tool === "brush") && prefs.value.cursor !== "crosshair" && (
         <BrushCursor at={hover} size={brushes[tool].size} zoom={view.zoom} />
       )}
+      {tool === "eraser" && prefs.value.cursor !== "crosshair" && <EraserCursor at={hover} />}
       <SizePreview style={sizePreview} brushes={brushes} zoom={view.zoom} />
     </svg>
   );

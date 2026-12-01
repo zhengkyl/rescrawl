@@ -24,8 +24,9 @@ type ArtProps = { color: string; size: number };
 // iOS Safari clips what overflows an svg in a transformed, filtered button. style.css's lifts
 // count the headroom.
 const HEADROOM = 6;
-const ART_BOX = `0 ${-HEADROOM} 40 ${120 + HEADROOM}`;
 const ART_HEIGHT = 120 + HEADROOM;
+// view box for tool art `width` px wide
+const artBox = (width: number) => `0 ${-HEADROOM} ${width} ${ART_HEIGHT}`;
 
 // a size's place in its range, 0 to 1, on a log scale so the small end still shows
 function sizeFraction(style: StrokeStyle, size: number): number {
@@ -42,7 +43,7 @@ function PenArt({ color, size }: ArtProps) {
   const height = 8 + 2 * size;
   const y0 = 11 - height;
   return (
-    <svg viewBox={ART_BOX} width="40" height={ART_HEIGHT}>
+    <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
       <defs>
         <Shade id="pen-metal" dark="#6b6f75" mid="#b9bec4" light="#f2f4f6" />
         <Shade id="pen-grip" dark="#111" mid="#2b2b2e" light="#55565a" />
@@ -84,7 +85,7 @@ function BrushArt({ color, size }: ArtProps) {
     `C${20 + round} ${y0} ${20 + belly} ${yBelly - 0.35 * len} ${20 + belly} ${yBelly}` +
     `C${20 + belly} ${yBelly + 0.15 * len} ${20 + seat} ${34 - 0.1 * len} ${20 + seat} 34z`;
   return (
-    <svg viewBox={ART_BOX} width="40" height={ART_HEIGHT}>
+    <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
       <defs>
         <linearGradient id="brush-hair" x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stop-color={color} />
@@ -122,7 +123,7 @@ function BrushArt({ color, size }: ArtProps) {
 // fingers are curled, and the thumb sticks out left. The palm is centered over the stick.
 function HandArt() {
   return (
-    <svg viewBox={ART_BOX} width="40" height={ART_HEIGHT}>
+    <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
       <defs>
         <Shade id="hand-chrome" dark="#6b6f75" mid="#b9bec4" light="#f2f4f6" />
         <Shade id="hand-collar" dark="#3c3f44" mid="#80858c" light="#c9cdd2" />
@@ -143,6 +144,23 @@ function HandArt() {
         />
         <path d="M18.5 15v5M23 16v4.5M27.5 17.5v4" stroke-width="1.2" />
       </g>
+    </svg>
+  );
+}
+
+// White plastic block eraser in a blue paper sleeve, standing on end, 56 wide. The sleeve
+// is a straight band 2 wider than the block on each side, with two white lines near its top.
+function EraserArt() {
+  return (
+    <svg viewBox={artBox(56)} width="56" height={ART_HEIGHT}>
+      <defs>
+        <Shade id="eraser-plastic" dark="#cfd3d9" mid="#f1f2f4" light="#ffffff" />
+        <Shade id="eraser-sleeve" dark="#123c80" mid="#2a6fd0" light="#5b95e6" />
+      </defs>
+      <rect x="10" y="4" width="36" height="40" rx="1" fill="url(#eraser-plastic)" />
+      <rect x="8" y="38" width="40" height="82" fill="url(#eraser-sleeve)" />
+      <path d="M8 44h40M8 48h40" stroke="#fff" stroke-opacity="0.85" />
+      <rect x="12" y="52" width="3" height="64" rx="1.5" fill="#fff" opacity="0.25" />
     </svg>
   );
 }
@@ -168,7 +186,7 @@ const REMOTE_COLORS = ["#b5484b", "#3f8f5f", "#c9a53e", "#3f6fb0"];
 // show when the tool is lifted.
 function RemoteArt() {
   return (
-    <svg viewBox={ART_BOX} width="40" height={ART_HEIGHT}>
+    <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
       <defs>
         <Shade id="remote-body" dark="#141416" mid="#2a2b30" light="#5a5c66" />
       </defs>
@@ -200,9 +218,11 @@ function RemoteArt() {
   );
 }
 
-const TOOLS: { id: Tool; title: string; Art: (p: ArtProps) => JSX.Element }[] = [
+// `width`: px the art takes in the tray; 40 when missing
+const TOOLS: { id: Tool; title: string; Art: (p: ArtProps) => JSX.Element; width?: number }[] = [
   { id: "pen", title: "Pen: draws centerlines", Art: PenArt },
   { id: "brush", title: "Brush: draws smooth outlines", Art: BrushArt },
+  { id: "eraser", title: "Eraser: drag over strokes to erase them", Art: EraserArt, width: 56 },
   { id: "select", title: "Select: click or drag to select strokes, shift to add", Art: HandArt },
   { id: "replay", title: "Remote: replay the drawing", Art: RemoteArt },
 ];
@@ -235,20 +255,35 @@ const PAGER_PX = 40;
 // the row around the tools: the drawer toggle, the tray's padding, and the screen's margins
 const ROW_PX = TOGGLE_PX + 2 * 18 + 2 * 12;
 
-// as many tools a page as fit the screen; all of them, without page buttons, when they do.
-// Paged, the tray spans the screen with a page button flush at each end.
-function usePageSize(): number {
+const toolWidth = (i: number) => TOOLS[i].width ?? TOOL_PX;
+
+// Splits the tools into pages that fit the screen, as indices into TOOLS: one page, without
+// page buttons, when they all fit. Paged, the tray spans the screen with a page button flush
+// at each end, and each page takes as many tools as fit by their widths.
+function usePages(): number[][] {
   const [width, setWidth] = useState(() => document.documentElement.clientWidth);
   useEffect(() => {
     const resize = () => setWidth(document.documentElement.clientWidth);
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  const tools = (n: number, gaps: number) => n * TOOL_PX + gaps * TOOL_GAP;
-  if (ROW_PX + tools(TOOLS.length, TOOLS.length - 1) <= width) return TOOLS.length;
-  let n = TOOLS.length - 1;
-  while (n > 1 && TOGGLE_PX + 2 * PAGER_PX + tools(n, n + 1) > width) n--;
-  return n;
+  const span = (tools: number[], gaps: number) =>
+    tools.reduce((sum, i) => sum + toolWidth(i), 0) + gaps * TOOL_GAP;
+  const all = TOOLS.map((_, i) => i);
+  if (ROW_PX + span(all, all.length - 1) <= width) return [all];
+  const room = width - TOGGLE_PX - 2 * PAGER_PX;
+  const pages: number[][] = [];
+  let page: number[] = [];
+  for (const i of all) {
+    // a page's tools have a gap on each side
+    if (page.length > 0 && span([...page, i], page.length + 2) > room) {
+      pages.push(page);
+      page = [];
+    }
+    page.push(i);
+  }
+  pages.push(page);
+  return pages;
 }
 
 function Chevron({ d, size = 14 }: { d: string; size?: number }) {
@@ -336,15 +371,17 @@ export function Tools() {
     } else if (p.held && !cancelled) setOpen(!open);
   }
 
-  const pageSize = usePageSize();
-  const pages = Math.ceil(TOOLS.length / pageSize);
+  const pageList = usePages();
+  const pages = pageList.length;
   const paged = pages > 1;
-  const toolPage = () => Math.floor(TOOLS.findIndex((t) => t.id === tool) / pageSize);
+  const toolPage = () => pageList.findIndex((p) => p.some((i) => TOOLS[i].id === tool));
   const [page, setPage] = useState(toolPage);
-  // a new page size starts on the page with the tool in hand
-  useEffect(() => setPage(toolPage()), [pageSize]);
+  // new pages, after a resize, start on the page with the tool in hand
+  useEffect(() => setPage(toolPage()), [pageList.map((p) => p.length).join()]);
   const shownPage = Math.min(page, pages - 1);
-  const shownTools = TOOLS.slice(shownPage * pageSize, (shownPage + 1) * pageSize);
+  const shownTools = pageList[shownPage].map((i) => TOOLS[i]);
+  // the longest page's tool count, which a shorter page pads to with empty slots
+  const pageSize = Math.max(...pageList.map((p) => p.length));
 
   // anywhere but the tray and what hangs off it closes the drawer
   useEffect(() => {

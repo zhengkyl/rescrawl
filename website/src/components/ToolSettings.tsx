@@ -71,6 +71,14 @@ export function ToolSettings({ tool }: { tool: Tool }) {
     );
   }
   if (tool === "pen") return <BrushControls style="pen" />;
+  if (tool === "eraser") {
+    return (
+      <p class="note">
+        Drag over strokes to erase them. Erased strokes fade until you release, and Escape cancels.
+        A stylus eraser end also erases with the other tools.
+      </p>
+    );
+  }
   return (
     <>
       <p class="note">Click or drag to select strokes; Shift adds to the selection.</p>

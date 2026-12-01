@@ -1,6 +1,6 @@
 # rescrawl
 
-Draw beautiful lines and save as an animated SVG
+Draw with smooth brushes. Save as animated SVG.
 
 Try it: https://rescrawl.kylezhe.ng
 

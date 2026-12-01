@@ -1,4 +1,5 @@
-// cursor over the canvas for pen and brush: hardware crosshair, brush outline, or both
+// cursor over the canvas for the drawing tools (pen, brush, eraser): hardware crosshair, the
+// tool's outline ring, or both
 export type CursorStyle = "crosshair" | "both" | "circle";
 
 // canvas texture; `spacing` is the middle layer's dot or line spacing in drawing px

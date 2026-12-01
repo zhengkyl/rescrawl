@@ -77,10 +77,26 @@ export function Workspace() {
       store.historyIndex.value++;
     });
   }
+  function deleteSelected() {
+    if (tool !== "select" || selected.length === 0) return;
+    const gone = new Set(selected);
+    store.replace(store.strokes.value.filter((_, i) => !gone.has(i)));
+    setSelected([]);
+  }
+  // the key handler is added once, so it calls the latest deleteSelected through a ref
+  const deleteRef = useRef(deleteSelected);
+  deleteRef.current = deleteSelected;
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      // a text field keeps its own undo
-      if ((e.target as Element).closest?.(TYPING)) return;
+      // text fields and open dialogs handle these keys
+      const target = e.target as Element;
+      if (target.closest?.(TYPING) || target.closest?.("dialog")) return;
+      if ((e.key === "Delete" || e.key === "Backspace") && !(e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        deleteRef.current();
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       // caps lock or shift makes it "Z"
       const key = e.key.toLowerCase();
@@ -113,6 +129,7 @@ export function Workspace() {
         setTool,
         selected,
         setSelected,
+        deleteSelected,
         undo,
         redo,
         closingPress,

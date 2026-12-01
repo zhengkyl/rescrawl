@@ -40,14 +40,18 @@ body {
   --inset-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* The toolbar takes presses in the gaps between its buttons and in a --slop margin around
+   them, so a near miss doesn't draw. It sits --slop up and left of its place, and the
+   padding puts the buttons back. */
 #floating-toolbar {
+  --slop: 8px;
   position: absolute;
-  top: var(--inset-top);
-  left: var(--inset-left);
+  top: calc(var(--inset-top) - var(--slop));
+  left: calc(var(--inset-left) - var(--slop));
+  padding: var(--slop);
   display: flex;
   gap: 6px;
   z-index: 10;
-  pointer-events: none;
 }
 
 #canvas-svg {
@@ -139,7 +143,6 @@ button:disabled {
 }
 
 #floating-toolbar button {
-  pointer-events: auto;
   height: 36px;
   min-width: 36px;
   padding: 0 9px;
@@ -180,8 +183,6 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 #zoom-menu {
-  /* the toolbar lets clicks through to the canvas; the menu must not */
-  pointer-events: auto;
   position: fixed;
   inset: auto;
   margin: 0;
@@ -555,6 +556,12 @@ button:not(:disabled, .tool):active,
   background: #333;
   color: #ccc;
 }
+/* under the table, red text since it removes strokes */
+#selection button.delete {
+  margin-top: 6px;
+  padding: 4px 10px;
+  color: #ff8a8e;
+}
 #selection button.on {
   background: #4f8ef7;
   color: #fff;
@@ -677,7 +684,6 @@ button:not(:disabled, .tool):active,
 /* positioned like the zoom menu; it sits inside the toolbar, so its button rules must
    beat the toolbar's */
 #settings-menu {
-  pointer-events: auto;
   position: fixed;
   inset: auto;
   margin: 0;
@@ -734,27 +740,52 @@ button:not(:disabled, .tool):active,
     0 0 0 2px #ececec,
     0 0 0 4px #333;
 }
-/* full width, red text: it removes the drawing */
-#settings-menu .clear {
+/* Open, Save and Reset styled as a menu list. Reset is red since it removes the drawing. */
+#settings-menu .menu-items {
+  margin: -4px -4px 0;
+  padding-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid #d8d8d8;
+}
+#settings-menu .menu-items button {
   height: 30px;
-  border-radius: 8px;
-  background: #dedede;
-  color: #c4282d;
-  font-size: 12px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 6px;
+  background: none;
+  color: #333;
+  font-size: 13px;
+  text-align: left;
 }
 @media (hover: hover) {
-  #settings-menu .clear:not(:disabled):hover {
-    background: #d4d4d4;
+  #settings-menu .menu-items button:not(:disabled):hover {
+    background: #dedede;
   }
 }
-#settings-menu .clear:disabled {
+#settings-menu .menu-items button:disabled {
   opacity: 1;
   color: #b4b4b4;
 }
-/* the dialog sits inside the toolbar, which takes no pointer events and styles its buttons,
-   so it sets both back */
-#confirm-clear {
-  pointer-events: auto;
+#settings-menu .menu-items .hint {
+  color: #8a8a8a;
+  font-size: 12px;
+}
+#settings-menu .menu-items button:disabled .hint {
+  color: inherit;
+}
+#settings-menu .menu-items hr {
+  margin: 4px 8px;
+  border: none;
+  border-top: 1px solid #d8d8d8;
+}
+#settings-menu .menu-items .reset {
+  color: #c4282d;
+}
+/* the dialog sits inside the toolbar, so its button rules must beat the toolbar's */
+#confirm-reset {
   width: min(320px, 90vw);
   margin: auto;
   border: none;
@@ -764,25 +795,25 @@ button:not(:disabled, .tool):active,
   color: #333;
   font-size: 13px;
 }
-#confirm-clear::backdrop {
+#confirm-reset::backdrop {
   background: rgba(0, 0, 0, 0.3);
 }
-#confirm-clear h2 {
+#confirm-reset h2 {
   margin-bottom: 6px;
   font-size: 15px;
   font-weight: 600;
 }
-#confirm-clear p {
+#confirm-reset p {
   color: #555;
   line-height: 1.4;
 }
-#confirm-clear .actions {
+#confirm-reset .actions {
   margin-top: 16px;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
 }
-#confirm-clear .actions button {
+#confirm-reset .actions button {
   height: 32px;
   padding: 0 16px;
   border-radius: 8px;
@@ -790,16 +821,16 @@ button:not(:disabled, .tool):active,
   color: #333;
 }
 @media (hover: hover) {
-  #confirm-clear .actions button:hover {
+  #confirm-reset .actions button:hover {
     background: #d4d4d4;
   }
 }
-#confirm-clear .actions .danger {
+#confirm-reset .actions .danger {
   background: #e5484d;
   color: #fff;
 }
 @media (hover: hover) {
-  #confirm-clear .actions .danger:hover {
+  #confirm-reset .actions .danger:hover {
     background: #d93d42;
   }
 }

@@ -1,6 +1,6 @@
 import { useRef } from "preact/hooks";
 import { useApp } from "../context";
-import { usePopoverBelow } from "../hooks/usePopoverBelow";
+import { usePopoverMenu } from "../hooks/usePopoverMenu";
 import { MOD } from "../keys";
 import { useStrokes } from "../strokeStore";
 
@@ -9,7 +9,7 @@ export function ZoomControl() {
   const strokes = useStrokes().strokes.value;
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  usePopoverBelow(menuRef, buttonRef);
+  usePopoverMenu(menuRef, buttonRef);
 
   const picked = tool === "select" ? selected.filter((i) => i < strokes.length) : [];
   const then = (f: () => void) => () => {

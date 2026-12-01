@@ -42,7 +42,7 @@ function Styles({ strokes, onPick }: { strokes: Stroke[]; onPick: (s: StrokeStyl
 const ms = (s: Stroke) => Math.round(strokeEnd(s) - strokeStart(s));
 
 export function Selection() {
-  const { tool, selected, setSelected, inkOptions } = useApp();
+  const { tool, selected, setSelected, deleteSelected, inkOptions } = useApp();
   const store = useStrokes();
   const all = store.strokes.value;
   const fits = useMemo(() => new WeakMap<Stroke, Info>(), [inkOptions]);
@@ -160,6 +160,9 @@ export function Selection() {
           ))}
         </tbody>
       </table>
+      <button class="delete" title="Delete (Del or Backspace)" onClick={deleteSelected}>
+        Delete {strokes.length === 1 ? "stroke" : `${strokes.length} strokes`}
+      </button>
     </div>
   );
 }
