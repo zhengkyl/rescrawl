@@ -33,17 +33,22 @@ export function ZoomControl() {
         {Math.round(view.zoom.value * 100)}%
       </button>
       <div id="zoom-menu" popover="auto" ref={menuRef}>
-        <button
-          disabled={picked.length === 0}
-          title={picked.length === 0 ? "Select strokes with the select tool first" : undefined}
-          onClick={then(() => view.fitStrokes(picked.map((i) => strokes[i])))}
-        >
-          Zoom to selection
-        </button>
-        <button disabled={strokes.length === 0} onClick={then(view.fitToView)}>
-          Zoom to fit
-        </button>
-        <button onClick={then(() => view.zoomTo(1))}>Zoom to 100%</button>
+        <div class="menu-items">
+          <button
+            class="ghost"
+            disabled={picked.length === 0}
+            title={picked.length === 0 ? "Select strokes with the select tool first" : undefined}
+            onClick={then(() => view.fitStrokes(picked.map((i) => strokes[i])))}
+          >
+            Zoom to selection
+          </button>
+          <button class="ghost" disabled={strokes.length === 0} onClick={then(view.fitToView)}>
+            Zoom to fit
+          </button>
+          <button class="ghost" onClick={then(() => view.zoomTo(1))}>
+            Zoom to 100%
+          </button>
+        </div>
       </div>
     </>
   );

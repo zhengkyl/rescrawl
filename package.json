@@ -6,6 +6,7 @@
     "test": "node --test rescrawl/test/*.test.ts",
     "bench": "node rescrawl/test/bench.ts",
     "jitter": "node rescrawl/test/jitter.ts",
+    "timing": "node rescrawl/test/timing.ts",
     "fmt": "oxfmt"
   },
   "devDependencies": {

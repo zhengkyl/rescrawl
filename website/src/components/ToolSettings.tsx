@@ -2,12 +2,13 @@ import { type Tool, useApp } from "../context";
 import { INK_DEFAULTS, type InkOptions } from "../ink";
 import { REPLAY_DEFAULTS } from "../stroke";
 import { BrushControls } from "./Brushes";
-import { type Knob, Knobs, Slider } from "./Knobs";
+import { Slider, Switch } from "./Controls";
+import { type Knob, Knobs } from "./Knobs";
 
 const BRUSH_KNOBS: Knob[] = [
-  { key: "thinnest", label: "thinnest (of size)", min: 0.05, max: 1, step: 0.05 },
-  { key: "thinSpeed", label: "thin speed (screen px/ms)", min: 0.05, max: 4, step: 0.05 },
-  { key: "widthLag", label: "width lag (ms)", min: 2, max: 300, step: 1 },
+  { key: "thinnest", label: "Thinnest (of size)", min: 0.05, max: 1, step: 0.05 },
+  { key: "thinSpeed", label: "Thin speed (screen px/ms)", min: 0.05, max: 4, step: 0.05 },
+  { key: "widthLag", label: "Width lag (ms)", min: 2, max: 300, step: 1 },
 ];
 
 function resetInk(o: InkOptions, keys: (keyof InkOptions)[]): InkOptions {
@@ -20,19 +21,11 @@ export function ToolSettings({ tool }: { tool: Tool }) {
     return (
       <>
         <BrushControls style="brush" />
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={inkOptions.pressure === "auto"}
-            onChange={(e) =>
-              setInkOptions((o) => ({
-                ...o,
-                pressure: (e.target as HTMLInputElement).checked ? "auto" : "speed",
-              }))
-            }
-          />
-          pen pressure, where a stylus recorded it
-        </label>
+        <Switch
+          label="Pen pressure, where a stylus recorded it"
+          on={inkOptions.pressure === "auto"}
+          onChange={(on) => setInkOptions((o) => ({ ...o, pressure: on ? "auto" : "speed" }))}
+        />
         {BRUSH_KNOBS.map((k) => (
           <Slider
             key={k.key}
@@ -73,7 +66,7 @@ export function ToolSettings({ tool }: { tool: Tool }) {
   if (tool === "pen") return <BrushControls style="pen" />;
   if (tool === "eraser") {
     return (
-      <p class="note">
+      <p class="hint">
         Drag over strokes to erase them. Erased strokes fade until you release, and Escape cancels.
         A stylus eraser end also erases with the other tools.
       </p>
@@ -81,7 +74,7 @@ export function ToolSettings({ tool }: { tool: Tool }) {
   }
   return (
     <>
-      <p class="note">Click or drag to select strokes; Shift adds to the selection.</p>
+      <p class="hint">Click or drag to select strokes; Shift adds to the selection.</p>
       <Knobs />
     </>
   );

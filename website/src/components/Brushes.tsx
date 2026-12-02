@@ -1,7 +1,7 @@
 import { useRef } from "preact/hooks";
 import { useApp } from "../context";
 import type { BrushSettings, StrokeStyle } from "../stroke";
-import { Slider } from "./Knobs";
+import { Slider } from "./Controls";
 
 const COLORS = [
   { hex: "#000000", name: "Black" },
@@ -37,7 +37,7 @@ export function BrushControls({ style }: { style: StrokeStyle }) {
   const custom = !COLORS.some((c) => c.hex === color);
   return (
     <>
-      <Slider label="size" {...SIZE_RANGE[style]} value={size} onInput={setSize} />
+      <Slider label="Size" {...SIZE_RANGE[style]} value={size} onInput={setSize} />
       <div class="swatches" role="group" aria-label="Color">
         {COLORS.map((c) => (
           <button

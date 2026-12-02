@@ -2,20 +2,8 @@ import { type Signal, useSignalEffect } from "@preact/signals";
 import { type ComponentChildren, type JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useApp } from "../context";
-import { CLOCK, type Exported } from "../exportSvg";
+import type { Exported } from "../exportSvg";
 import { usePanZoom } from "../hooks/usePanZoom";
-
-// Shadow roots ignore @property, so --t would animate discretely in the preview. Register it
-// on the page instead. Registering a name twice throws InvalidModificationError, which
-// happens when a hot reload runs this module again in the same page; the first registration
-// stays in effect.
-function registerClock() {
-  try {
-    CSS.registerProperty(CLOCK);
-  } catch (e) {
-    if (!(e instanceof DOMException && e.name === "InvalidModificationError")) throw e;
-  }
-}
 
 // `zoom`: relative to the scale that fits the stage
 // `x`, `y`: the frame center's offset from the stage center in CSS px
@@ -131,7 +119,6 @@ export function Preview({
   }
 
   useEffect(() => {
-    registerClock();
     const host = hostRef.current!;
     const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
     const svg = dark ? exported.previewDark : exported.preview;

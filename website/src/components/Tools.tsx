@@ -410,7 +410,7 @@ export function Tools() {
           <div id="tray">
             {paged && (
               <button
-                class="pager"
+                class="pager ghost"
                 aria-label="Previous tools"
                 disabled={shownPage === 0}
                 onClick={() => setPage(shownPage - 1)}
@@ -450,7 +450,7 @@ export function Tools() {
               ))}
             {paged && (
               <button
-                class="pager"
+                class="pager ghost"
                 aria-label="More tools"
                 disabled={shownPage === pages - 1}
                 onClick={() => setPage(shownPage + 1)}

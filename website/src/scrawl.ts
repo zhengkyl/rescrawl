@@ -52,8 +52,9 @@ export function toScrawl(strokes: Stroke[]): string {
   return lines.join("\n") + "\n";
 }
 
-// Reads a .scrawl file. Throws an Error naming the line for a point that isn't 3 or 4
-// numbers, or a style with an unknown pen or a size or zoom that isn't positive.
+// Reads a .scrawl file. Values after p are ignored. Throws an Error naming the line for a
+// point that isn't at least 3 numbers, or a style with an unknown pen or a size or zoom that
+// isn't positive.
 export function fromScrawl(text: string): Stroke[] {
   const style: Style = { style: "pen", ...BRUSH_DEFAULTS.pen, zoom: 1 };
   const strokes: Stroke[] = [];
@@ -87,14 +88,14 @@ export function fromScrawl(text: string): Stroke[] {
     let p = 0;
     for (const token of line.split(";")) {
       const values = token.split(",").map(Number);
-      if (values.length < 3 || values.length > 4 || values.some((v) => !Number.isFinite(v))) {
-        fail(`"${token}" isn't x,y,t or x,y,t,p`);
+      if (values.length < 3 || values.some((v) => !Number.isFinite(v))) {
+        fail(`"${token}" isn't at least x,y,t and all numeric`);
       }
       x += values[0];
       y += values[1];
       t += values[2];
-      if (values.length === 4) p += values[3];
-      points.push(values.length === 4 ? { x, y, t, p } : { x, y, t });
+      if (values.length >= 4) p += values[3];
+      points.push(values.length >= 4 ? { x, y, t, p } : { x, y, t });
     }
     strokes.push({ points, ...style });
   });

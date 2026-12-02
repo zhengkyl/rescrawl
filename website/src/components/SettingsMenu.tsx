@@ -5,7 +5,7 @@ import type { CursorStyle, Prefs, ScrollDevice, Texture } from "../prefs";
 import { fromScrawl, toScrawl } from "../scrawl";
 import { useStrokes } from "../strokeStore";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
-import { Slider } from "./Knobs";
+import { Segmented, Slider } from "./Controls";
 import { PreviewPicker } from "./PreviewPicker";
 
 function CursorPreview({ crosshair, circle }: { crosshair: boolean; circle: boolean }) {
@@ -111,7 +111,7 @@ export function SettingsMenu() {
       </button>
       <div id="settings-menu" popover="auto" ref={menuRef}>
         <div class="menu-items">
-          <button onClick={() => fileRef.current?.click()}>
+          <button class="ghost" onClick={() => fileRef.current?.click()}>
             Open drawing<span class="hint">.scrawl</span>
           </button>
           <input
@@ -129,6 +129,7 @@ export function SettingsMenu() {
             }}
           />
           <button
+            class="ghost"
             disabled={store.strokes.value.length === 0}
             onClick={() => {
               menuRef.current?.hidePopover();
@@ -139,7 +140,7 @@ export function SettingsMenu() {
           </button>
           <hr />
           <button
-            class="reset"
+            class="reset ghost"
             onClick={() => {
               menuRef.current?.hidePopover();
               confirmRef.current?.showModal();
@@ -185,19 +186,13 @@ export function SettingsMenu() {
           />
         </section>
         <section>
-          <h2 id="scroll-heading">Scroll behavior</h2>
-          <div class="pill" role="group" aria-labelledby="scroll-heading">
-            {SCROLL_DEVICES.map((d) => (
-              <button
-                key={d.value}
-                class={prefs.value.scroll === d.value ? "on" : ""}
-                aria-pressed={prefs.value.scroll === d.value}
-                onClick={() => set({ scroll: d.value })}
-              >
-                {d.label}
-              </button>
-            ))}
-          </div>
+          <h2>Scroll behavior</h2>
+          <Segmented
+            ariaLabel="Scroll behavior"
+            options={SCROLL_DEVICES}
+            value={prefs.value.scroll}
+            onPick={(v) => set({ scroll: v })}
+          />
         </section>
       </div>
       <dialog

@@ -23,7 +23,7 @@ export function PreviewPicker<T extends string>({
         return (
           <button
             key={o.value}
-            class={`preview${on ? " on" : ""}`}
+            class={`preview ghost${on ? " on" : ""}`}
             role="radio"
             aria-checked={on}
             onClick={() => onPick(o.value)}

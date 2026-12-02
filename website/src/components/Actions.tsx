@@ -20,7 +20,7 @@ export function Actions({
   return (
     <div id="floating-toolbar">
       <SettingsMenu />
-      <div class="group" role="group" aria-label="History">
+      <div class="pill" role="group" aria-label="History">
         <button
           id="btn-undo"
           disabled={!canUndo}

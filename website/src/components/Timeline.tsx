@@ -12,7 +12,7 @@ export function Timeline({ clock }: { clock: Playhead }) {
   return (
     <div class="timeline">
       <button
-        class="play"
+        class="play ghost"
         disabled={duration <= 0}
         onClick={isPlaying ? clock.pause : clock.startPlayback}
         title={isPlaying ? "Pause" : "Replay"}

@@ -20,7 +20,7 @@ function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {
 
 function Styles({ strokes, onPick }: { strokes: Stroke[]; onPick: (s: StrokeStyle) => void }) {
   return (
-    <span class="styles">
+    <span class="pill">
       {STYLES.map(({ id, label }) => {
         const n = strokes.filter((s) => s.style === id).length;
         const on = n === strokes.length ? " on" : n > 0 ? " some" : "";

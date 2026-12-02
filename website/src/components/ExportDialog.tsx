@@ -13,9 +13,9 @@ import {
 import { usePlayhead } from "../hooks/usePlayhead";
 import { load, save } from "../storage";
 import { useStrokes } from "../strokeStore";
-import { ColorTable, CopyButton, Row, Segmented, Size, Switch } from "./ExportControls";
+import { Segmented, Slider, Switch } from "./Controls";
+import { ColorTable, CopyButton, Row, Size } from "./ExportControls";
 import { Preview, highlight } from "./ExportPreview";
-import { Slider } from "./Knobs";
 import { Timeline } from "./Timeline";
 
 // Options set in the dialog. maxPause, size, precision and dark colors are tracked
@@ -28,12 +28,15 @@ const DEFAULTS: Settings = {
   delay: 1000,
   hold: 5000,
   reset: 1000,
+  timingTolerance: 25,
   method: "smil",
   respectReducedMotion: true,
   background: null,
   colors: {},
 };
 const SPEEDS = [1, 2, 4, 8];
+// ms; Infinity plays each stroke at constant speed
+const TIMING_TOLERANCES = [0, 25, 50, 100, Infinity];
 
 // Animation row summary: "off", or the play mode and speed, such as "loop at 2x". The times
 // would be cut off in the row's width.
@@ -243,7 +246,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       {exported && (
         <div class={`export-content ${tab === "preview" ? scheme : ""}`}>
           <h2>Export settings</h2>
-          <button class="close" onClick={onClose} aria-label="Close">
+          <button class="close ghost" onClick={onClose} aria-label="Close">
             <svg
               aria-hidden="true"
               width="18"
@@ -260,31 +263,34 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           <div class="export-main">
             <div class="tabs" role="tablist">
               <button
+                class="ghost"
                 role="tab"
                 aria-selected={tab === "preview"}
                 onClick={() => setTab("preview")}
               >
                 Preview
               </button>
-              <button role="tab" aria-selected={tab === "code"} onClick={() => setTab("code")}>
+              <button
+                class="ghost"
+                role="tab"
+                aria-selected={tab === "code"}
+                onClick={() => setTab("code")}
+              >
                 Code
               </button>
             </div>
             {tab === "preview" ? (
               <div class="export-preview" role="tabpanel">
                 <Preview exported={exported} dark={scheme === "dark"} elapsed={clock.elapsed}>
-                  <div class="pill" role="group" aria-label="preview page">
-                    {(["light", "dark"] as const).map((v) => (
-                      <button
-                        key={v}
-                        class={scheme === v ? "on" : ""}
-                        aria-pressed={scheme === v}
-                        onClick={() => setScheme(v)}
-                      >
-                        {v === "light" ? "Light" : "Dark"}
-                      </button>
-                    ))}
-                  </div>
+                  <Segmented
+                    ariaLabel="Preview page"
+                    options={[
+                      { value: "light" as const, label: "Light" },
+                      { value: "dark" as const, label: "Dark" },
+                    ]}
+                    value={scheme}
+                    onPick={setScheme}
+                  />
                 </Preview>
                 {play !== "off" && <Timeline clock={clock} />}
               </div>
@@ -301,7 +307,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             {picked.length > 0 && (
               <section>
                 <Segmented
-                  label="strokes"
+                  label="Strokes"
                   options={[
                     { value: "all" as const, label: "All" },
                     { value: "selected" as const, label: `Selected (${picked.length})` },
@@ -369,7 +375,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     })
                   }
                 />
-                <Switch label="dark mode" on={darkMode} onChange={setDarkMode} />
+                <Switch label="Dark mode" on={darkMode} onChange={setDarkMode} />
                 {darkMode && (
                   <div class="dark-actions">
                     <button
@@ -394,7 +400,6 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                   darkPicks.background !== undefined ||
                   Object.keys(darkPicks.colors).length > 0) && (
                   <button
-                    class="reset"
                     onClick={() => {
                       set({ colors: {} });
                       setDarkPicks({ colors: {} });
@@ -446,23 +451,32 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       hint={
                         method === "smil"
                           ? "Maximum compatibility with legacy browsers and other SVG renderers."
-                          : "Requires a modern browser (>=2024). Smaller output for large drawings."
+                          : "Requires a modern browser (>=2024)."
                       }
-                    />
-                    <TimeSlider
-                      label="Max pause between strokes"
-                      ms={maxPause}
-                      onInput={setPause}
                     />
                     <Switch
                       label="Respect reduced motion"
                       on={settings.respectReducedMotion}
                       onChange={(v) => set({ respectReducedMotion: v })}
                     />
+                    <TimeSlider
+                      label="Max pause between strokes"
+                      ms={maxPause}
+                      onInput={setPause}
+                    />
+                    <Segmented
+                      label="Timing tolerance (ms)"
+                      options={TIMING_TOLERANCES.map((v) => ({
+                        value: v,
+                        label: v === Infinity ? "∞" : String(v),
+                      }))}
+                      value={settings.timingTolerance}
+                      onPick={(v) => set({ timingTolerance: v })}
+                    />
                   </>
                 )}
                 <Segmented
-                  label="Decimals of precision"
+                  label="Path precision (decimals)"
                   // 0 to 3, or to the finest strokes' decimals when an output smaller than the
                   // drawing needs more
                   options={Array.from({ length: Math.max(3, finest) + 1 }, (_, d) => ({

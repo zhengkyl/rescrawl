@@ -3,6 +3,36 @@
   --inset-top: max(12px, env(safe-area-inset-top, 0px));
   --inset-left: max(12px, env(safe-area-inset-left, 0px));
   --inset-right: max(12px, env(safe-area-inset-right, 0px));
+
+  /* control heights: table cells, most controls, and the toolbar */
+  --control-sm: 24px;
+  --control: 32px;
+  --control-lg: 36px;
+  /* labels and hints, controls and headings, dialog titles */
+  --font-sm: 12px;
+  --font-md: 13px;
+  --font-lg: 15px;
+  /* inside another rounded box, controls and popovers, dialogs and the tray */
+  --radius-sm: 5px;
+  --radius: 8px;
+  --radius-lg: 14px;
+
+  --surface: #ececec;
+  --fill: #dedede;
+  --fill-hover: #d4d4d4;
+  --line: #d0d0d0;
+  --track: #c8c8c8;
+  --ink: #333;
+  --muted: #6a6a6a;
+  --disabled: #b4b4b4;
+  /* the picked button of a pill */
+  --on: #fff;
+  --on-ink: #333;
+  --accent: #4f8ef7;
+  --accent-hover: #3f7ee6;
+  --danger: #e5484d;
+  --danger-hover: #d93d42;
+  --danger-text: #c4282d;
 }
 
 * {
@@ -23,9 +53,10 @@ body {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   font-family: system-ui, sans-serif;
+  font-size: var(--font-sm);
   background: #1a1a1a;
   /* inherited by every range, checkbox and color control */
-  accent-color: #4f8ef7;
+  accent-color: var(--accent);
 }
 
 #app {
@@ -50,7 +81,7 @@ body {
   left: calc(var(--inset-left) - var(--slop));
   padding: var(--slop);
   display: flex;
-  gap: 6px;
+  gap: 8px;
   z-index: 10;
 }
 
@@ -105,7 +136,7 @@ body {
 .swatch.mixed {
   box-shadow:
     inset 0 0 0 2px #222,
-    inset 0 0 0 4px #4f8ef7;
+    inset 0 0 0 4px var(--accent);
 }
 .swatch.small {
   width: 12px;
@@ -122,93 +153,52 @@ body {
   opacity: 0;
   cursor: pointer;
 }
-.toggle {
-  display: flex;
+/* Buttons. The base rules have no specificity, so a class overrides them. Variants: filled
+   (the default), ghost, primary and danger. */
+:where(button) {
+  height: var(--control);
+  padding: 0 12px;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-
-button {
-  padding: 6px 14px;
+  justify-content: center;
+  gap: 8px;
   border: none;
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--font-md);
   font-weight: normal;
   cursor: pointer;
 }
-button:disabled {
-  opacity: 0.4;
+:where(button:disabled) {
+  color: var(--disabled);
   cursor: default;
 }
-
-#floating-toolbar button {
-  height: 36px;
-  min-width: 36px;
-  padding: 0 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: #ececec;
-  color: #333;
+.ghost {
+  background: none;
+}
+.primary {
+  background: var(--accent);
+  color: #fff;
+}
+.danger {
+  background: var(--danger);
+  color: #fff;
 }
 /* touch screens keep :hover after a tap */
 @media (hover: hover) {
-  #floating-toolbar button:not(:disabled):hover {
-    background: #dedede;
+  :where(button:not(:disabled):hover) {
+    background: var(--fill-hover);
   }
-}
-/* a faded button would fade half a shared pill; only the icon grays */
-#floating-toolbar button:disabled {
-  opacity: 1;
-  color: #b4b4b4;
-}
-/* buttons that belong together share one pill */
-#floating-toolbar .group {
-  display: flex;
-}
-#floating-toolbar .group > button:not(:first-child) {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-#floating-toolbar .group > button:not(:last-child) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  /* a hairline between them */
-  box-shadow: inset -1px 0 0 #d6d6d6;
-}
-#floating-toolbar #btn-zoom {
-  min-width: 56px;
-  font-variant-numeric: tabular-nums;
-}
-#zoom-menu {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  border: none;
-  padding: 4px;
-  border-radius: 8px;
-  /* gray, not a shadow, sets it off the white canvas */
-  background: #ececec;
-}
-/* only while open, or it beats the browser's display: none for a closed popover */
-#zoom-menu:popover-open {
-  display: flex;
-  flex-direction: column;
-}
-#zoom-menu button {
-  display: block;
-  height: auto;
-  padding: 8px 12px;
-  text-align: left;
-  background: none;
-  color: #333;
-  border-radius: 4px;
-}
-@media (hover: hover) {
-  #zoom-menu button:not(:disabled):hover {
-    background: #dedede;
+  .ghost:not(:disabled):hover {
+    background: var(--fill);
+  }
+  .primary:not(:disabled):hover {
+    background: var(--accent-hover);
+  }
+  .danger:not(:disabled):hover {
+    background: var(--danger-hover);
   }
 }
 /* pressed, on touch screens too; a tool shows its press by lifting */
@@ -216,15 +206,129 @@ button:not(:disabled, .tool):active,
 .swatch:active {
   filter: brightness(0.9);
 }
-.pager:not(:disabled):active {
-  background: #dedede;
+/* buttons joined into one, with hairlines between them */
+.pill {
+  display: flex;
+}
+.pill button {
+  flex: 1;
+  padding: 0 8px;
+  border-radius: 0;
+  font-variant-numeric: tabular-nums;
+}
+.pill button:not(:last-child) {
+  box-shadow: inset -1px 0 0 var(--line);
+}
+.pill button:first-child {
+  border-top-left-radius: var(--radius);
+  border-bottom-left-radius: var(--radius);
+}
+.pill button:last-child {
+  border-top-right-radius: var(--radius);
+  border-bottom-right-radius: var(--radius);
+}
+.pill button.on {
+  background: var(--on);
+  color: var(--on-ink);
+}
+/* label, then a pill, then an optional hint */
+.segmented {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hint {
+  color: var(--muted);
+  line-height: 1.4;
+}
+/* label on the left, toggle on the right; checking it moves the knob right and turns the
+   track blue */
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+/* the knob is a radial-gradient background, since pseudo-elements on inputs aren't
+   reliable across browsers */
+.switch input {
+  appearance: none;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: radial-gradient(circle, #fff 7.5px, transparent 8px) no-repeat 0 0 / 20px 20px
+    var(--track);
+  cursor: pointer;
+  transition:
+    background-position 0.15s ease,
+    background-color 0.15s ease;
+}
+.switch input:checked {
+  background-color: var(--accent);
+  background-position: 14px 0;
+}
+.switch input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* rows of commands in a popover */
+.menu-items {
+  display: flex;
+  flex-direction: column;
+}
+.menu-items button {
+  padding: 0 8px;
+  justify-content: space-between;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+.menu-items .hint {
+  line-height: inherit;
+}
+.menu-items button:disabled .hint {
+  color: inherit;
 }
 
+/* child selectors leave out the menus and the dialog inside the toolbar */
+#floating-toolbar > button,
+#floating-toolbar > .pill > button {
+  height: var(--control-lg);
+  min-width: var(--control-lg);
+  padding: 0 9px;
+  background: var(--surface);
+}
+@media (hover: hover) {
+  #floating-toolbar > button:not(:disabled):hover,
+  #floating-toolbar > .pill > button:not(:disabled):hover {
+    background: var(--fill);
+  }
+}
+#floating-toolbar > #btn-zoom {
+  min-width: 56px;
+  font-variant-numeric: tabular-nums;
+}
 /* icon then label */
-#floating-toolbar #btn-export {
-  gap: 6px;
+#floating-toolbar > #btn-export {
   padding: 0 12px 0 10px;
   font-weight: 500;
+}
+/* usePopoverMenu places both under their buttons. Gray, not a shadow, sets them off the
+   white canvas. */
+#zoom-menu,
+#settings-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+#zoom-menu {
+  padding: 4px;
 }
 
 /* timeline, then the tray row, then the drawer beneath; only what is drawn takes clicks */
@@ -257,8 +361,8 @@ button:not(:disabled, .tool):active,
   align-items: flex-end;
   gap: 10px;
   /* the toggle joins on its right */
-  border-radius: 14px 0 0 0;
-  background: #ececec;
+  border-radius: var(--radius-lg) 0 0 0;
+  background: var(--surface);
   /* tools sink below the tray's lip; only their tops show */
   clip-path: inset(-200px -1000px 0 -1000px);
 }
@@ -278,18 +382,14 @@ button:not(:disabled, .tool):active,
   width: 40px;
   height: 40px;
   padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0 14px 0 0;
-  /* the tray's own color, so the two read as one bar */
-  background: #ececec;
+  border-radius: 0 var(--radius-lg) 0 0;
+  /* the tray's color, so the two read as one bar */
+  background: var(--surface);
   box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.08);
-  color: #333;
 }
 @media (hover: hover) {
   #drawer-toggle:hover {
-    background: #dedede;
+    background: var(--fill);
   }
 }
 #drawer-toggle svg {
@@ -311,7 +411,7 @@ button:not(:disabled, .tool):active,
   /* a share of the screen, within reason: short landscape phones to tall desktops */
   --drawer-height: clamp(160px, 30dvh, 320px);
   padding-bottom: var(--inset-bottom);
-  background: #ececec;
+  background: var(--surface);
 }
 /* the content's own height, so the drawer and what's in it grow together */
 #drawer .drawer-inner {
@@ -332,16 +432,12 @@ button:not(:disabled, .tool):active,
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #c4c4c4 transparent;
+  scrollbar-color: var(--track) transparent;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  color: #333;
-  font-size: 11px;
-}
-#drawer .note {
-  line-height: 1.4;
+  color: var(--ink);
 }
 /* the select tool's centerline and fit knobs */
 #drawer section {
@@ -365,18 +461,18 @@ button:not(:disabled, .tool):active,
 .knob output {
   grid-row: 1;
   grid-column: 2;
-  color: #333;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 /* a wide track with a flat bar of a thumb inset 3px all round, so their corners are
    concentric: the track's radius is the thumb's plus the inset */
 .knob input[type="range"] {
   appearance: none;
-  height: 32px;
+  height: var(--control);
   margin: 0;
   padding: 3px;
-  border-radius: 8px;
-  background: #d4d4d4;
+  border-radius: var(--radius);
+  background: var(--fill);
   outline: none;
   cursor: pointer;
 }
@@ -386,7 +482,7 @@ button:not(:disabled, .tool):active,
   width: 18px;
   height: 28px;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: #fff;
   box-shadow: none;
 }
@@ -394,7 +490,7 @@ button:not(:disabled, .tool):active,
   width: 18px;
   height: 28px;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: #fff;
   box-shadow: none;
 }
@@ -404,10 +500,10 @@ button:not(:disabled, .tool):active,
 /* No ring; keyboard focus shows on the thumb. Separate rules, since a browser drops a rule
    whose selectors include another engine's pseudo-element. */
 .knob input[type="range"]:focus-visible::-webkit-slider-thumb {
-  background: #4f8ef7;
+  background: var(--accent);
 }
 .knob input[type="range"]:focus-visible::-moz-range-thumb {
-  background: #4f8ef7;
+  background: var(--accent);
 }
 /* room for the picked one's ring */
 #drawer .swatches {
@@ -424,18 +520,13 @@ button:not(:disabled, .tool):active,
 /* a gap the drawer's gray, then a dark ring */
 #drawer .swatch.on {
   box-shadow:
-    0 0 0 2px #ececec,
-    0 0 0 4px #333;
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink);
 }
 #drawer .drawer-content > button {
   align-self: flex-start;
-  background: #dedede;
-  color: #333;
-}
-@media (hover: hover) {
-  #drawer .drawer-content > button:hover {
-    background: #d4d4d4;
-  }
+  /* the drawer scrolls, so it must not shrink */
+  flex: none;
 }
 @media (prefers-reduced-motion: reduce) {
   #drawer .drawer-inner {
@@ -460,21 +551,12 @@ button:not(:disabled, .tool):active,
 .pager {
   align-self: stretch;
   width: 40px;
+  height: auto;
   padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   border-radius: 0;
-  background: none;
-  color: #333;
 }
 .pager:first-child {
-  border-radius: 14px 0 0 0;
-}
-@media (hover: hover) {
-  .pager:not(:disabled):hover {
-    background: #dedede;
-  }
+  border-radius: var(--radius-lg) 0 0 0;
 }
 .tool-slot {
   flex: none;
@@ -483,6 +565,7 @@ button:not(:disabled, .tool):active,
 .tool {
   /* a vertical drag moves the drawer, not the page */
   touch-action: none;
+  height: auto;
   padding: 0;
   background: none;
   line-height: 0;
@@ -501,6 +584,13 @@ button:not(:disabled, .tool):active,
 }
 
 #selection {
+  --fill: #3a3a3a;
+  --fill-hover: #484848;
+  --ink: #ddd;
+  --muted: #999;
+  --line: #4a4a4a;
+  --on: var(--accent);
+  --on-ink: #fff;
   position: absolute;
   top: var(--inset-top);
   right: var(--inset-right);
@@ -508,16 +598,15 @@ button:not(:disabled, .tool):active,
   max-width: calc(100% - 24px);
   max-height: calc(100% - 64px);
   overflow: auto;
-  padding: 6px 8px;
-  border-radius: 8px;
+  padding: 8px;
+  border-radius: var(--radius);
   background: rgba(34, 34, 34, 0.92);
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
-  font-size: 12px;
-  color: #999;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
   touch-action: pan-x pan-y;
   scrollbar-width: thin;
-  scrollbar-color: #444 transparent;
+  scrollbar-color: var(--line) transparent;
 }
 #selection table {
   border-collapse: collapse;
@@ -534,66 +623,56 @@ button:not(:disabled, .tool):active,
 }
 #selection .overview th {
   padding-bottom: 4px;
-  color: #ddd;
+  color: var(--ink);
   font-weight: 600;
 }
 #selection .labels th {
   font-weight: normal;
-  font-size: 10px;
-  color: #8a8a8a;
-  border-bottom: 1px solid #3a3a3a;
+  border-bottom: 1px solid var(--line);
 }
 #selection tbody tr:first-child td {
   padding-top: 4px;
 }
-#selection .styles {
-  display: inline-flex;
-  gap: 2px;
+#selection table button {
+  height: var(--control-sm);
+  font-size: var(--font-sm);
 }
-#selection button {
-  padding: 2px 7px;
-  font-size: 11px;
-  background: #333;
-  color: #ccc;
+#selection .pill {
+  display: inline-flex;
 }
 /* under the table, red text since it removes strokes */
-#selection button.delete {
-  margin-top: 6px;
-  padding: 4px 10px;
+#selection .delete {
+  margin-top: 8px;
   color: #ff8a8e;
 }
-#selection button.on {
-  background: #4f8ef7;
-  color: #fff;
-}
 #selection button.some {
-  box-shadow: inset 0 -2px 0 #4f8ef7;
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 #selection .size-input {
   width: 52px;
-  padding: 2px 4px;
-  border: 1px solid #444;
-  border-radius: 4px;
+  height: var(--control-sm);
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
   background: #2a2a2a;
-  color: #ddd;
+  color: var(--ink);
   font: inherit;
   text-align: right;
 }
 #selection button.index {
   padding: 0;
   background: none;
-  color: #ccc;
 }
 
 /* an island above the tray, clear of the lifted tool */
 .timeline {
   height: 40px;
-  padding: 0 14px 0 8px;
+  padding: 0 16px 0 4px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   border-radius: 20px;
-  background: #ececec;
+  background: var(--surface);
 }
 #tray-wrap .timeline {
   width: min(420px, calc(100vw - 24px));
@@ -601,15 +680,9 @@ button:not(:disabled, .tool):active,
 }
 .timeline .play {
   flex: none;
+  width: var(--control);
   padding: 0;
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   border-radius: 50%;
-  background: none;
-  color: #333;
 }
 /* a video's timeline: a thin borderless track, filled up to a round playhead.
    Chrome and Safari fill from --played; Firefox has its own part for it */
@@ -617,7 +690,7 @@ button:not(:disabled, .tool):active,
   appearance: none;
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: var(--control);
   margin: 0;
   background: none;
   outline: none;
@@ -626,7 +699,7 @@ button:not(:disabled, .tool):active,
 .timeline .scrub::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(to right, #4f8ef7 var(--played), #d4d4d4 var(--played));
+  background: linear-gradient(to right, var(--accent) var(--played), var(--track) var(--played));
 }
 .timeline .scrub::-webkit-slider-thumb {
   appearance: none;
@@ -636,24 +709,24 @@ button:not(:disabled, .tool):active,
   margin-top: -5px;
   border: none;
   border-radius: 50%;
-  background: #4f8ef7;
+  background: var(--accent);
 }
 .timeline .scrub::-moz-range-track {
   height: 4px;
   border-radius: 2px;
-  background: #d4d4d4;
+  background: var(--track);
 }
 .timeline .scrub::-moz-range-progress {
   height: 4px;
   border-radius: 2px;
-  background: #4f8ef7;
+  background: var(--accent);
 }
 .timeline .scrub::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border: none;
   border-radius: 50%;
-  background: #4f8ef7;
+  background: var(--accent);
 }
 /* no ring; keyboard focus darkens the playhead */
 .timeline .scrub:focus-visible::-webkit-slider-thumb {
@@ -681,130 +754,81 @@ button:not(:disabled, .tool):active,
   }
 }
 
-/* positioned like the zoom menu; it sits inside the toolbar, so its button rules must
-   beat the toolbar's */
 #settings-menu {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  border: none;
-  padding: 10px;
-  border-radius: 8px;
-  background: #ececec;
-  color: #333;
+  padding: 8px;
 }
+/* only while open, or it beats the browser's display: none for a closed popover */
 #settings-menu:popover-open {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
-/* section headings, also in the select tool's drawer */
+/* headings of a group of settings */
 #drawer h2,
-#settings-menu h2 {
-  font-size: 11px;
+#settings-menu h2,
+#export-dialog .rows summary .label {
+  color: var(--ink);
+  font-size: var(--font-md);
   font-weight: 600;
-  color: #6a6a6a;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 #settings-menu .previews {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 #settings-menu .preview {
   height: auto;
-  padding: 6px;
-  display: flex;
+  padding: 4px;
   flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  border-radius: 10px;
-  background: none;
-  font-size: 11px;
-}
-@media (hover: hover) {
-  #settings-menu .preview:not(:disabled):hover {
-    background: #dedede;
-  }
+  gap: 4px;
+  font-size: var(--font-sm);
 }
 /* white tile standing in for the canvas */
 #settings-menu .preview svg {
   display: block;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: #fff;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
 }
 /* selected: the color swatches' ring, a gap in the menu's gray then a dark ring */
 #settings-menu .preview.on svg {
   box-shadow:
-    0 0 0 2px #ececec,
-    0 0 0 4px #333;
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink);
 }
-/* Open, Save and Reset styled as a menu list. Reset is red since it removes the drawing. */
+/* Open, Save and Reset. Reset is red since it removes the drawing. */
 #settings-menu .menu-items {
   margin: -4px -4px 0;
-  padding-bottom: 6px;
-  display: flex;
-  flex-direction: column;
-  border-bottom: 1px solid #d8d8d8;
-}
-#settings-menu .menu-items button {
-  height: 30px;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-radius: 6px;
-  background: none;
-  color: #333;
-  font-size: 13px;
-  text-align: left;
-}
-@media (hover: hover) {
-  #settings-menu .menu-items button:not(:disabled):hover {
-    background: #dedede;
-  }
-}
-#settings-menu .menu-items button:disabled {
-  opacity: 1;
-  color: #b4b4b4;
-}
-#settings-menu .menu-items .hint {
-  color: #8a8a8a;
-  font-size: 12px;
-}
-#settings-menu .menu-items button:disabled .hint {
-  color: inherit;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
 }
 #settings-menu .menu-items hr {
   margin: 4px 8px;
   border: none;
-  border-top: 1px solid #d8d8d8;
+  border-top: 1px solid var(--line);
 }
 #settings-menu .menu-items .reset {
-  color: #c4282d;
+  color: var(--danger-text);
 }
-/* the dialog sits inside the toolbar, so its button rules must beat the toolbar's */
 #confirm-reset {
   width: min(320px, 90vw);
   margin: auto;
   border: none;
   padding: 16px;
-  border-radius: 14px;
-  background: #ececec;
-  color: #333;
-  font-size: 13px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--font-md);
 }
 #confirm-reset::backdrop {
   background: rgba(0, 0, 0, 0.3);
 }
 #confirm-reset h2 {
-  margin-bottom: 6px;
-  font-size: 15px;
+  margin-bottom: 8px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 #confirm-reset p {
-  color: #555;
+  color: var(--muted);
   line-height: 1.4;
 }
 #confirm-reset .actions {
@@ -813,34 +837,10 @@ button:not(:disabled, .tool):active,
   justify-content: flex-end;
   gap: 8px;
 }
-#confirm-reset .actions button {
-  height: 32px;
-  padding: 0 16px;
-  border-radius: 8px;
-  background: #dedede;
-  color: #333;
-}
-@media (hover: hover) {
-  #confirm-reset .actions button:hover {
-    background: #d4d4d4;
-  }
-}
-#confirm-reset .actions .danger {
-  background: #e5484d;
-  color: #fff;
-}
-@media (hover: hover) {
-  #confirm-reset .actions .danger:hover {
-    background: #d93d42;
-  }
-}
 #settings-menu section {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-#settings-menu .knob {
-  font-size: 11px;
 }
 
 #export-dialog {
@@ -851,9 +851,9 @@ button:not(:disabled, .tool):active,
   margin: auto;
   border: none;
   padding: 0;
-  border-radius: 14px;
-  background: #ececec;
-  color: #333;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
 }
 #export-dialog::backdrop {
   background: rgba(0, 0, 0, 0.3);
@@ -868,7 +868,7 @@ button:not(:disabled, .tool):active,
   --pad: 12px;
   --corner: 16px;
   --tabs-top: 8px;
-  --tab-height: 34px;
+  --tab-height: var(--control);
   --panel: #fff;
   position: relative;
   height: 100%;
@@ -901,7 +901,7 @@ button:not(:disabled, .tool):active,
   height: var(--tab-height);
   display: flex;
   align-items: center;
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 /* tabs on the panel, with no gap so the selected tab joins it */
@@ -927,17 +927,16 @@ button:not(:disabled, .tool):active,
   display: flex;
   flex-direction: column;
   gap: var(--pad);
-  font-size: 11px;
 }
 #export-dialog .export-settings section {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--pad);
 }
 #export-dialog .export-settings section + section,
 #export-dialog .download {
   padding-top: var(--pad);
-  border-top: 1px solid #d8d8d8;
+  border-top: 1px solid var(--line);
 }
 /* Collapsed groups of settings, as rows of a list with dividers between them. A row shows
    its label, a summary of its values cut off with an ellipsis, and a chevron that turns
@@ -946,10 +945,10 @@ button:not(:disabled, .tool):active,
   gap: 0;
 }
 #export-dialog .rows details + details {
-  border-top: 1px solid #d8d8d8;
+  border-top: 1px solid var(--line);
 }
 #export-dialog .rows summary {
-  height: 34px;
+  height: var(--control-lg);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -959,10 +958,6 @@ button:not(:disabled, .tool):active,
 #export-dialog .rows summary::-webkit-details-marker {
   display: none;
 }
-#export-dialog .rows summary .label {
-  color: #333;
-  font-weight: 600;
-}
 #export-dialog .rows summary .value {
   flex: 1;
   min-width: 0;
@@ -970,11 +965,11 @@ button:not(:disabled, .tool):active,
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: right;
-  color: #6a6a6a;
+  color: var(--muted);
 }
 #export-dialog .rows summary svg {
   flex: none;
-  color: #6a6a6a;
+  color: var(--muted);
   transition: transform 0.15s;
 }
 #export-dialog .rows details[open] summary svg {
@@ -983,14 +978,18 @@ button:not(:disabled, .tool):active,
 @media (hover: hover) {
   #export-dialog .rows summary:hover .value,
   #export-dialog .rows summary:hover svg {
-    color: #333;
+    color: var(--ink);
   }
 }
 #export-dialog .rows .row-body {
   padding-bottom: var(--pad);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--pad);
+}
+#export-dialog .row-body > button,
+#export-dialog .dark-actions button {
+  align-self: flex-start;
 }
 /* Bleeds over the scroll container's padding on the sides and bottom so scrolled content
    passes under its background, and pads the button by --pad. Sticky offsets count from
@@ -1003,100 +1002,18 @@ button:not(:disabled, .tool):active,
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: #ececec;
+  background: var(--surface);
 }
 #export-dialog .download .sizes {
   text-align: right;
-  color: #555;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-/* label on the left, toggle on the right; checking it moves the knob right and turns the
-   track blue */
-#export-dialog .switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-}
-/* the knob is a radial-gradient background, since pseudo-elements on inputs aren't
-   reliable across browsers */
-#export-dialog .switch input {
-  appearance: none;
-  width: 34px;
-  height: 20px;
-  margin: 0;
-  border-radius: 10px;
-  background: radial-gradient(circle, #fff 7.5px, transparent 8px) no-repeat 0 0 / 20px 20px #c8c8c8;
-  cursor: pointer;
-  transition:
-    background-position 0.15s ease,
-    background-color 0.15s ease;
-}
-#export-dialog .switch input:checked {
-  background-color: #4f8ef7;
-  background-position: 14px 0;
-}
-#export-dialog .switch input:focus-visible {
-  outline: 2px solid #4f8ef7;
-  outline-offset: 2px;
-}
 @media (prefers-reduced-motion: reduce) {
-  #export-dialog .switch input,
+  .switch input,
   #export-dialog .rows summary svg {
     transition: none;
   }
-}
-/* label, then the buttons joined into one pill with hairline dividers, then an optional hint */
-#export-dialog .segmented {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-#export-dialog .pill,
-#settings-menu .pill {
-  display: flex;
-}
-#export-dialog .pill button,
-#settings-menu .pill button {
-  flex: 1;
-  height: 28px;
-  padding: 0;
-  border-radius: 0;
-  background: #dedede;
-  color: #333;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-@media (hover: hover) {
-  #export-dialog .pill button:not(.on, :disabled):hover,
-  #settings-menu .pill button:not(.on, :disabled):hover {
-    background: #d4d4d4;
-  }
-}
-#export-dialog .pill button:not(:last-child),
-#settings-menu .pill button:not(:last-child) {
-  box-shadow: inset -1px 0 0 #c8c8c8;
-}
-#export-dialog .pill button:first-child,
-#settings-menu .pill button:first-child {
-  border-radius: 8px 0 0 8px;
-}
-#export-dialog .pill button:last-child,
-#settings-menu .pill button:last-child {
-  border-radius: 0 8px 8px 0;
-}
-/* disabled segments gray the label; fading the button would fade part of the pill */
-#export-dialog .pill button:disabled {
-  opacity: 1;
-  color: #b4b4b4;
-}
-#export-dialog .pill button.on,
-#settings-menu .pill button.on {
-  background: #fff;
-}
-#export-dialog .hint {
-  color: #6a6a6a;
-  line-height: 1.4;
 }
 /* labels on the left, then a column of light swatches and, in dark mode, a column of dark
    swatches with headers */
@@ -1114,7 +1031,7 @@ button:not(:disabled, .tool):active,
   justify-self: start;
 }
 #export-dialog .color-table .column {
-  color: #6a6a6a;
+  color: var(--muted);
 }
 #export-dialog .swatch {
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
@@ -1141,65 +1058,42 @@ button:not(:disabled, .tool):active,
   width: 14px;
   height: 14px;
   padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   border-radius: 50%;
-  background: #333;
+  background: var(--ink);
   color: #fff;
-  box-shadow: 0 0 0 1.5px #ececec;
+  box-shadow: 0 0 0 1.5px var(--surface);
 }
 #export-dialog .dark-actions {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-#export-dialog .dark-actions button {
-  align-self: flex-start;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 8px;
-  background: #dedede;
-  color: #333;
-  font-size: 11px;
-}
-@media (hover: hover) {
-  #export-dialog .dark-actions button:hover {
-    background: #d4d4d4;
-  }
-}
-#export-dialog .reset {
-  align-self: flex-start;
-  padding: 0;
-  background: none;
-  color: #4f8ef7;
-  font-size: 11px;
-}
 /* W [width] link H [height] px */
 #export-dialog .size-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #6a6a6a;
+  color: var(--muted);
 }
 /* a white field with a gray W or H inside, before the number */
 #export-dialog .size-row .field {
   flex: 1;
   width: 0;
-  height: 28px;
+  height: var(--control);
   padding: 0 8px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  border-radius: 8px;
+  gap: 8px;
+  border-radius: var(--radius);
   background: #fff;
+  font-size: var(--font-md);
   cursor: text;
 }
 #export-dialog .size-row .field:focus-within {
-  outline: 2px solid #4f8ef7;
+  outline: 2px solid var(--accent);
 }
 #export-dialog .size-row .field span {
-  color: #9a9a9a;
+  color: var(--muted);
 }
 /* no spinner arrows; the numbers are typed */
 #export-dialog .size-row input::-webkit-inner-spin-button,
@@ -1216,7 +1110,7 @@ button:not(:disabled, .tool):active,
   border: none;
   outline: none;
   background: none;
-  color: #333;
+  color: var(--ink);
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
@@ -1226,23 +1120,14 @@ button:not(:disabled, .tool):active,
 /* the link between the fields: gray and broken when unlocked, blue when locked */
 #export-dialog .size-row .lock {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: var(--control-sm);
+  height: var(--control-sm);
   padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  background: none;
-  color: #9a9a9a;
-}
-@media (hover: hover) {
-  #export-dialog .size-row .lock:hover {
-    background: #dedede;
-  }
+  border-radius: var(--radius-sm);
+  color: var(--muted);
 }
 #export-dialog .size-row .lock.on {
-  color: #4f8ef7;
+  color: var(--accent);
 }
 /* 8 px apart, the width of the selected tab's curved corners, so a neighbor's hover
    background doesn't cover them */
@@ -1255,18 +1140,12 @@ button:not(:disabled, .tool):active,
   position: relative;
   height: var(--tab-height);
   padding: 0 16px;
-  border-radius: 8px 8px 0 0;
-  background: none;
-  color: #555;
-}
-@media (hover: hover) {
-  #export-dialog .tabs button:not([aria-selected="true"]):hover {
-    background: #dedede;
-  }
+  border-radius: var(--radius) var(--radius) 0 0;
+  color: var(--muted);
 }
 #export-dialog .tabs button[aria-selected="true"] {
   background: var(--panel);
-  color: #333;
+  color: var(--ink);
   font-weight: 500;
   filter: none;
 }
@@ -1299,7 +1178,7 @@ button:not(:disabled, .tool):active,
 #export-dialog .export-code {
   flex: 1;
   min-height: 0;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--panel);
 }
 #export-dialog .export-preview {
@@ -1309,44 +1188,33 @@ button:not(:disabled, .tool):active,
   flex-direction: column;
   gap: var(--pad);
 }
-/* light or dark page behind the preview, above the stage on the right */
-/* zoom readout on the left, light and dark on the right */
+/* zoom readout on the left, light and dark page on the right */
 #export-dialog .preview-bar {
   display: flex;
   justify-content: space-between;
 }
+/* buttons on the white panel; the picked one contrasts with the panel */
+#export-dialog .preview-bar,
+#export-dialog .export-code {
+  --fill: var(--surface);
+  --fill-hover: #dedede;
+  --on: #333;
+  --on-ink: #fff;
+}
+#export-dialog .export-content.dark .preview-bar {
+  --fill: #3a3a3a;
+  --fill-hover: #484848;
+  --ink: #ddd;
+  --line: #555;
+  --on: #fff;
+  --on-ink: #333;
+}
 #export-dialog .preview-bar .zoom {
-  height: 26px;
-  min-width: 52px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: #ececec;
-  color: #333;
-  font-size: 11px;
+  min-width: 56px;
   font-variant-numeric: tabular-nums;
 }
-#export-dialog .export-content.dark .preview-bar .zoom {
-  background: #3a3a3a;
-  color: #ccc;
-}
 #export-dialog .preview-bar .pill button {
-  flex: none;
-  height: 26px;
   padding: 0 12px;
-  background: #ececec;
-}
-/* the picked button contrasts with the panel: dark on the light panel, light on the dark */
-#export-dialog .preview-bar .pill button.on {
-  background: #333;
-  color: #fff;
-}
-#export-dialog .export-content.dark .preview-bar .pill button {
-  background: #3a3a3a;
-  color: #ccc;
-}
-#export-dialog .export-content.dark .preview-bar .pill button.on {
-  background: #fff;
-  color: #333;
 }
 /* The stage fills the space above the timeline. Preview sizes and places the frame, and
    the stage clips it when zoomed in. */
@@ -1370,7 +1238,7 @@ button:not(:disabled, .tool):active,
 /* outline of the SVG's view box */
 #export-dialog .export-frame {
   position: absolute;
-  outline: 1px dashed #4f8ef7;
+  outline: 1px dashed var(--accent);
 }
 /* the copy button stays in the corner while the code scrolls */
 #export-dialog .export-code {
@@ -1380,17 +1248,6 @@ button:not(:disabled, .tool):active,
   position: absolute;
   top: 8px;
   right: 16px;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 6px;
-  background: #ececec;
-  color: #333;
-  font-size: 12px;
-}
-@media (hover: hover) {
-  #export-dialog .export-code .copy:hover {
-    background: #dedede;
-  }
 }
 #export-dialog .export-code pre {
   height: 100%;
@@ -1398,7 +1255,7 @@ button:not(:disabled, .tool):active,
   padding: 12px;
   overflow: auto;
   font:
-    11px/1.5 ui-monospace,
+    var(--font-sm)/1.5 ui-monospace,
     monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1415,37 +1272,13 @@ button:not(:disabled, .tool):active,
 #export-dialog .export-code .value {
   color: #1f7a4a;
 }
-#export-dialog .primary {
-  height: 32px;
-  padding: 0 16px;
-  border-radius: 8px;
-  background: #4f8ef7;
-  color: #fff;
-}
-@media (hover: hover) {
-  #export-dialog .primary:hover {
-    background: #3f7ee6;
-  }
-}
-/* The X's strokes sit about 12 px inside the 34 px button (8 px to the icon, 4 px to the
-   strokes), so the button reaches 12 px past --corner and the strokes are --corner from
+/* The X's strokes sit about 11 px inside the 32 px button (7 px to the icon, 4 px to the
+   strokes), so the button reaches 11 px past --corner and the strokes are --corner from
    the top and right. */
 #export-dialog .close {
   position: absolute;
-  top: calc(var(--corner) - 12px);
-  right: calc(var(--corner) - 12px);
-  width: 34px;
-  height: 34px;
+  top: calc(var(--corner) - 11px);
+  right: calc(var(--corner) - 11px);
+  width: var(--control);
   padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: none;
-  color: #333;
-}
-@media (hover: hover) {
-  #export-dialog .close:hover {
-    background: #dedede;
-  }
 }

@@ -28,7 +28,7 @@ export const strokeStart = (s: Stroke): number => s.points[0].t;
 export const strokeEnd = (s: Stroke): number => s.points[s.points.length - 1].t;
 
 export type ReplayOptions = { maxPause: number };
-export const REPLAY_DEFAULTS: ReplayOptions = { maxPause: 3000 };
+export const REPLAY_DEFAULTS: ReplayOptions = { maxPause: 2000 };
 export const REPLAY_STORAGE_KEY = "rescrawl-replay-1";
 
 // replay time is wall-clock time less `offsets[i]` for stroke i: the first stroke

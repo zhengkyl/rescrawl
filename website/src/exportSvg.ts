@@ -1,10 +1,14 @@
-import { type CubicNode, fitPath, gridDigits } from "rescrawl";
+import {
+  type ArcKey,
+  arcKeys,
+  type CubicNode,
+  cubicLength,
+  fitPath,
+  gridDigits,
+  simplifyArcKeys,
+} from "rescrawl";
 import { type InkOptions, StrokeInk } from "./ink";
 import { type Stroke, replayTimes, strokeEnd, strokeStart } from "./stroke";
-
-// Clock for the CSS method: ms into the drawing. The initial value is huge so the drawing
-// shows finished where the animation doesn't run.
-export const CLOCK = { name: "--t", syntax: "<number>", inherits: true, initialValue: "1e9" };
 
 // `maxPause`: longest gap between strokes in real ms; longer gaps in the recording are cut
 // to it
@@ -17,8 +21,10 @@ export const CLOCK = { name: "--t", syntax: "<number>", inherits: true, initialV
 // `speed`: playback speed relative to how the drawing was drawn
 // `reset`: ms a loop takes to play the drawing backwards before it restarts; 0 restarts at
 // once
-// `method`: "smil" uses measured path lengths and plays in older browsers; "css" needs
-// @property
+// `timingTolerance`: ms a stroke's animation may stray from when the pen reached each fitted
+// node. Infinity plays each stroke at constant speed.
+// `method`: "smil" uses measured path lengths and plays in older browsers; "css" needs the
+// linear() easing function
 // `respectReducedMotion`: add a prefers-reduced-motion rule that shows the drawing finished
 // `background`: fill under the strokes; null means transparent
 // `colors`: export color per drawn stroke color; missing means keep the drawn color
@@ -35,6 +41,7 @@ export type ExportOptions = {
   speed: number;
   hold: number;
   reset: number;
+  timingTolerance: number;
   method: "smil" | "css";
   respectReducedMotion: boolean;
   background: string | null;
@@ -76,44 +83,63 @@ export function fitStrokes(strokes: Stroke[], inkOptions: InkOptions): FittedStr
 // Strokes export at their max width; brush thinning isn't exported yet.
 export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions): Exported {
   const place = placement(strokes, fitted, o);
-  const t = timing(strokes, o);
+  const t = timing(strokes, fitted, o);
   const method = o.play === "off" ? null : o.method;
   // Natural decimals: the fit tolerance in output px decides how fine the grid needs to be.
   // A larger output needs fewer decimals.
   const natural = fitted.map((f) => gridDigits(f.tolerance * place.scale));
   const digits = natural.map((n) => Math.min(o.precision ?? n, n));
+  const timeDigits = keyTimeDigits(t.playTime, o.timingTolerance);
 
   // `own`: stroke and width attributes, empty when the path's group sets them
   function path(i: number, own: string[]): string {
     const { d, length } = pathData(fitted[i], digits[i], place);
     const attributes = [`d="${d}"`, ...own];
+    if (method === null) return element("path", attributes);
+    // Keys over the cycle: `t` in ms of drawing time, `s` as the fraction of the path drawn.
+    // A reset retracts the path at constant speed over the reset's span of the stroke's
+    // drawing time.
+    const start = t.starts[i];
+    const end = start + t.durations[i];
+    const keys: ArcKey[] = [
+      { t: 0, s: 0 },
+      ...t.keys[i].map((k) => ({ t: start + k.t, s: k.s })),
+      ...(t.reset > 0
+        ? [
+            { t: t.backwards(end), s: 1 },
+            { t: t.backwards(start), s: 0 },
+            { t: t.cycle, s: 0 },
+          ]
+        : [{ t: t.cycle, s: 1 }]),
+    ];
+    // positions are as fine as the path data
+    const grid = 10 ** digits[i];
     if (method === "css") {
+      // decimals of a fraction of the path that step by at most one grid step
+      const drawnDigits = decimals(length * grid);
+      const points = keys.map(
+        (k) =>
+          `${fixed(k.s, drawnDigits)} ${fixed((100 * k.t) / t.cycle, Math.max(0, timeDigits - 2))}%`,
+      );
       attributes.push(
         `pathLength="1"`,
-        `style="--start: ${t.starts[i]}; --duration: ${t.durations[i]}"`,
+        `style="animation-timing-function: linear(${dedupe(points).join(", ")})"`,
       );
+      return element("path", attributes);
     }
-    if (method !== "smil") return element("path", attributes);
-    // The dash length rounds the path length up by 0.1 so the dash covers the path, and the
-    // gap is twice as long. An offset of the dash length hides the path; offset 0 shows it.
-    const dash = Math.ceil(length * 10) / 10 + 0.1;
-    attributes.push(`stroke-dasharray="${num(dash)} ${num(2 * dash)}"`);
-    // keyTimes are fractions of the cycle
-    const at = (ms: number) => String(Math.round((1e5 * ms) / t.cycle) / 1e5);
-    const end = t.starts[i] + t.durations[i];
-    const hidden = num(dash);
-    // A reset plays the drawing backwards, so the path retracts from its end to its start
-    // over the reset's span of its drawing time.
-    const values =
-      t.reset > 0 ? [hidden, hidden, "0", "0", hidden, hidden] : [hidden, hidden, "0", "0"];
-    const keyTimes =
-      t.reset > 0
-        ? ["0", at(t.starts[i]), at(end), at(t.backwards(end)), at(t.backwards(t.starts[i])), "1"]
-        : ["0", at(t.starts[i]), at(end), "1"];
+    // The dash is at least 0.1 longer than the path so it covers the path, and the gap is
+    // twice as long. An offset of the dash length hides the path; offset 0 shows it. The dash
+    // length is on the positions' grid, because a hidden offset rounded below it would show a
+    // dot at the start of the path.
+    const dash = Math.ceil((length + 0.1) * grid) / grid;
+    attributes.push(`stroke-dasharray="${fixed(dash, digits[i])} ${fixed(2 * dash, digits[i])}"`);
+    const pairs = dedupe(
+      keys.map((k) => `${fixed(dash * (1 - k.s), digits[i])};${fixed(k.t / t.cycle, timeDigits)}`),
+    );
     const animate = element("animate", [
       `attributeName="stroke-dashoffset"`,
-      `values="${values.join(";")}"`,
-      `keyTimes="${keyTimes.join(";")}"`,
+      `values="${pairs.map((p) => p.split(";")[0]).join(";")}"`,
+      `keyTimes="${pairs.map((p) => p.split(";")[1]).join(";")}"`,
       `dur="${t.playTime}ms"`,
       `begin="${o.delay}ms"`,
       ...(o.play === "loop" ? [`repeatCount="indefinite"`] : []),
@@ -166,19 +192,13 @@ export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOp
   // out for "light" and applies them for "dark"
   function head(still: boolean, scheme: "auto" | "light" | "dark"): string[] {
     const rules = [
-      ...(method === "css" ? cssClock(t, o) : []),
-      ...(method && still && o.respectReducedMotion
-        ? reducedMotion(method, delayed, t.reset > 0)
-        : []),
+      ...(method === "css" ? cssAnimation(t, o) : []),
+      ...(method && still && o.respectReducedMotion ? reducedMotion(method, delayed) : []),
       ...(scheme === "auto" ? media("prefers-color-scheme: dark", dark) : []),
       ...(scheme === "dark" ? dark : []),
     ];
     if (rules.length === 0) return [];
-    const lines = rules.map((r) => `    ${r}`);
-    // CDATA because XML parsers read the "<" in "<number>" as a tag. It wraps the full style
-    // because SVGO rewrites a style element as one text node.
-    if (method === "css") return ["  <style><![CDATA[", ...lines, "  ]]></style>"];
-    return ["  <style>", ...lines, "  </style>"];
+    return ["  <style>", ...rules.map((r) => `    ${r}`), "  </style>"];
   }
   const page = (still: boolean, scheme: "auto" | "light" | "dark") =>
     [
@@ -307,6 +327,8 @@ function placement(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions):
 
 // `starts`, `durations`: per stroke, in ms of drawing time, long pauses capped as replay
 // caps them
+// `keys`: per stroke, ms from its start and the fraction of its path drawn, simplified to
+// the timing tolerance. They run from 0 at 0 to 1 at the stroke's duration.
 // `drawn`: drawing time when the last stroke ends
 // `reset`: drawing time of the backwards play at the end of a loop; 0 without one
 // `backwards`: maps a drawing time to when the reset passes it, from `drawn` at the reset's
@@ -316,6 +338,7 @@ function placement(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions):
 type Timing = {
   starts: number[];
   durations: number[];
+  keys: ArcKey[][];
   drawn: number;
   reset: number;
   backwards: (ms: number) => number;
@@ -323,12 +346,16 @@ type Timing = {
   playTime: number;
 };
 
-function timing(strokes: Stroke[], o: ExportOptions): Timing {
+function timing(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions): Timing {
   // maxPause is in real ms like the delay and hold, so the cap in drawing time scales with
   // the speed
   const { offsets } = replayTimes(strokes, o.maxPause * o.speed);
   const starts = strokes.map((s, i) => Math.round(strokeStart(s) - offsets[i]));
   const durations = strokes.map((s) => Math.max(1, Math.round(strokeEnd(s) - strokeStart(s))));
+  // the tolerance is in real ms, so scale it into drawing time
+  const keys = fitted.map((f, i) =>
+    strokeKeys(f.nodes, strokeStart(strokes[i]), durations[i], o.timingTolerance * o.speed),
+  );
   const drawn = Math.max(1, ...starts.map((start, i) => start + durations[i]));
   // the hold and reset are in real ms, so scale them into drawing time
   const loop = o.play === "loop";
@@ -338,12 +365,33 @@ function timing(strokes: Stroke[], o: ExportOptions): Timing {
   return {
     starts,
     durations,
+    keys,
     drawn,
     reset,
     backwards: (ms) => drawn + hold + reset * (1 - ms / drawn),
     cycle,
     playTime: Math.round(cycle / o.speed),
   };
+}
+
+// The keys run from the stroke's first raw point to its last, so a constant-speed stroke
+// keeps the stroke's duration. A dot has no length to divide by and draws in one step.
+function strokeKeys(nodes: CubicNode[], start: number, duration: number, tolerance: number) {
+  const keys = arcKeys(nodes);
+  const length = keys.length > 0 ? keys[keys.length - 1].s : 0;
+  if (length === 0) {
+    return [
+      { t: 0, s: 0 },
+      { t: duration, s: 1 },
+    ];
+  }
+  const scaled = keys.map((k) => ({
+    t: Math.min(duration, Math.max(0, k.t - start)),
+    s: k.s / length,
+  }));
+  scaled[0] = { t: 0, s: 0 };
+  scaled[scaled.length - 1] = { t: duration, s: 1 };
+  return simplifyArcKeys(scaled, tolerance);
 }
 
 type P = [number, number];
@@ -381,69 +429,34 @@ function pathData({ nodes }: FittedStroke, digits: number, place: Placement) {
   return { d: fitPath(placed, digits), length };
 }
 
-const dist = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]);
-const mid = (a: P, b: P): P => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-
-// Cubic arc length: the true length lies between the chord and the control polygon. Split in
-// half until they agree within 0.01, then take their mean.
-function cubicLength(a: P, b: P, c: P, d: P, depth = 0): number {
-  const chord = dist(a, d);
-  const polygon = dist(a, b) + dist(b, c) + dist(c, d);
-  if (polygon - chord < 0.01 || depth > 16) return (chord + polygon) / 2;
-  const ab = mid(a, b);
-  const bc = mid(b, c);
-  const cd = mid(c, d);
-  const abc = mid(ab, bc);
-  const bcd = mid(bc, cd);
-  const m = mid(abc, bcd);
-  return cubicLength(a, ab, abc, m, depth + 1) + cubicLength(m, bcd, cd, d, depth + 1);
-}
-
-// CSS method: one animation on <svg> runs --t from 0 to the cycle length, once or on loop,
-// and holds it at 0 during the delay. Each path computes its dash offset from the playhead
-// --p, --start and --duration. pathLength="1" makes a dash of 1 and a gap of 2 cover the
-// path: offset 1 hides it, offset 0 shows it.
-// Without a reset --p is --t. With one, --p follows --t until the reset starts and then runs
-// back from the drawing's end to 0; the min() picks whichever is smaller.
-function cssClock(t: Timing, o: ExportOptions): string[] {
-  const resetStart = t.cycle - t.reset;
-  const playhead =
-    t.reset > 0
-      ? `min(var(${CLOCK.name}), ${t.drawn} * (1 - (var(${CLOCK.name}) - ${resetStart}) / ${t.reset}))`
-      : `var(${CLOCK.name})`;
+// CSS method: each path plays the same keyframes, from hidden to drawn, over the cycle. A
+// linear() easing per path lists the fraction drawn at each key's share of the cycle.
+// pathLength="1" makes a dash of 1 and a gap of 2 cover the path: offset 1 hides it, offset 0
+// shows it. Paths without the animation show drawn.
+function cssAnimation(t: Timing, o: ExportOptions): string[] {
   return [
-    `@property ${CLOCK.name} {`,
-    `  syntax: "${CLOCK.syntax}";`,
-    `  inherits: ${CLOCK.inherits};`,
-    `  initial-value: ${CLOCK.initialValue};`,
-    "}",
-    "@keyframes clock {",
+    "@keyframes draw {",
     "  from {",
-    `    ${CLOCK.name}: 0;`,
+    "    stroke-dashoffset: 1px;",
     "  }",
     "  to {",
-    `    ${CLOCK.name}: ${t.cycle};`,
+    "    stroke-dashoffset: 0px;",
     "  }",
-    "}",
-    "svg {",
-    `  animation: clock ${t.playTime}ms linear ${o.delay}ms ${o.play === "loop" ? "infinite both" : "both"};`,
-    `  --p: ${playhead};`,
     "}",
     "path {",
     "  stroke-dasharray: 1 2;",
-    "  stroke-dashoffset: clamp(0px, (1 - (var(--p) - var(--start)) / var(--duration)) * 1px, 1px);",
+    `  animation: draw ${t.playTime}ms linear ${o.delay}ms ${o.play === "loop" ? "infinite both" : "both"};`,
     "}",
   ];
 }
 
-// Shows the drawing finished when the viewer asks for reduced motion. For CSS, animation: none
-// leaves --t at its huge initial value. With a reset, --p would run backwards from there, so
-// it is set to --t. For SMIL, !important declarations override the animated values, so the
-// paths show drawn and the delay's <set> is overridden.
-function reducedMotion(method: "smil" | "css", delayed: boolean, reset: boolean): string[] {
+// Shows the drawing finished when the viewer asks for reduced motion. For CSS, animation:
+// none leaves the paths drawn. For SMIL, !important declarations override the animated
+// values, so the paths show drawn and the delay's <set> is overridden.
+function reducedMotion(method: "smil" | "css", delayed: boolean): string[] {
   const rules =
     method === "css"
-      ? ["svg {", "  animation: none;", ...(reset ? [`  --p: var(${CLOCK.name});`] : []), "}"]
+      ? ["path {", "  animation: none;", "}"]
       : [
           "path {",
           "  stroke-dashoffset: 0 !important;",
@@ -454,6 +467,31 @@ function reducedMotion(method: "smil" | "css", delayed: boolean, reset: boolean)
 }
 
 const num = (n: number) => String(Math.round(n * 100) / 100);
+
+// fixed decimals with trailing zeros dropped and no exponent
+const fixed = (n: number, d: number) =>
+  n
+    .toFixed(d)
+    .replace(/(\.\d*?)0+$/, "$1")
+    .replace(/\.$/, "");
+
+// Chromium and Firefox read SMIL key times as f32, which holds about 7 decimals near 1.
+const MAX_DIGITS = 7;
+const TIME_GRID = 0.2; // multiple of the timing tolerance
+const FINEST_TIME = 1; // ms, when the tolerance is 0 or Infinity
+
+// decimals of a fraction that split 1 into at least `steps` steps
+const decimals = (steps: number) => Math.min(MAX_DIGITS, Math.max(0, Math.ceil(Math.log10(steps))));
+
+// Decimals of a key time, which is a fraction of a cycle of `playTime` real ms. The CSS
+// method writes the same fraction as a percentage.
+function keyTimeDigits(playTime: number, tolerance: number): number {
+  const coarse = tolerance > 0 && tolerance < Infinity;
+  return decimals(playTime / (coarse ? TIME_GRID * tolerance : FINEST_TIME));
+}
+
+// drops a key that rounded to the same text as the one before it
+const dedupe = (keys: string[]) => keys.filter((k, i) => k !== keys[i - 1]);
 
 // Formats an element on one line if it fits in 80 columns, otherwise one attribute per line.
 // Children are indented two spaces.

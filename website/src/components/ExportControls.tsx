@@ -1,5 +1,5 @@
 import { type ComponentChildren, Fragment } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 // checkerboard for the transparent swatch, 6 px squares on a 24 px swatch
 const CHECKER = Array.from({ length: 16 }, (_, i) => [i % 4, Math.floor(i / 4)])
@@ -70,11 +70,11 @@ export function ColorTable({
       {dark && (
         <>
           <span />
-          <span class="column">light</span>
-          <span class="column">dark</span>
+          <span class="column">Light</span>
+          <span class="column">Dark</span>
         </>
       )}
-      <span>background</span>
+      <span>Background</span>
       <BackgroundSwatch label="background" value={background} onPick={onBackground} />
       {dark && (
         <BackgroundSwatch
@@ -85,7 +85,7 @@ export function ColorTable({
       )}
       {strokes.map((color, i) => (
         <Fragment key={i}>
-          <span>{i === 0 ? "strokes" : ""}</span>
+          <span>{i === 0 ? "Strokes" : ""}</span>
           <ColorSwatch
             label={`stroke color ${i + 1}`}
             value={color}
@@ -213,7 +213,7 @@ export function Size({
         />
       </label>
       <button
-        class={`lock${locked ? " on" : ""}`}
+        class={`lock ghost${locked ? " on" : ""}`}
         aria-pressed={locked}
         title={locked ? "Aspect ratio locked" : "Lock aspect ratio"}
         aria-label="Lock aspect ratio"
@@ -248,75 +248,6 @@ export function Size({
         />
       </label>
       <span class="unit">px</span>
-    </div>
-  );
-}
-
-export function Switch({
-  label,
-  on,
-  onChange,
-}: {
-  label: string;
-  on: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <label class="switch">
-      {label}
-      <input
-        type="checkbox"
-        role="switch"
-        checked={on}
-        onChange={(e) => onChange((e.target as HTMLInputElement).checked)}
-      />
-    </label>
-  );
-}
-
-type Option<T> = { value: T; label: string; disabled?: boolean; title?: string };
-
-// Shows a label, a row of joined buttons with one selected, and an optional hint.
-// `label`: shown above the buttons; without it, `ariaLabel` names the group for screen readers
-export function Segmented<T extends string | number>({
-  label,
-  ariaLabel,
-  options,
-  value,
-  onPick,
-  hint,
-}: {
-  label?: string;
-  ariaLabel?: string;
-  options: Option<T>[];
-  value: T;
-  onPick: (value: T) => void;
-  hint?: string;
-}) {
-  const id = useId();
-  return (
-    <div class="segmented">
-      {label !== undefined && <span id={id}>{label}</span>}
-      <div
-        class="pill"
-        role="group"
-        aria-labelledby={label !== undefined ? id : undefined}
-        aria-label={label === undefined ? ariaLabel : undefined}
-      >
-        {options.map((o) => (
-          <button
-            key={o.value}
-            class={o.value === value ? "on" : ""}
-            aria-pressed={o.value === value}
-            disabled={o.disabled}
-            title={o.title}
-            onClick={() => onPick(o.value)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-      {hint !== undefined && <p class="hint">{hint}</p>}
     </div>
   );
 }

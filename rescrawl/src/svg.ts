@@ -131,3 +131,80 @@ export function outlineCubicPath(pieces: OutlineNode[][], digits: number): strin
   }
   return pen.toString();
 }
+
+type P = [number, number];
+
+const dist = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const mid = (a: P, b: P): P => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+
+// Cubic arc length: the true length lies between the chord and the control polygon. Split in
+// half until they agree within 0.01, then take their mean.
+export function cubicLength(a: P, b: P, c: P, d: P, depth = 0): number {
+  const chord = dist(a, d);
+  const polygon = dist(a, b) + dist(b, c) + dist(c, d);
+  if (polygon - chord < 0.01 || depth > 16) return (chord + polygon) / 2;
+  const ab = mid(a, b);
+  const bc = mid(b, c);
+  const cd = mid(c, d);
+  const abc = mid(ab, bc);
+  const bcd = mid(bc, cd);
+  const m = mid(abc, bcd);
+  return cubicLength(a, ab, abc, m, depth + 1) + cubicLength(m, bcd, cd, d, depth + 1);
+}
+
+// `t`: ms; `s`: arc length along the fitted path at t
+export type ArcKey = { t: number; s: number };
+
+// Arc length over time at the nodes: a key where the pen reached each node, and a second
+// where it left if it dwelled there. Times are kept in order in case a node's times overlap
+// its neighbor's.
+export function arcKeys(ns: CubicNode[]): ArcKey[] {
+  const keys: ArcKey[] = [];
+  let s = 0;
+  let t = -Infinity;
+  ns.forEach((n, i) => {
+    if (i > 0) {
+      const a = ns[i - 1];
+      s += cubicLength([a.x, a.y], [a.c1x, a.c1y], [a.c2x, a.c2y], [n.x, n.y]);
+    }
+    t = Math.max(t, n.tStart);
+    keys.push({ t, s });
+    if (n.tEnd > t) {
+      t = n.tEnd;
+      keys.push({ t, s });
+    }
+  });
+  return keys;
+}
+
+// Douglas-Peucker on the keys, with the error measured in time: how far a dropped key's time
+// is from when the line between the kept keys reaches its arc length. Keys at the same arc
+// length as both ends lie on the line. Infinity keeps the first and last key, which plays
+// the stroke at constant speed.
+export function simplifyArcKeys(keys: ArcKey[], tolerance: number): ArcKey[] {
+  if (keys.length <= 2) return keys;
+  const keep = new Array<boolean>(keys.length).fill(false);
+  keep[0] = true;
+  keep[keys.length - 1] = true;
+  const split = (from: number, to: number) => {
+    const a = keys[from];
+    const b = keys[to];
+    let worst = -1;
+    let worstError = tolerance;
+    for (let i = from + 1; i < to; i++) {
+      const k = keys[i];
+      const t = b.s > a.s ? a.t + ((k.s - a.s) / (b.s - a.s)) * (b.t - a.t) : k.t;
+      const error = Math.abs(k.t - t);
+      if (error > worstError) {
+        worst = i;
+        worstError = error;
+      }
+    }
+    if (worst < 0) return;
+    keep[worst] = true;
+    split(from, worst);
+    split(worst, to);
+  };
+  split(0, keys.length - 1);
+  return keys.filter((_, i) => keep[i]);
+}
