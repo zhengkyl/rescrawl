@@ -1,30 +1,19 @@
-import { readdirSync, readFileSync } from "node:fs";
 import { getStroke } from "perfect-freehand";
 import { Centerline } from "../src/centerline/Centerline.ts";
 import type { CubicNode } from "../src/centerline/fit.ts";
 import { Ink } from "../src/Ink.ts";
 import type { Point3 } from "../src/math.ts";
-import { resolveOptions } from "../src/options.ts";
+import { INK_DEFAULTS, resolveOptions } from "../src/options.ts";
 import type { OutlineNode } from "../src/brush/outline.ts";
 import { OutlineBrush } from "../src/brush/OutlineBrush.ts";
-import { RECORDED_STROKES } from "./strokes.ts";
+import { frames, RECORDINGS } from "./recordings.ts";
 
 // closed polygons as flat x, y pairs, in drawing px
 type Shape = number[][];
 
 type Renderer = { name: string; draw: (frames: Point3[][], zoom: number) => Shape[] };
 
-const WIDTH = 8;
-
-function frames(raw: Point3[]): Point3[][] {
-  const out: Point3[][] = [];
-  for (const p of raw) {
-    const last = out[out.length - 1];
-    if (last && last[0].t === p.t) last.push(p);
-    else out.push([p]);
-  }
-  return out;
-}
+const WIDTH = INK_DEFAULTS.width;
 
 function flatten(pieces: OutlineNode[][], zoom: number): Shape {
   return pieces.map((cs) => {
@@ -336,21 +325,12 @@ function measure(render: Renderer, raw: Point3[], zoom: number, tally: Tally) {
   tally.vanished += minus(ever, prev);
 }
 
-const sets: { name: string; zoom: number; strokes: Point3[][] }[] = [
-  { name: `bench.scrawl (${RECORDED_STROKES.length})`, zoom: 1, strokes: RECORDED_STROKES },
-];
-const dir = new URL("./samples/", import.meta.url);
-for (const file of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
-  const d = JSON.parse(readFileSync(new URL(file, dir), "utf8"));
-  sets.push({ name: d.label, zoom: d.zoom, strokes: [d.raw.slice(0, d.fed)] });
-}
-
 const renderers: Renderer[] = [
   perfectFreehand("perfect-freehand", 0.5),
   perfectFreehand("perfect-freehand, one width", 0),
   svgStroke("rescrawl, svg stroke", WIDTH),
   rescrawl("rescrawl, fixed width", 1),
-  rescrawl("rescrawl, node radii", 1.5 / 8),
+  rescrawl("rescrawl", INK_DEFAULTS.thinnest),
 ];
 
 const empty = (): Tally => ({
@@ -368,7 +348,7 @@ const pct = (a: number, b: number) => ((100 * a) / b).toFixed(1) + "%";
 
 const totals = renderers.map(empty);
 const perSet: string[] = [];
-for (const set of sets) {
+for (const set of RECORDINGS) {
   let row = set.name.slice(0, 31).padEnd(32);
   renderers.forEach((render, i) => {
     const tally = empty();
@@ -416,7 +396,7 @@ console.log(
 {
   let segments = 0;
   let bend = 0;
-  for (const set of sets) {
+  for (const set of RECORDINGS) {
     for (const raw of set.strokes) {
       const ns = new Centerline([...raw], resolveOptions({ zoom: set.zoom })).end().nodes;
       segments += Math.max(0, ns.length - 1);

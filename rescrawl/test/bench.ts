@@ -1,112 +1,41 @@
-import { Centerline } from "../src/centerline/Centerline.ts";
-import { setSpeedPressure } from "../src/brush/pressure.ts";
-import type { Point3 } from "../src/math.ts";
-import { resolveOptions } from "../src/options.ts";
-import { outlinePieces } from "../src/brush/outline.ts";
-import { pressureRadii } from "../src/brush/radius.ts";
-import { discCoverage } from "./geometry.ts";
-import { RECORDED_STROKES, STROKES } from "./strokes.ts";
+import { LineBrush } from "../src/brush/LineBrush.ts";
+import { OutlineBrush } from "../src/brush/OutlineBrush.ts";
+import { Ink } from "../src/Ink.ts";
+import { frames, RECORDINGS } from "./recordings.ts";
 
-const REPEATS = 30;
-const OPTIONS = resolveOptions({});
+// ms per frame while drawing, as the app draws
+// each frame's time is the median of its runs
+// Run: pnpm bench
 
-function renderStroke(pts: Point3[]) {
-  const line = new Centerline(pts, OPTIONS);
-  const fit = line.end();
-  const { nodes: curves, samples } = fit;
-  setSpeedPressure(samples, OPTIONS);
-  const radii = pressureRadii(samples, OPTIONS);
-  const discs = samples
-    .map((s, i) => ({ x: s.x, y: s.y, r: radii[i], at: s.at }))
-    .filter((d, i) => Number.isInteger(d.at) && (i === 0 || d.at > samples[i - 1].at));
-  return {
-    curves,
-    discs,
-    outline: outlinePieces(
-      fit,
-      discs.map((d) => d.r),
-    ).pieces,
-  };
-}
+const RUNS = 15;
 
-function ms(run: () => void): number {
-  run();
-  const times: number[] = [];
-  for (let i = 0; i < REPEATS; i++) {
-    const t = performance.now();
-    run();
-    times.push(performance.now() - t);
-  }
-  times.sort((a, b) => a - b);
-  return times[times.length >> 1];
-}
-
-function frames(pts: Point3[]): Point3[][] {
-  const step = Math.max(1, Math.floor(pts.length / 60));
-  const out: Point3[][] = [];
-  for (let n = 2; n <= pts.length; n += step) out.push(pts.slice(0, n));
-  return out;
-}
-
-function measure(name: string, group: Point3[][]) {
-  let nodes = 0;
-  let contacts = 0;
-  let worst = 1;
-  let at = "-";
-  group.forEach((pts, s) => {
-    const r = renderStroke(pts);
-    nodes += r.curves.length;
-    contacts += r.outline.flat().length;
-    const c = discCoverage(r.discs, r.outline);
-    if (c.worst < worst) {
-      worst = c.worst;
-      at = group.length > 1 ? `${s}:${c.node}` : `#${c.node}`;
-    }
-  });
-  const fs = group.flatMap(frames);
-  const live = ms(() => {
-    for (const f of fs) renderStroke(f);
-  });
-  return {
-    name,
-    samples: group.reduce((a, p) => a + p.length, 0),
-    nodes,
-    contacts,
-    worst,
-    at,
-    full: ms(() => {
-      for (const pts of group) renderStroke(pts);
-    }),
-    frame: live / fs.length,
-  };
-}
-
-const rows = [
-  ...Object.entries(STROKES).map(([name, pts]) => measure(name, [pts])),
-  measure(`bench.scrawl (${RECORDED_STROKES.length})`, RECORDED_STROKES),
-];
-
-const pad = (s: string | number, n: number) => String(s).padStart(n);
-console.log(
-  `${"stroke".padEnd(19)}${pad("samples", 8)}${pad("nodes", 7)}${pad("contacts", 9)}` +
-    `${pad("cover", 7)}${pad("worst", 8)}${pad("full", 9)}${pad("per frame", 11)}`,
+const all = RECORDINGS.flatMap(({ name, zoom, strokes }) =>
+  strokes.map((points) => ({ name, zoom, frames: frames(points) })),
 );
-for (const r of rows) {
+
+for (const [brush, Brush] of Object.entries({ line: LineBrush, outline: OutlineBrush })) {
+  const times: number[] = [];
+  let slowest = { ms: 0, name: "", frame: 0 };
+  for (const stroke of all) {
+    const runs: number[][] = stroke.frames.map(() => []);
+    for (let run = 0; run < RUNS; run++) {
+      const ink = new Ink(Brush, { zoom: stroke.zoom });
+      stroke.frames.forEach((frame, f) => {
+        const start = performance.now();
+        for (const p of frame) ink.update(p);
+        ink.draw(frame[0].t);
+        runs[f].push(performance.now() - start);
+      });
+    }
+    runs.forEach((ms, frame) => {
+      const median = ms.sort((a, b) => a - b)[RUNS >> 1];
+      times.push(median);
+      if (median > slowest.ms) slowest = { ms: median, name: stroke.name, frame };
+    });
+  }
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
   console.log(
-    r.name.padEnd(19) +
-      pad(r.samples, 8) +
-      pad(r.nodes, 7) +
-      pad(r.contacts, 9) +
-      pad(r.worst.toFixed(2), 7) +
-      pad(r.at, 8) +
-      pad(`${r.full.toFixed(2)}ms`, 9) +
-      pad(`${r.frame.toFixed(3)}ms`, 11),
+    `${brush.padEnd(8)} ${times.length} frames, ${mean.toFixed(3)} ms mean, ` +
+      `${slowest.ms.toFixed(3)} ms slowest (${slowest.name}, frame ${slowest.frame})`,
   );
 }
-const mean = rows.reduce((a, r) => a + r.worst, 0) / rows.length;
-const low = rows.reduce((a, r) => Math.min(a, r.worst), 1);
-const slowest = rows.reduce((a, r) => Math.max(a, r.frame), 0);
-console.log(
-  `\ncoverage: ${mean.toFixed(3)} mean, ${low.toFixed(2)} worst   ` +
-    `frame: ${slowest.toFixed(3)}ms slowest (16.7ms is one frame at 60fps)`,
-);

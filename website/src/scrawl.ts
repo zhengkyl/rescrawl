@@ -1,4 +1,4 @@
-import { BRUSH_DEFAULTS, type Point, type Stroke } from "./stroke";
+import { BRUSH_DEFAULTS, type Point, type Stroke } from "./stroke.ts";
 
 // .scrawl files: one stroke per line, made of points separated by ";".
 // a point is x,y,t followed by optional fields (pressure, tiltX, tiltY)
