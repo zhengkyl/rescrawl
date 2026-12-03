@@ -1,6 +1,6 @@
 import { useRef } from "preact/hooks";
 import { useApp } from "../context";
-import type { BrushSettings, StrokeStyle } from "../stroke";
+import type { Brush, BrushSettings } from "../stroke";
 import { Slider } from "./Controls";
 
 const COLORS = [
@@ -16,13 +16,13 @@ const COLORS = [
 
 const PREVIEW_MS = 600; // ms the size preview stays up after the slider stops
 
-export const SIZE_RANGE: Record<StrokeStyle, { min: number; max: number; step: number }> = {
+export const SIZE_RANGE: Record<Brush, { min: number; max: number; step: number }> = {
   pen: { min: 0.5, max: 20, step: 0.5 },
   brush: { min: 1, max: 60, step: 1 },
 };
 
 // the size and color of a drawing tool, at the top of its drawer
-export function BrushControls({ style }: { style: StrokeStyle }) {
+export function BrushControls({ style }: { style: Brush }) {
   const { brushes, setBrushes, sizePreview } = useApp();
   const { size, color } = brushes[style];
   const set = (patch: Partial<BrushSettings>) =>

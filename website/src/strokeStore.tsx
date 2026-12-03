@@ -2,32 +2,10 @@ import { batch, signal, useSignalEffect } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { createContext } from "preact";
 import { useContext, useMemo } from "preact/hooks";
-import { save } from "./storage";
+import { fromScrawl, toScrawl } from "./scrawl";
 import type { Stroke } from "./stroke";
 
 const STROKES_STORAGE_KEY = "rescrawl-strokes-1";
-
-// checks the fields the app reads, so a corrupt or older save loads as an empty drawing
-function isStroke(s: unknown): s is Stroke {
-  if (s === null || typeof s !== "object") return false;
-  const { points, zoom, size, color } = s as Partial<Stroke>;
-  return (
-    Array.isArray(points) &&
-    points.length > 0 &&
-    typeof zoom === "number" &&
-    typeof size === "number" &&
-    typeof color === "string"
-  );
-}
-
-// saved strokes, or [] when storage is empty, unreadable or holds something else
-function loadStrokes(): Stroke[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(STROKES_STORAGE_KEY) ?? "[]");
-    if (Array.isArray(saved) && saved.every(isStroke)) return saved;
-  } catch {}
-  return [];
-}
 
 type Op =
   | { type: "append"; stroke: Stroke }
@@ -95,9 +73,23 @@ const StrokeContext = createContext<StrokeStore>(null as unknown as StrokeStore)
 
 export const useStrokes = () => useContext(StrokeContext);
 
-// The drawing is saved on each change and loaded on start. Undo history isn't saved.
 export function StrokeProvider({ children }: { children: ComponentChildren }) {
-  const store = useMemo(() => createStrokeStore(loadStrokes()), []);
-  useSignalEffect(() => save(STROKES_STORAGE_KEY, store.strokes.value));
+  const store = useMemo(() => {
+    let saved: Stroke[] = [];
+    try {
+      saved = fromScrawl(localStorage.getItem(STROKES_STORAGE_KEY) ?? "");
+    } catch {}
+    return createStrokeStore(saved);
+  }, []);
+  // autosave during pauses
+  useSignalEffect(() => {
+    const strokes = store.strokes.value;
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(STROKES_STORAGE_KEY, toScrawl(strokes));
+      } catch {}
+    }, 100);
+    return () => clearTimeout(timer);
+  });
   return <StrokeContext.Provider value={store}>{children}</StrokeContext.Provider>;
 }

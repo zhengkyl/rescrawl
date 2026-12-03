@@ -1,103 +1,114 @@
 import { BRUSH_DEFAULTS, type Point, type Stroke } from "./stroke";
 
-// .scrawl files: one stroke per line, points separated by ";". A point is x,y,t with an
-// optional pen pressure p. The first point of a stroke is absolute, and each later one holds
-// the differences from the point before it, which keeps wall-clock times short.
-// A line starting with "#" is a comment that readers can skip. "# style=… size=… color=…
-// zoom=…" sets those fields for the strokes after it; keys it doesn't know are ignored.
+// .scrawl files: one stroke per line, made of points separated by ";".
+// a point is x,y,t followed by optional fields (pressure, tiltX, tiltY)
+// first point of stroke is absolute, rest are relative
+// "#" starts a comment/directive line like "# brush=… size=… color=… zoom=…"
 //
 //   # scrawl 1
-//   # style=brush size=16 color=#000000 zoom=1
+//   # brush=brush size=16 color=#000000 zoom=1
 //   12.5,40.25,1764301234567.8;2.5,1.75,16.7;3,1.5,16.6
 
-// decimals kept for x and y in drawing px, t in ms, and p
-const XY = 2;
-const T = 1;
-const P = 3;
+// 1 / precision
+const XY = 100;
+const T = 10;
+const P = 1000;
 
-// fixed decimals with trailing zeros dropped; -0 prints as 0
-const fmt = (n: number, d: number) => String(Number(n.toFixed(d)));
-const round = (n: number, d: number) => Number(n.toFixed(d));
+type Style = Pick<Stroke, "brush" | "size" | "color" | "zoom">;
 
-type Style = Pick<Stroke, "style" | "size" | "color" | "zoom">;
-
-const styleLine = (s: Style) => `# style=${s.style} size=${s.size} color=${s.color} zoom=${s.zoom}`;
-
+// TODO: cache in a WeakMap for perf
 export function toScrawl(strokes: Stroke[]): string {
-  const lines = ["# scrawl 1"];
+  let out = "# scrawl 1\n";
   let style = "";
   for (const s of strokes) {
-    const next = styleLine(s);
-    if (next !== style) lines.push(next);
+    const next = `# brush=${s.brush} size=${s.size} color=${s.color} zoom=${s.zoom}\n`;
+    if (next !== style) out += next;
     style = next;
-    // pressure is written when each point has it
     const withP = s.points.every((p) => p.p !== undefined);
-    // Differences are taken between rounded values, so rounding doesn't build up. Starting
-    // from zeros makes the first point's differences its absolute values.
-    let prev = { x: 0, y: 0, t: 0, p: 0 };
-    const points = s.points.map((pt) => {
-      const cur = {
-        x: round(pt.x, XY),
-        y: round(pt.y, XY),
-        t: round(pt.t, T),
-        p: round(pt.p ?? 0, P),
-      };
-      const values = [fmt(cur.x - prev.x, XY), fmt(cur.y - prev.y, XY), fmt(cur.t - prev.t, T)];
-      if (withP) values.push(fmt(cur.p - prev.p, P));
-      prev = cur;
-      return values.join(",");
-    });
-    lines.push(points.join(";"));
+    let prevX = 0;
+    let prevY = 0;
+    let prevT = 0;
+    let prevP = 0;
+    let line = "";
+    for (const pt of s.points) {
+      const x = Math.round(pt.x * XY);
+      const y = Math.round(pt.y * XY);
+      const t = Math.round(pt.t * T);
+      if (line !== "") line += ";";
+      line += (x - prevX) / XY + "," + (y - prevY) / XY + "," + (t - prevT) / T;
+      prevX = x;
+      prevY = y;
+      prevT = t;
+      if (withP) {
+        const p = Math.round(pt.p! * P);
+        line += "," + (p - prevP) / P;
+        prevP = p;
+      }
+    }
+    out += line;
+    out += "\n";
   }
-  return lines.join("\n") + "\n";
+  return out;
 }
 
-// Reads a .scrawl file. Values after p are ignored. Throws an Error naming the line for a
-// point that isn't at least 3 numbers, or a style with an unknown pen or a size or zoom that
-// isn't positive.
 export function fromScrawl(text: string): Stroke[] {
-  const style: Style = { style: "pen", ...BRUSH_DEFAULTS.pen, zoom: 1 };
+  const style: Style = { brush: "pen", ...BRUSH_DEFAULTS.pen, zoom: 1 };
   const strokes: Stroke[] = [];
-  text.split(/\r?\n/).forEach((raw, i) => {
+  for (const [i, raw] of text.split("\n").entries()) {
     const line = raw.trim();
+    if (line === "") continue;
+
     const fail = (why: string) => {
       throw new Error(`line ${i + 1}: ${why}`);
     };
-    if (line === "") return;
     if (line.startsWith("#")) {
       for (const token of line.slice(1).trim().split(/\s+/)) {
         const [key, value] = token.split("=");
         if (value === undefined) continue;
-        if (key === "style") {
-          if (value !== "pen" && value !== "brush") fail(`unknown style "${value}"`);
-          style.style = value as Style["style"];
+
+        if (key === "brush") {
+          if (value !== "pen" && value !== "brush") fail(`unknown brush "${value}"`);
+          style.brush = value as Style["brush"];
         } else if (key === "size" || key === "zoom") {
           const n = Number(value);
           if (!(Number.isFinite(n) && n > 0)) fail(`${key} must be a positive number`);
           style[key] = n;
         } else if (key === "color") {
+          // exports write color unescaped
+          if (!/^#[0-9a-f]{6}$/i.test(value)) fail(`color "${value}" isn't #rrggbb`);
           style.color = value;
         }
       }
-      return;
+      continue;
     }
+
     const points: Point[] = [];
     let x = 0;
     let y = 0;
     let t = 0;
     let p = 0;
     for (const token of line.split(";")) {
-      const values = token.split(",").map(Number);
-      if (values.length < 3 || values.some((v) => !Number.isFinite(v))) {
+      const values = token.split(",");
+      const withP = values.length >= 4;
+      const dx = Number(values[0]);
+      const dy = Number(values[1]);
+      const dt = Number(values[2]);
+      const dp = withP ? Number(values[3]) : 0;
+      if (
+        !Number.isFinite(dx) ||
+        !Number.isFinite(dy) ||
+        !Number.isFinite(dt) ||
+        !Number.isFinite(dp)
+      ) {
         fail(`"${token}" isn't at least x,y,t and all numeric`);
       }
-      x += values[0];
-      y += values[1];
-      t += values[2];
-      if (values.length >= 4) p += values[3];
-      points.push(values.length >= 4 ? { x, y, t, p } : { x, y, t });
+      x += dx;
+      y += dy;
+      t += dt;
+      p += dp;
+      points.push(withP ? { x, y, t, p } : { x, y, t });
     }
     strokes.push({ points, ...style });
-  });
+  }
   return strokes;
 }

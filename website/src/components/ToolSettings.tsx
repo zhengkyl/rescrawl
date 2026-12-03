@@ -1,5 +1,5 @@
 import { type Tool, useApp } from "../context";
-import { INK_DEFAULTS, type InkOptions } from "../ink";
+import { INK_DEFAULTS } from "../ink";
 import { REPLAY_DEFAULTS } from "../stroke";
 import { BrushControls } from "./Brushes";
 import { Slider, Switch } from "./Controls";
@@ -10,10 +10,6 @@ const BRUSH_KNOBS: Knob[] = [
   { key: "thinSpeed", label: "Thin speed (screen px/ms)", min: 0.05, max: 4, step: 0.05 },
   { key: "widthLag", label: "Width lag (ms)", min: 2, max: 300, step: 1 },
 ];
-
-function resetInk(o: InkOptions, keys: (keyof InkOptions)[]): InkOptions {
-  return { ...o, ...Object.fromEntries(keys.map((k) => [k, INK_DEFAULTS[k]])) };
-}
 
 export function ToolSettings({ tool }: { tool: Tool }) {
   const { inkOptions, setInkOptions, replay } = useApp();
@@ -39,7 +35,11 @@ export function ToolSettings({ tool }: { tool: Tool }) {
         ))}
         <button
           onClick={() =>
-            setInkOptions((o) => resetInk(o, ["pressure", ...BRUSH_KNOBS.map((k) => k.key)]))
+            setInkOptions((o) => ({
+              ...o,
+              pressure: INK_DEFAULTS.pressure,
+              ...Object.fromEntries(BRUSH_KNOBS.map((k) => [k.key, INK_DEFAULTS[k.key]])),
+            }))
           }
         >
           Reset

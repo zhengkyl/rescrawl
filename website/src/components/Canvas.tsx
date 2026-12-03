@@ -5,9 +5,9 @@ import { fitPath } from "rescrawl";
 import { useApp } from "../context";
 import type { Drawn, InkOptions } from "../ink";
 import { StrokeInk } from "../ink";
+import type { Brush, BrushSettings, Point, Stroke } from "../stroke";
+import { eventTime, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
-import type { BrushSettings, Point, Stroke, StrokeStyle } from "../stroke";
-import { eventTime, timeNow, strokeEnd, strokeStart } from "../stroke";
 import { drawInk } from "./drawInk";
 
 const INK_CHUNK = 128; // strokes per settled band
@@ -182,8 +182,8 @@ function SizePreview({
   brushes,
   zoom,
 }: {
-  style: Signal<StrokeStyle | null>;
-  brushes: Record<StrokeStyle, BrushSettings>;
+  style: Signal<Brush | null>;
+  brushes: Record<Brush, BrushSettings>;
   zoom: Signal<number>;
 }) {
   if (style.value === null) return null;
@@ -523,11 +523,10 @@ export function Canvas() {
     }
     const pt = view.svgToContent(e.clientX, e.clientY);
     const now = eventTime(e);
-    // the stroke keeps the view's zoom as the pen goes down
     const stroke: Stroke = {
       points: [{ x: pt.x, y: pt.y, t: now, ...pressure(e) }],
-      zoom: view.zoom.peek(),
-      style: tool,
+      zoom: Math.round(view.zoom.peek() * 100) / 100, // round for easier serializing
+      brush: tool,
       ...brushes[tool],
     };
     currentStrokeRef.current = stroke;

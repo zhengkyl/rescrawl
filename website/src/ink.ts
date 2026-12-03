@@ -4,8 +4,8 @@ import {
   INK_DEFAULTS as LIBRARY_DEFAULTS,
   type InkOptions as LibraryInkOptions,
   LineBrush,
-  type Paint,
   OutlineBrush,
+  type Paint,
 } from "rescrawl";
 import type { Stroke } from "./stroke";
 
@@ -45,7 +45,7 @@ export class StrokeInk {
       maxWidth: width,
       minWidth: width * thinnest,
     };
-    const brush = stroke.style === "pen" ? new LineBrush(o) : new OutlineBrush(o);
+    const brush = stroke.brush === "pen" ? new LineBrush(o) : new OutlineBrush(o);
     this.paint = brush.paint;
     this.ink = new Ink(brush, o);
   }

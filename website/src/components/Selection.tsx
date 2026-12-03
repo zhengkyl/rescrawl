@@ -1,11 +1,11 @@
 import { useMemo } from "preact/hooks";
 import { useApp } from "../context";
 import { StrokeInk } from "../ink";
-import type { Stroke, StrokeStyle } from "../stroke";
+import type { Brush, Stroke } from "../stroke";
 import { strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
 
-const STYLES: { id: StrokeStyle; label: string }[] = [
+const STYLES: { id: Brush; label: string }[] = [
   { id: "pen", label: "Pen" },
   { id: "brush", label: "Brush" },
 ];
@@ -18,11 +18,11 @@ function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {
   return strokes.every((s) => f(s) === v) ? v : undefined;
 }
 
-function Styles({ strokes, onPick }: { strokes: Stroke[]; onPick: (s: StrokeStyle) => void }) {
+function Styles({ strokes, onPick }: { strokes: Stroke[]; onPick: (s: Brush) => void }) {
   return (
     <span class="pill">
       {STYLES.map(({ id, label }) => {
-        const n = strokes.filter((s) => s.style === id).length;
+        const n = strokes.filter((s) => s.brush === id).length;
         const on = n === strokes.length ? " on" : n > 0 ? " some" : "";
         return (
           <button
@@ -84,7 +84,7 @@ export function Selection() {
           <tr class="overview">
             <th>{strokes.length === 1 ? "1 stroke" : `${strokes.length} strokes`}</th>
             <th>
-              <Styles strokes={strokes} onPick={(style) => change(picked, { style })} />
+              <Styles strokes={strokes} onPick={(style) => change(picked, { brush: style })} />
             </th>
             <th>
               <input
@@ -146,7 +146,7 @@ export function Selection() {
                 </button>
               </td>
               <td>
-                <Styles strokes={[strokes[k]]} onPick={(style) => change([i], { style })} />
+                <Styles strokes={[strokes[k]]} onPick={(style) => change([i], { brush: style })} />
               </td>
               <td>{strokes[k].size}</td>
               <td>

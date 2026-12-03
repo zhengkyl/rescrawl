@@ -1,12 +1,15 @@
 import { batch, useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppContext, type Tool } from "../context";
-import type { InkOptions } from "../ink";
-import { INK_DEFAULTS, INK_STORAGE_KEY } from "../ink";
-import { type Prefs, PREFS_DEFAULTS, PREFS_STORAGE_KEY } from "../prefs";
 import { useCanvasView } from "../hooks/useCanvasView";
 import { usePlayhead } from "../hooks/usePlayhead";
+import type { InkOptions } from "../ink";
+import { INK_DEFAULTS, INK_STORAGE_KEY } from "../ink";
+import { TYPING } from "../keys";
+import { type Prefs, PREFS_DEFAULTS, PREFS_STORAGE_KEY } from "../prefs";
+import { loadObj, saveObj } from "../storage";
 import {
+  type Brush,
   BRUSH_DEFAULTS,
   BRUSHES_STORAGE_KEY,
   type BrushSettings,
@@ -14,38 +17,35 @@ import {
   REPLAY_STORAGE_KEY,
   type ReplayOptions,
   replayTimes,
-  type StrokeStyle,
 } from "../stroke";
-import { TYPING } from "../keys";
-import { load, save } from "../storage";
 import { applyStrokeOp, useStrokes } from "../strokeStore";
+import { Actions } from "./Actions";
 import { Canvas } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
 import { Selection } from "./Selection";
-import { Actions } from "./Actions";
 import { Tools } from "./Tools";
 
 export function Workspace() {
   const store = useStrokes();
-  const prefs = useSignal<Prefs>(load(PREFS_STORAGE_KEY, PREFS_DEFAULTS));
-  useSignalEffect(() => save(PREFS_STORAGE_KEY, prefs.value));
+  const prefs = useSignal<Prefs>(loadObj(PREFS_STORAGE_KEY, PREFS_DEFAULTS));
+  useSignalEffect(() => saveObj(PREFS_STORAGE_KEY, prefs.value));
   const view = useCanvasView(prefs);
-  const replay = useSignal<ReplayOptions>(load(REPLAY_STORAGE_KEY, REPLAY_DEFAULTS));
+  const replay = useSignal<ReplayOptions>(loadObj(REPLAY_STORAGE_KEY, REPLAY_DEFAULTS));
   const timing = useComputed(() => replayTimes(store.strokes.value, replay.value.maxPause));
   const clock = usePlayhead(useComputed(() => timing.value.duration));
-  useSignalEffect(() => save(REPLAY_STORAGE_KEY, replay.value));
+  useSignalEffect(() => saveObj(REPLAY_STORAGE_KEY, replay.value));
 
   const [inkOptions, setInkOptions] = useState<InkOptions>(() =>
-    load(INK_STORAGE_KEY, INK_DEFAULTS),
+    loadObj(INK_STORAGE_KEY, INK_DEFAULTS),
   );
-  const [brushes, setBrushes] = useState<Record<StrokeStyle, BrushSettings>>(() => {
-    const saved = load(BRUSHES_STORAGE_KEY, BRUSH_DEFAULTS);
+  const [brushes, setBrushes] = useState<Record<Brush, BrushSettings>>(() => {
+    const saved = loadObj(BRUSHES_STORAGE_KEY, BRUSH_DEFAULTS);
     return {
       pen: { ...BRUSH_DEFAULTS.pen, ...saved.pen },
       brush: { ...BRUSH_DEFAULTS.brush, ...saved.brush },
     };
   });
-  const sizePreview = useSignal<StrokeStyle | null>(null);
+  const sizePreview = useSignal<Brush | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [tool, setToolState] = useState<Tool>("brush");
   const [selected, setSelected] = useState<number[]>([]);
@@ -58,8 +58,8 @@ export function Workspace() {
     else clock.pause();
   }
 
-  useEffect(() => save(INK_STORAGE_KEY, inkOptions), [inkOptions]);
-  useEffect(() => save(BRUSHES_STORAGE_KEY, brushes), [brushes]);
+  useEffect(() => saveObj(INK_STORAGE_KEY, inkOptions), [inkOptions]);
+  useEffect(() => saveObj(BRUSHES_STORAGE_KEY, brushes), [brushes]);
 
   function undo() {
     if (store.historyIndex.value < 0) return;

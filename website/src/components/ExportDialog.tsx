@@ -11,7 +11,7 @@ import {
   inkBounds,
 } from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
-import { load, save } from "../storage";
+import { loadObj, saveObj } from "../storage";
 import { useStrokes } from "../strokeStore";
 import { Segmented, Slider, Switch } from "./Controls";
 import { ColorTable, CopyButton, Row, Size } from "./ExportControls";
@@ -108,7 +108,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const { inkOptions, replay, tool, selected } = useApp();
   const all = useStrokes().strokes.value;
   const ref = useRef<HTMLDialogElement>(null);
-  const [initial] = useState(() => load(EXPORT_STORAGE_KEY, SAVED_DEFAULTS));
+  const [initial] = useState(() => loadObj(EXPORT_STORAGE_KEY, SAVED_DEFAULTS));
   const [settings, setSettings] = useState<Settings>({
     ...DEFAULTS,
     play: initial.play,
@@ -150,7 +150,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     darkMode,
     pause,
   };
-  useEffect(() => save(EXPORT_STORAGE_KEY, saved), Object.values(saved));
+  useEffect(() => saveObj(EXPORT_STORAGE_KEY, saved), Object.values(saved));
 
   // as in ZoomControl, the selection is used while the select tool is active
   const picked = tool === "select" ? selected.filter((i) => i < all.length) : [];

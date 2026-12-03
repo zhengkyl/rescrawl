@@ -1,22 +1,16 @@
-// `t`: wall-clock ms, as the event stamped it
-// `p`: pen pressure, 0 to 1, recorded only from a stylus
 export type Point = { x: number; y: number; t: number; p?: number };
-export type StrokeStyle = "pen" | "brush";
-// at least one point, so [0] and [length - 1] are safe
-// `zoom`: screen px per drawing px when the stroke was drawn; the fit tolerance is relative
-// to it
-// `size`: pen width or brush max width, in drawing px
+export type Brush = "pen" | "brush";
 export type Stroke = {
   points: Point[];
   zoom: number;
-  style: StrokeStyle;
+  brush: Brush;
   size: number;
   color: string;
 };
 
 export type BrushSettings = { size: number; color: string };
-export const BRUSH_DEFAULTS: Record<StrokeStyle, BrushSettings> = {
-  pen: { size: 2, color: "#000000" },
+export const BRUSH_DEFAULTS: Record<Brush, BrushSettings> = {
+  pen: { size: 8, color: "#000000" },
   brush: { size: 16, color: "#000000" },
 };
 export const BRUSHES_STORAGE_KEY = "rescrawl-brushes-1";

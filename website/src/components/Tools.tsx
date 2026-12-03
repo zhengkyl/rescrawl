@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Tool, useApp } from "../context";
-import type { StrokeStyle } from "../stroke";
+import type { Brush } from "../stroke";
 import { SIZE_RANGE } from "./Brushes";
 import { Timeline } from "./Timeline";
 import { ToolSettings } from "./ToolSettings";
@@ -29,7 +29,7 @@ const ART_HEIGHT = 120 + HEADROOM;
 const artBox = (width: number) => `0 ${-HEADROOM} ${width} ${ART_HEIGHT}`;
 
 // a size's place in its range, 0 to 1, on a log scale so the small end still shows
-function sizeFraction(style: StrokeStyle, size: number): number {
+function sizeFraction(style: Brush, size: number): number {
   const { min, max } = SIZE_RANGE[style];
   return Math.max(0, Math.min(1, Math.log(size / min) / Math.log(max / min)));
 }
@@ -255,8 +255,6 @@ const PAGER_PX = 40;
 // the row around the tools: the drawer toggle, the tray's padding, and the screen's margins
 const ROW_PX = TOGGLE_PX + 2 * 18 + 2 * 12;
 
-const toolWidth = (i: number) => TOOLS[i].width ?? TOOL_PX;
-
 // Splits the tools into pages that fit the screen, as indices into TOOLS: one page, without
 // page buttons, when they all fit. Paged, the tray spans the screen with a page button flush
 // at each end, and each page takes as many tools as fit by their widths.
@@ -268,7 +266,7 @@ function usePages(): number[][] {
     return () => window.removeEventListener("resize", resize);
   }, []);
   const span = (tools: number[], gaps: number) =>
-    tools.reduce((sum, i) => sum + toolWidth(i), 0) + gaps * TOOL_GAP;
+    tools.reduce((sum, i) => sum + (TOOLS[i].width ?? TOOL_PX), 0) + gaps * TOOL_GAP;
   const all = TOOLS.map((_, i) => i);
   if (ROW_PX + span(all, all.length - 1) <= width) return [all];
   const room = width - TOGGLE_PX - 2 * PAGER_PX;
