@@ -1,9 +1,5 @@
 import { dist, type Point3 } from "../math.ts";
-
-export type SmoothOptions = {
-  smoothWindow?: number; // use an arc length window to only smooth dense sections
-  minMove?: number;
-};
+import type { InkOptions } from "../options.ts";
 
 export type Sample = {
   x: number;
@@ -18,7 +14,7 @@ export type Sample = {
 
 export function toSmoothSamples(
   points: Point3[],
-  o: Required<SmoothOptions>,
+  o: InkOptions,
 ): { samples: Sample[]; fixedIndex: number } {
   const n = points.length;
   const W = o.smoothWindow;

@@ -1,20 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { Centerline } from "../src/centerline/Centerline.ts";
+import { resolveOptions } from "../src/options.ts";
 import { gridDigits } from "../src/svg.ts";
-import { STROKES } from "./strokes.ts";
 
 describe("options", () => {
   test("an option given as undefined takes its default", () => {
-    const left = new Centerline([...STROKES.curve], {}).end();
     const unset = { zoom: undefined, tolerance: undefined };
-    const given = new Centerline([...STROKES.curve], unset).end();
-    assert.deepEqual(given, left);
+    assert.deepEqual(resolveOptions(unset), resolveOptions({}));
   });
 
   test("zero tolerance and zoom are refused", () => {
-    assert.throws(() => new Centerline([], { tolerance: 0 }), RangeError);
-    assert.throws(() => new Centerline([], { zoom: 0 }), RangeError);
+    assert.throws(() => resolveOptions({ tolerance: 0 }), RangeError);
+    assert.throws(() => resolveOptions({ zoom: 0 }), RangeError);
   });
 });
 

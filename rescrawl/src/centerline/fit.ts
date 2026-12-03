@@ -14,12 +14,6 @@ export type CubicNode = {
   c2y: number;
 };
 
-export type FitOptions = {
-  tolerance?: number;
-  refitRounds?: number; // rounds of resolving sample's u
-  settleTime?: number; // most ms of drawing one segment may span
-};
-
 export type CenterlineFit = {
   samples: Sample[];
   nodes: CubicNode[];

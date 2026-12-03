@@ -1,7 +1,7 @@
 import type { Brush, BrushPaths, Paint } from "./Brush.ts";
 import type { CenterlineFit } from "../centerline/fit.ts";
 import { outlinePieces, type OutlinePieces } from "./outline.ts";
-import { type InkOptions, withDefaults } from "../options.ts";
+import type { InkOptions } from "../options.ts";
 import { gridDigits, outlineCubicPath } from "../svg.ts";
 import { pressureRadii } from "./radius.ts";
 
@@ -13,10 +13,9 @@ export class OutlineBrush implements Brush {
   private paths: string[] = [];
   private digits: number;
 
-  constructor(options: InkOptions = {}) {
-    this.options = options;
-    const o = withDefaults(options);
-    this.digits = gridDigits(o.tolerance / o.zoom);
+  constructor(o: InkOptions) {
+    this.options = o;
+    this.digits = gridDigits(o.tolerance);
   }
 
   draw(fit: CenterlineFit): BrushPaths {

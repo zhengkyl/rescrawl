@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { Centerline } from "../src/centerline/Centerline.ts";
 import { setSpeedPressure } from "../src/brush/pressure.ts";
+import { resolveOptions } from "../src/options.ts";
 import { OutlineBrush } from "../src/brush/OutlineBrush.ts";
 import { pressureRadii } from "../src/brush/radius.ts";
 
@@ -13,6 +14,8 @@ function sample(file: string) {
     ...s,
     zoom: d.zoom,
     smoothWindow: s.smooth === "average" ? s.smoothWindow : 0,
+    width: s.maxWidth / d.zoom,
+    thinnest: s.minWidth / s.maxWidth,
   };
   return { raw: d.raw.slice(0, d.fed), options };
 }
@@ -23,8 +26,9 @@ const finite = (o: object) =>
 describe("non-finite", () => {
   // Equal-weight smoothing gave two neighbours whose windows held the same
   // samples the same position, and the hand fit divided by the zero step.
-  const { raw, options } = sample("2026-11-01T23-25-01-non-finite.json");
+  const { raw, options: given } = sample("2026-11-01T23-25-01-non-finite.json");
   test("every node and contact finite", () => {
+    const options = resolveOptions(given);
     const line = new Centerline(raw, options);
     const fit = line.end();
     const { nodes: curves, samples } = fit;

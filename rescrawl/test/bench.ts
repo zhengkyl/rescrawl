@@ -1,19 +1,21 @@
 import { Centerline } from "../src/centerline/Centerline.ts";
 import { setSpeedPressure } from "../src/brush/pressure.ts";
 import type { Point3 } from "../src/math.ts";
+import { resolveOptions } from "../src/options.ts";
 import { outlinePieces } from "../src/brush/outline.ts";
 import { pressureRadii } from "../src/brush/radius.ts";
 import { discCoverage } from "./geometry.ts";
 import { RECORDED_STROKES, STROKES } from "./strokes.ts";
 
 const REPEATS = 30;
+const OPTIONS = resolveOptions({});
 
 function renderStroke(pts: Point3[]) {
-  const line = new Centerline(pts, {});
+  const line = new Centerline(pts, OPTIONS);
   const fit = line.end();
   const { nodes: curves, samples } = fit;
-  setSpeedPressure(samples, {});
-  const radii = pressureRadii(samples, {});
+  setSpeedPressure(samples, OPTIONS);
+  const radii = pressureRadii(samples, OPTIONS);
   const discs = samples
     .map((s, i) => ({ x: s.x, y: s.y, r: radii[i], at: s.at }))
     .filter((d, i) => Number.isInteger(d.at) && (i === 0 || d.at > samples[i - 1].at));

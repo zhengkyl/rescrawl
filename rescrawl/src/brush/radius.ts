@@ -1,12 +1,6 @@
 import type { Sample } from "../centerline/smooth.ts";
 import { lerp } from "../math.ts";
-import { type InkOptions, withDefaults } from "../options.ts";
-
-export type RadiiOptions = {
-  minWidth?: number;
-  maxWidth?: number;
-  widthLag?: number; // ms for the width to catch up
-};
+import type { InkOptions } from "../options.ts";
 
 function nextEma(current: number, target: number, nextDelta: number, tauConst: number) {
   const stepWeight = nextDelta / tauConst;
@@ -14,10 +8,9 @@ function nextEma(current: number, target: number, nextDelta: number, tauConst: n
   return current + (target - current) * alpha;
 }
 
-export function pressureRadii(samples: Sample[], options: InkOptions = {}): Float64Array {
-  const o = withDefaults(options);
-  const lo = o.minWidth / 2 / o.zoom;
-  const hi = o.maxWidth / 2 / o.zoom;
+export function pressureRadii(samples: Sample[], o: InkOptions): Float64Array {
+  const hi = o.width / 2;
+  const lo = hi * o.thinnest;
 
   const out = new Float64Array(samples.length);
   let r = lo;

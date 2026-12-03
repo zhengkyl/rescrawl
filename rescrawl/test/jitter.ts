@@ -4,7 +4,7 @@ import { Centerline } from "../src/centerline/Centerline.ts";
 import type { CubicNode } from "../src/centerline/fit.ts";
 import { Ink } from "../src/Ink.ts";
 import type { Point3 } from "../src/math.ts";
-import type { InkOptions } from "../src/options.ts";
+import { resolveOptions } from "../src/options.ts";
 import type { OutlineNode } from "../src/brush/outline.ts";
 import { OutlineBrush } from "../src/brush/OutlineBrush.ts";
 import { RECORDED_STROKES } from "./strokes.ts";
@@ -14,7 +14,7 @@ type Shape = number[][];
 
 type Renderer = { name: string; draw: (frames: Point3[][], zoom: number) => Shape[] };
 
-const WIDTH = { minWidth: 1.5, maxWidth: 8 };
+const WIDTH = 8;
 
 function frames(raw: Point3[]): Point3[][] {
   const out: Point3[][] = [];
@@ -51,19 +51,12 @@ function flatten(pieces: OutlineNode[][], zoom: number): Shape {
 }
 
 // the library as an app drives it
-function rescrawl(name: string, width = WIDTH, options: InkOptions = {}): Renderer {
+function rescrawl(name: string, thinnest: number): Renderer {
   return {
     name,
     draw(fs, zoom) {
-      // widths are screen px; held to the same drawing px as the other renderers
-      const o = {
-        ...options,
-        minWidth: width.minWidth * zoom,
-        maxWidth: width.maxWidth * zoom,
-        zoom,
-      };
-      const pen = new OutlineBrush(o);
-      const ink = new Ink(pen, o);
+      const ink = new Ink(OutlineBrush, { width: WIDTH, thinnest, zoom });
+      const pen = ink.brush as OutlineBrush;
       const out: Shape[] = [];
       for (const f of fs) {
         for (const p of f) ink.update(p);
@@ -125,7 +118,7 @@ function svgStroke(name: string, width: number): Renderer {
   return {
     name,
     draw(fs, zoom) {
-      const line = new Centerline([], { zoom });
+      const line = new Centerline([], resolveOptions({ zoom }));
       const out: Shape[] = [];
       for (const f of fs) {
         for (const p of f) line.update(p);
@@ -144,7 +137,7 @@ function perfectFreehand(name: string, thinning: number): Renderer {
     draw(fs, _zoom) {
       const pts: Point3[] = [];
       const shape = (last: boolean) => [
-        getStroke(pts, { size: WIDTH.maxWidth, thinning, last }).flatMap((p) => [p[0], p[1]]),
+        getStroke(pts, { size: WIDTH, thinning, last }).flatMap((p) => [p[0], p[1]]),
       ];
       const out: Shape[] = [];
       for (const f of fs) {
@@ -355,9 +348,9 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
 const renderers: Renderer[] = [
   perfectFreehand("perfect-freehand", 0.5),
   perfectFreehand("perfect-freehand, one width", 0),
-  svgStroke("rescrawl, svg stroke", WIDTH.maxWidth),
-  rescrawl("rescrawl, fixed width", { minWidth: 8, maxWidth: 8 }),
-  rescrawl("rescrawl, node radii"),
+  svgStroke("rescrawl, svg stroke", WIDTH),
+  rescrawl("rescrawl, fixed width", 1),
+  rescrawl("rescrawl, node radii", 1.5 / 8),
 ];
 
 const empty = (): Tally => ({
@@ -425,7 +418,7 @@ console.log(
   let bend = 0;
   for (const set of sets) {
     for (const raw of set.strokes) {
-      const ns = new Centerline([...raw], { zoom: set.zoom }).end().nodes;
+      const ns = new Centerline([...raw], resolveOptions({ zoom: set.zoom })).end().nodes;
       segments += Math.max(0, ns.length - 1);
       for (let k = 0; k + 1 < ns.length; k++) {
         const a = ns[k];

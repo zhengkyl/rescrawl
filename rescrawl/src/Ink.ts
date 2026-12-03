@@ -3,21 +3,22 @@ import { Centerline } from "./centerline/Centerline.ts";
 import type { CenterlineFit } from "./centerline/fit.ts";
 import { setSpeedPressure } from "./brush/pressure.ts";
 import type { Point3 } from "./math.ts";
-import type { InkOptions } from "./options.ts";
+import { type InkOptions, resolveOptions } from "./options.ts";
 
 // one per stroke
 export class Ink {
   fit: CenterlineFit = { samples: [], nodes: [], settled: 0 };
 
+  readonly brush: Brush;
+
   private line: Centerline;
-  private brush: Brush;
   private options: InkOptions;
   private speedPressure: boolean | null = null;
 
-  constructor(brush: Brush, options: InkOptions = {}) {
-    this.brush = brush;
-    this.options = options;
-    this.line = new Centerline([], options);
+  constructor(Brush: new (o: InkOptions) => Brush, options: Partial<InkOptions> = {}) {
+    this.options = resolveOptions(options);
+    this.brush = new Brush(this.options);
+    this.line = new Centerline([], this.options);
   }
 
   update(point: Point3) {

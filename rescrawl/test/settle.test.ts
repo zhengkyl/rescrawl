@@ -10,6 +10,7 @@ import { type Sample, toSmoothSamples } from "../src/centerline/smooth.ts";
 import { Ink } from "../src/Ink.ts";
 import { LineBrush } from "../src/brush/LineBrush.ts";
 import type { Point3 } from "../src/math.ts";
+import { resolveOptions } from "../src/options.ts";
 import { OutlineBrush } from "../src/brush/OutlineBrush.ts";
 
 function sample(file: string) {
@@ -19,6 +20,8 @@ function sample(file: string) {
     ...s,
     zoom: d.zoom,
     smoothWindow: s.smooth === "average" ? s.smoothWindow : 0,
+    width: s.maxWidth / d.zoom,
+    thinnest: s.minWidth / s.maxWidth,
   };
   return { raw: d.raw.slice(0, d.fed) as Point3[], options };
 }
@@ -46,7 +49,7 @@ describe("stable samples don't change as the stroke goes on", () => {
   for (const file of files) {
     test(file, () => {
       const { raw, options } = sample(file);
-      const o = new Centerline([], options)["options"];
+      const o = resolveOptions(options);
 
       const run = (points: Point3[]) => {
         const { samples, fixedIndex: fixed } = toSmoothSamples(points, o);
@@ -57,7 +60,7 @@ describe("stable samples don't change as the stroke goes on", () => {
         }
         retimeDuplicateTimestamps(samples, o);
         markCorners(samples, o);
-        setSpeedPressure(samples, options);
+        setSpeedPressure(samples, o);
         return { samples, stableIndex };
       };
 
@@ -96,7 +99,8 @@ describe("stable samples don't change as the stroke goes on", () => {
 describe("settled ink is what a single pass draws", () => {
   for (const file of files) {
     test(file, () => {
-      const { raw, options } = sample(file);
+      const { raw, options: given } = sample(file);
+      const options = resolveOptions(given);
 
       const live = new Centerline([], options);
       let settledWhileOpen = 0;
@@ -121,7 +125,8 @@ describe("settled ink is what a single pass draws", () => {
 describe("the resumed outline is what a single pass draws", () => {
   for (const file of files) {
     test(file, () => {
-      const { raw, options } = sample(file);
+      const { raw, options: given } = sample(file);
+      const options = resolveOptions(given);
 
       const live = new Centerline([], options);
       const pen = new OutlineBrush(options);
@@ -159,15 +164,15 @@ describe("the resumed outline is what a single pass draws", () => {
 
 describe("ink fed a frame at a time draws what a single pass does", () => {
   const brushes = {
-    "outline brush": () => new OutlineBrush(),
-    "line brush": () => new LineBrush(),
+    "outline brush": OutlineBrush,
+    "line brush": LineBrush,
   };
   for (const [name, brush] of Object.entries(brushes)) {
     for (const file of files) {
       test(`${name}: ${file}`, () => {
         const { raw, options } = sample(file);
 
-        const live = new Ink(brush(), options);
+        const live = new Ink(brush, options);
         const settled: string[] = [];
         const fs = frames(raw);
         fs.forEach((frame, f) => {
@@ -183,7 +188,7 @@ describe("ink fed a frame at a time draws what a single pass does", () => {
         });
         const drawn = live.end();
 
-        const whole = new Ink(brush(), options);
+        const whole = new Ink(brush, options);
         for (const p of raw) whole.update(p);
         const once = whole.end();
 

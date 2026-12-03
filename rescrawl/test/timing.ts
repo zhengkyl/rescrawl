@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { Centerline } from "../src/centerline/Centerline.ts";
 import type { CubicNode } from "../src/centerline/fit.ts";
 import type { Point3 } from "../src/math.ts";
-import { INK_DEFAULTS } from "../src/options.ts";
+import { INK_DEFAULTS, resolveOptions } from "../src/options.ts";
 import { type ArcKey, arcKeys, simplifyArcKeys } from "../src/svg.ts";
 
 // How far an animation that follows arcKeys strays from the recorded pen. Each raw point is
@@ -114,7 +114,7 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
   if (raw.length < 2) continue;
   const zoom = sample.zoom ?? 1;
   const slack = INK_DEFAULTS.tolerance / zoom;
-  const line = new Centerline([], { ...INK_DEFAULTS, zoom });
+  const line = new Centerline([], resolveOptions({ zoom }));
   for (const p of raw) line.update(p);
   const nodes = line.end().nodes;
   if (nodes.length < 2) continue;

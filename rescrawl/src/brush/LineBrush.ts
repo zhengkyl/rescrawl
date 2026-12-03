@@ -1,11 +1,7 @@
 import type { Brush, BrushPaths, Paint } from "./Brush.ts";
 import type { CenterlineFit } from "../centerline/fit.ts";
-import { type InkOptions, withDefaults } from "../options.ts";
+import type { InkOptions } from "../options.ts";
 import { fitPath, gridDigits } from "../svg.ts";
-
-export type LineBrushOptions = {
-  width?: number;
-};
 
 // each newly settled stretch is its own path; round caps hide the joins
 export class LineBrush implements Brush {
@@ -15,10 +11,9 @@ export class LineBrush implements Brush {
   private end = 0;
   private digits: number;
 
-  constructor(options: InkOptions = {}) {
-    const o = withDefaults(options);
-    this.paint = { width: o.width / o.zoom };
-    this.digits = gridDigits(o.tolerance / o.zoom);
+  constructor(o: InkOptions) {
+    this.paint = { width: o.width };
+    this.digits = gridDigits(o.tolerance);
   }
 
   draw(fit: CenterlineFit): BrushPaths {

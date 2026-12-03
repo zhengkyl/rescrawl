@@ -3,29 +3,18 @@ import { type CenterlineFit, fitCubics } from "./fit.ts";
 import { retimeDuplicateTimestamps } from "./retime.ts";
 import { toSmoothSamples } from "./smooth.ts";
 import type { Point3 } from "../math.ts";
-import { type InkOptions, withDefaults } from "../options.ts";
+import type { InkOptions } from "../options.ts";
 
 export class Centerline {
   private points: Point3[];
-  private options: Required<InkOptions>;
+  private options: InkOptions;
 
   private last: CenterlineFit = { samples: [], nodes: [], settled: 0 };
   private done = false;
 
-  constructor(points: Point3[], options: InkOptions = {}) {
+  constructor(points: Point3[], options: InkOptions) {
     this.points = points;
-
-    const o = withDefaults(options);
-    if (o.zoom <= 0) throw new RangeError(`zoom must be positive, got ${o.zoom}`);
-    if (o.tolerance <= 0) throw new RangeError(`tolerance must be positive, got ${o.tolerance}`);
-
-    const px = 1 / o.zoom;
-    o.minMove *= px;
-    o.lookahead *= px;
-    o.smoothWindow *= px;
-    o.tolerance *= px;
-
-    this.options = o;
+    this.options = options;
   }
   update(point: Point3) {
     this.points.push(point);

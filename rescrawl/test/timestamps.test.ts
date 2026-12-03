@@ -4,15 +4,16 @@ import { describe, test } from "node:test";
 import { retimeDuplicateTimestamps } from "../src/centerline/retime.ts";
 import { type Sample, toSmoothSamples } from "../src/centerline/smooth.ts";
 import { dist, type Point3 } from "../src/math.ts";
+import { INK_DEFAULTS } from "../src/options.ts";
 
 // No fold past exact repeats, and every frame's end in reach, so these read as
 // the stamps alone.
-const O = { framePeriod: 16, minMove: 0, lookahead: Infinity };
+const O = { ...INK_DEFAULTS, smoothWindow: 0, framePeriod: 16, minMove: 0, lookahead: Infinity };
 
 const line = (ts: number[]): Point3[] => ts.map((t, i) => ({ x: i * 10, y: 0, t }));
 const xt = (pts: Sample[]) => pts.map((p) => [p.x, +p.t.toFixed(1), +p.tOut.toFixed(1)]);
 const run = (pts: Point3[], o: typeof O = O) => {
-  const { samples } = toSmoothSamples(pts, { smoothWindow: 0, minMove: o.minMove });
+  const { samples } = toSmoothSamples(pts, o);
   retimeDuplicateTimestamps(samples, o);
   return samples;
 };
@@ -139,7 +140,7 @@ describe("retime", () => {
   // of a stamp that ran backwards (stylus cursive's pointerdown, 0 -> -30).
   test("recorded samples", () => {
     const dir = new URL("./samples/", import.meta.url);
-    const o = { framePeriod: 1000 / 60, minMove: 1.5, lookahead: 8 };
+    const o = { ...O, framePeriod: 1000 / 60, minMove: 1.5, lookahead: 8 };
     for (const file of readdirSync(dir)) {
       const raw: Point3[] = JSON.parse(readFileSync(new URL(file, dir), "utf8")).raw;
       const out = run(raw, o);
