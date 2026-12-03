@@ -18,10 +18,12 @@ import { ColorTable, CopyButton, Row, Size } from "./ExportControls";
 import { Preview, highlight } from "./ExportPreview";
 import { Timeline } from "./Timeline";
 
-// Options set in the dialog. maxPause, size, precision and dark colors are tracked
-// separately.
-type Settings = Omit<ExportOptions, "maxPause" | "width" | "height" | "precision" | "dark">;
+// saved between visits
+type Settings = Omit<ExportOptions, "width" | "height" | "colors" | "dark" | "precision"> & {
+  darkMode: boolean;
+};
 const DEFAULTS: Settings = {
+  maxPause: 2000,
   margin: 0,
   play: "loop",
   speed: 1,
@@ -32,11 +34,11 @@ const DEFAULTS: Settings = {
   method: "smil",
   respectReducedMotion: true,
   background: null,
-  colors: {},
+  darkMode: false,
 };
+const EXPORT_STORAGE_KEY = "rescrawl-export-2";
 const SPEEDS = [1, 2, 4, 8];
-// ms; Infinity plays each stroke at constant speed
-const TIMING_TOLERANCES = [0, 25, 50, 100, Infinity];
+const TIMING_TOLERANCES = [0, 25, 50, 100, "constant"] as const;
 
 // Animation row summary: "off", or the play mode and speed, such as "loop at 2x". The times
 // would be cut off in the row's width.
@@ -88,47 +90,33 @@ function TimeSlider({
   );
 }
 
-// dark colors picked by hand or computed; missing means use the light color
-type DarkPicks = { background?: string | null; colors: Record<string, string> };
-
-type Saved = Pick<Settings, "play" | "method" | "respectReducedMotion"> & {
-  darkMode: boolean;
-  pause: number | null;
+// keyed by drawn color
+// missing light uses drawn, missing dark uses light
+type Picks = {
+  light: Record<string, string>;
+  dark: Record<string, string>;
+  darkBackground?: string | null;
 };
-const SAVED_DEFAULTS: Saved = {
-  play: DEFAULTS.play,
-  method: DEFAULTS.method,
-  respectReducedMotion: DEFAULTS.respectReducedMotion,
-  darkMode: false,
-  pause: null,
-};
-const EXPORT_STORAGE_KEY = "rescrawl-export-1";
+const NO_PICKS: Picks = { light: {}, dark: {} };
 
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { inkOptions, replay, tool, selected } = useApp();
+  const { inkOptions, tool, selected } = useApp();
   const all = useStrokes().strokes.value;
   const ref = useRef<HTMLDialogElement>(null);
-  const [initial] = useState(() => loadObj(EXPORT_STORAGE_KEY, SAVED_DEFAULTS));
-  const [settings, setSettings] = useState<Settings>({
-    ...DEFAULTS,
-    play: initial.play,
-    method: initial.method,
-    respectReducedMotion: initial.respectReducedMotion,
-  });
+  const [settings, setSettings] = useState(() => loadObj(EXPORT_STORAGE_KEY, DEFAULTS));
+  useEffect(() => saveObj(EXPORT_STORAGE_KEY, settings), [settings]);
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
+  const { margin, play, delay, speed, hold, reset, method, background, darkMode } = settings;
+  const [picks, setPicks] = useState(NO_PICKS);
   // null means each stroke's natural decimals
   const [precision, setPrecision] = useState<number | null>(null);
-  // null means replay's longest pause
-  const [pause, setPause] = useState(initial.pause);
   const [scope, setScope] = useState<"all" | "selected">("all");
   const [tab, setTab] = useState<"preview" | "code">("preview");
   const [scheme, setScheme] = useState<"light" | "dark">("light");
-  // Output size; null means the ink's size rounded up to whole px. The margin is left out so
-  // changing it scales the drawing and keeps the size.
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  // null fits the ink, margin doesn't change it
+  // `ratio`: exact, so locked edits don't drift
+  const [size, setSize] = useState<{ width: number; height: number; ratio: number } | null>(null);
   const [locked, setLocked] = useState(true);
-  // width over height while locked, taken at the first edit after locking
-  const [aspect, setAspect] = useState<number | null>(null);
   // which collapsed rows are open
   const [rows, setRows] = useState({
     animation: true,
@@ -140,17 +128,6 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     open: rows[name],
     onToggle: (open: boolean) => setRows((r) => ({ ...r, [name]: open })),
   });
-  const [darkMode, setDarkMode] = useState(initial.darkMode);
-  const [darkPicks, setDarkPicks] = useState<DarkPicks>({ colors: {} });
-  const { margin, play, delay, speed, hold, reset, method, background, colors } = settings;
-  const saved: Saved = {
-    play,
-    method,
-    respectReducedMotion: settings.respectReducedMotion,
-    darkMode,
-    pause,
-  };
-  useEffect(() => saveObj(EXPORT_STORAGE_KEY, saved), Object.values(saved));
 
   // as in ZoomControl, the selection is used while the select tool is active
   const picked = tool === "select" ? selected.filter((i) => i < all.length) : [];
@@ -158,18 +135,16 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     () => (scope === "selected" && picked.length > 0 ? picked.map((i) => all[i]) : all),
     [all, scope, picked.join()],
   );
-  const maxPause = pause ?? replay.value.maxPause;
   // stroke colors in the order they were first drawn
   const drawnColors = useMemo(() => [...new Set(strokes.map((s) => s.color))], [strokes]);
-  const lightColor = (drawn: string) => colors[drawn] ?? drawn;
-  // a dark color not picked uses its light color
+  const lightColor = (drawn: string) => picks.light[drawn] ?? drawn;
   const dark = useMemo<DarkColors | null>(() => {
     if (!darkMode) return null;
     return {
-      background: darkPicks.background === undefined ? background : darkPicks.background,
-      colors: Object.fromEntries(drawnColors.map((c) => [c, darkPicks.colors[c] ?? lightColor(c)])),
+      background: picks.darkBackground === undefined ? background : picks.darkBackground,
+      colors: Object.fromEntries(drawnColors.map((c) => [c, picks.dark[c] ?? lightColor(c)])),
     };
-  }, [darkMode, darkPicks, background, colors, drawnColors]);
+  }, [darkMode, picks, background, drawnColors]);
   const fitted = useMemo(
     () => (open ? fitStrokes(strokes, inkOptions) : null),
     [open, strokes, inkOptions],
@@ -182,8 +157,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const exported = useMemo(() => {
     if (fitted === null) return null;
     const { width, height } = out;
-    return exportSvg(strokes, fitted, { ...settings, maxPause, dark, precision, width, height });
-  }, [fitted, settings, maxPause, dark, precision, out.width, out.height]);
+    const colors = picks.light;
+    return exportSvg(strokes, fitted, { ...settings, colors, dark, precision, width, height });
+  }, [fitted, settings, picks, dark, precision, out.width, out.height]);
   // natural decimals depend on the output size, so the picked precision can exceed them
   const finest = exported?.finest ?? 0;
   const decimals = Math.min(precision ?? finest, finest);
@@ -207,20 +183,21 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   }, [open]);
 
   // a different set of strokes starts from its natural size
-  useEffect(() => {
-    setSize(null);
-    setAspect(null);
-  }, [strokes]);
+  useEffect(() => setSize(null), [strokes]);
 
   // `v` is NaN while the field is empty
   function resize(axis: "width" | "height", v: number) {
     if (Number.isNaN(v) || v < 1) return;
-    const ratio = aspect ?? out.width / out.height;
-    if (locked) setAspect(ratio);
+    if (!locked) {
+      const next = { ...out, [axis]: v };
+      setSize({ ...next, ratio: next.width / next.height });
+      return;
+    }
+    const ratio = size?.ratio ?? out.width / out.height;
     if (axis === "width") {
-      setSize({ width: v, height: locked ? Math.max(1, Math.round(v / ratio)) : out.height });
+      setSize({ width: v, height: Math.max(1, Math.round(v / ratio)), ratio });
     } else {
-      setSize({ width: locked ? Math.max(1, Math.round(v * ratio)) : out.width, height: v });
+      setSize({ width: Math.max(1, Math.round(v * ratio)), height: v, ratio });
     }
   }
 
@@ -366,23 +343,23 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     }
                   }
                   onBackground={(v) => set({ background: v })}
-                  onStroke={(i, v) => set({ colors: { ...colors, [drawnColors[i]]: v } })}
-                  onDarkBackground={(v) => setDarkPicks({ ...darkPicks, background: v })}
+                  onStroke={(i, v) =>
+                    setPicks({ ...picks, light: { ...picks.light, [drawnColors[i]]: v } })
+                  }
+                  onDarkBackground={(v) => setPicks({ ...picks, darkBackground: v })}
                   onDarkStroke={(i, v) =>
-                    setDarkPicks({
-                      ...darkPicks,
-                      colors: { ...darkPicks.colors, [drawnColors[i]]: v },
-                    })
+                    setPicks({ ...picks, dark: { ...picks.dark, [drawnColors[i]]: v } })
                   }
                 />
-                <Switch label="Dark mode" on={darkMode} onChange={setDarkMode} />
+                <Switch label="Dark mode" on={darkMode} onChange={(v) => set({ darkMode: v })} />
                 {darkMode && (
                   <div class="dark-actions">
                     <button
                       onClick={() =>
-                        setDarkPicks({
-                          background: background === null ? null : darkBackground(background),
-                          colors: Object.fromEntries(
+                        setPicks({
+                          light: picks.light,
+                          darkBackground: background === null ? null : darkBackground(background),
+                          dark: Object.fromEntries(
                             drawnColors.map((c) => [c, darkStroke(lightColor(c))]),
                           ),
                         })
@@ -396,17 +373,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     </p>
                   </div>
                 )}
-                {(Object.keys(colors).length > 0 ||
-                  darkPicks.background !== undefined ||
-                  Object.keys(darkPicks.colors).length > 0) && (
-                  <button
-                    onClick={() => {
-                      set({ colors: {} });
-                      setDarkPicks({ colors: {} });
-                    }}
-                  >
-                    Reset stroke and dark colors
-                  </button>
+                {picks !== NO_PICKS && (
+                  <button onClick={() => setPicks(NO_PICKS)}>Reset stroke and dark colors</button>
                 )}
               </Row>
               <Row
@@ -421,7 +389,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                   onResize={resize}
                   onLock={() => {
                     setLocked(!locked);
-                    setAspect(null);
+                    // relock to the size shown
+                    setSize((s) => s && { ...s, ratio: s.width / s.height });
                   }}
                 />
                 <Slider
@@ -461,14 +430,14 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     />
                     <TimeSlider
                       label="Max pause between strokes"
-                      ms={maxPause}
-                      onInput={setPause}
+                      ms={settings.maxPause}
+                      onInput={(v) => set({ maxPause: v })}
                     />
                     <Segmented
                       label="Timing tolerance (ms)"
                       options={TIMING_TOLERANCES.map((v) => ({
                         value: v,
-                        label: v === Infinity ? "∞" : String(v),
+                        label: v === "constant" ? "∞" : String(v),
                       }))}
                       value={settings.timingTolerance}
                       onPick={(v) => set({ timingTolerance: v })}

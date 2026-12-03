@@ -22,7 +22,7 @@ import { type Stroke, replayTimes, strokeEnd, strokeStart } from "./stroke";
 // `reset`: ms a loop takes to play the drawing backwards before it restarts; 0 restarts at
 // once
 // `timingTolerance`: ms a stroke's animation may stray from when the pen reached each fitted
-// node. Infinity plays each stroke at constant speed.
+// node. "constant" plays each stroke at constant speed.
 // `method`: "smil" uses measured path lengths and plays in older browsers; "css" needs the
 // linear() easing function
 // `respectReducedMotion`: add a prefers-reduced-motion rule that shows the drawing finished
@@ -41,7 +41,7 @@ export type ExportOptions = {
   speed: number;
   hold: number;
   reset: number;
-  timingTolerance: number;
+  timingTolerance: number | "constant";
   method: "smil" | "css";
   respectReducedMotion: boolean;
   background: string | null;
@@ -353,8 +353,9 @@ function timing(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions): Ti
   const starts = strokes.map((s, i) => Math.round(strokeStart(s) - offsets[i]));
   const durations = strokes.map((s) => Math.max(1, Math.round(strokeEnd(s) - strokeStart(s))));
   // the tolerance is in real ms, so scale it into drawing time
+  const tolerance = o.timingTolerance === "constant" ? Infinity : o.timingTolerance * o.speed;
   const keys = fitted.map((f, i) =>
-    strokeKeys(f.nodes, strokeStart(strokes[i]), durations[i], o.timingTolerance * o.speed),
+    strokeKeys(f.nodes, strokeStart(strokes[i]), durations[i], tolerance),
   );
   const drawn = Math.max(1, ...starts.map((start, i) => start + durations[i]));
   // the hold and reset are in real ms, so scale them into drawing time
@@ -478,15 +479,15 @@ const fixed = (n: number, d: number) =>
 // Chromium and Firefox read SMIL key times as f32, which holds about 7 decimals near 1.
 const MAX_DIGITS = 7;
 const TIME_GRID = 0.2; // multiple of the timing tolerance
-const FINEST_TIME = 1; // ms, when the tolerance is 0 or Infinity
+const FINEST_TIME = 1; // ms, when the tolerance is 0 or "constant"
 
 // decimals of a fraction that split 1 into at least `steps` steps
 const decimals = (steps: number) => Math.min(MAX_DIGITS, Math.max(0, Math.ceil(Math.log10(steps))));
 
 // Decimals of a key time, which is a fraction of a cycle of `playTime` real ms. The CSS
 // method writes the same fraction as a percentage.
-function keyTimeDigits(playTime: number, tolerance: number): number {
-  const coarse = tolerance > 0 && tolerance < Infinity;
+function keyTimeDigits(playTime: number, tolerance: number | "constant"): number {
+  const coarse = tolerance !== "constant" && tolerance > 0;
   return decimals(playTime / (coarse ? TIME_GRID * tolerance : FINEST_TIME));
 }
 
