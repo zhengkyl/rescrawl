@@ -8,7 +8,7 @@ import {
   simplifyArcKeys,
 } from "rescrawl";
 import { type InkOptions, StrokeInk } from "./ink";
-import { type Stroke, replayTimes, strokeEnd, strokeStart } from "./stroke";
+import { type Stroke, pauseOffsets, strokeEnd, strokeStart } from "./stroke";
 
 // `maxPause`: longest gap between strokes in real ms; longer gaps in the recording are cut
 // to it
@@ -325,8 +325,8 @@ function placement(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions):
   };
 }
 
-// `starts`, `durations`: per stroke, in ms of drawing time, long pauses capped as replay
-// caps them
+// `starts`, `durations`: per stroke, ms of drawing time
+// long pauses capped
 // `keys`: per stroke, ms from its start and the fraction of its path drawn, simplified to
 // the timing tolerance. They run from 0 at 0 to 1 at the stroke's duration.
 // `drawn`: drawing time when the last stroke ends
@@ -349,7 +349,7 @@ type Timing = {
 function timing(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions): Timing {
   // maxPause is in real ms like the delay and hold, so the cap in drawing time scales with
   // the speed
-  const { offsets } = replayTimes(strokes, o.maxPause * o.speed);
+  const offsets = pauseOffsets(strokes, o.maxPause * o.speed);
   const starts = strokes.map((s, i) => Math.round(strokeStart(s) - offsets[i]));
   const durations = strokes.map((s) => Math.max(1, Math.round(strokeEnd(s) - strokeStart(s))));
   // the tolerance is in real ms, so scale it into drawing time

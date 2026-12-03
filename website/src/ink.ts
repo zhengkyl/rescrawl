@@ -15,12 +15,10 @@ export const INK_STORAGE_KEY = "rescrawl-ink-8";
 
 export type Drawn = { paths: string[]; paint: Paint; color: string };
 
-// fed the stroke's points as their time comes, so a replay draws what the pen drew
 export class StrokeInk {
   private stroke: Stroke;
   private ink: Ink;
   private fed = 0;
-  t = -Infinity;
 
   constructor(stroke: Stroke, options: InkOptions) {
     this.stroke = stroke;
@@ -36,7 +34,6 @@ export class StrokeInk {
   at(t: number): Drawn {
     const pts = this.stroke.points;
     while (this.fed < pts.length && pts[this.fed].t <= t) this.ink.update(pts[this.fed++]);
-    this.t = t;
     return { paths: this.ink.draw(t).paths, paint: this.ink.brush.paint, color: this.stroke.color };
   }
 

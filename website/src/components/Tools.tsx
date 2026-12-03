@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type Tool, useApp } from "../context";
 import type { Brush } from "../stroke";
 import { SIZE_RANGE } from "./Brushes";
-import { Timeline } from "./Timeline";
 import { ToolSettings } from "./ToolSettings";
 
 function Shade({ id, dark, mid, light }: { id: string; dark: string; mid: string; light: string }) {
@@ -148,61 +147,11 @@ function EraserArt() {
   );
 }
 
-function remoteKeys(top: number, rows: number) {
-  return Array.from({ length: rows * 3 }, (_, i) => (
-    <rect
-      key={`${top},${i}`}
-      x={11.5 + (i % 3) * 6.25}
-      y={top + Math.floor(i / 3) * 6}
-      width="4.5"
-      height="3.5"
-      rx="1.2"
-    />
-  ));
-}
-
-const REMOTE_COLORS = ["#b5484b", "#3f8f5f", "#c9a53e", "#3f6fb0"];
-
-function RemoteArt() {
-  return (
-    <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
-      <defs>
-        <Shade id="remote-body" dark="#141416" mid="#2a2b30" light="#5a5c66" />
-      </defs>
-      <rect x="6" y="0" width="28" height="120" rx="6" fill="url(#remote-body)" />
-      <rect x="8.5" y="9" width="1.5" height="102" rx="0.75" fill="#fff" opacity="0.15" />
-      <circle cx="12.5" cy="5.5" r="2" fill="#c8383d" />
-      {REMOTE_COLORS.map((c, i) => (
-        <rect key={c} x={10 + i * 5.25} y="30.5" width="4.5" height="2.5" rx="1" fill={c} />
-      ))}
-      <g fill="#c4c7cd" stroke="#8c9098" stroke-width="0.5">
-        <circle cx="27.5" cy="5.5" r="2" />
-        {remoteKeys(10.5, 3)}
-        <circle cx="20" cy="44.5" r="7.5" />
-        <circle cx="20" cy="44.5" r="3.2" />
-        <circle cx="12.5" cy="55.5" r="2.2" />
-        <circle cx="27.5" cy="55.5" r="2.2" />
-        <rect x="11.5" y="60.5" width="5" height="14" rx="2.5" />
-        <rect x="23.5" y="60.5" width="5" height="14" rx="2.5" />
-        <rect x="18" y="62.5" width="4" height="3" rx="1" />
-        <rect x="18" y="68.5" width="4" height="3" rx="1" />
-        {remoteKeys(80, 6)}
-      </g>
-      <path
-        d="M20 38v1.5M20 49.5v1.5M13.5 44.5h1.5M25 44.5h1.5"
-        stroke="#6e727a"
-        stroke-linecap="round"
-      />
-    </svg>
-  );
-}
-
 const TOOLS: { id: Tool; title: string; Art: (p: ArtProps) => JSX.Element; width?: number }[] = [
   { id: "pen", title: "Pen: draws centerlines", Art: PenArt },
   { id: "brush", title: "Brush: draws smooth outlines", Art: BrushArt },
   { id: "eraser", title: "Eraser: drag over strokes to erase them", Art: EraserArt, width: 56 },
   { id: "select", title: "Select: click or drag to select strokes, shift to add", Art: HandArt },
-  { id: "replay", title: "Remote: replay the drawing", Art: RemoteArt },
 ];
 
 function DrawerToggle({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
@@ -289,7 +238,7 @@ type Press = {
 };
 
 export function Tools() {
-  const { tool, setTool, brushes, closingPress, clock } = useApp();
+  const { tool, setTool, brushes, closingPress } = useApp();
   const [open, setOpen] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
   const press = useRef<Press | null>(null);
@@ -365,7 +314,6 @@ export function Tools() {
 
   return (
     <div id="tray-wrap" class={paged ? "paged" : ""}>
-      {tool === "replay" && <Timeline clock={clock} />}
       <div id="base">
         <div id="dock">
           <div id="tray">

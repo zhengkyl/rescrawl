@@ -2,8 +2,8 @@ import type { ReadonlySignal } from "@preact/signals";
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-// replay time in ms; stops at `duration`, or wraps to 0 when `loop` is set
-export function usePlayhead(duration: ReadonlySignal<number>, loop = false) {
+// ms, stops at `duration` or wraps to 0
+export function usePlayhead(duration: ReadonlySignal<number>, loop: boolean) {
   const [playing, setPlaying] = useState(false);
   const loopRef = useRef(loop);
   loopRef.current = loop;

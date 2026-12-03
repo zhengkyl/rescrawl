@@ -101,8 +101,7 @@ body {
   pointer-events: none;
 }
 
-#canvas-svg.select,
-#canvas-svg.replay {
+#canvas-svg.select {
   cursor: default;
 }
 /* outline cursor: no hardware cursor, except the grab hand while panning */
@@ -331,7 +330,7 @@ button:not(:disabled, .tool):active,
   padding: 4px;
 }
 
-/* timeline, then the tray row, then the drawer beneath; only what is drawn takes clicks */
+/* tray row, then the drawer; only what is drawn takes clicks */
 #tray-wrap {
   position: absolute;
   bottom: 0;
@@ -664,7 +663,6 @@ button:not(:disabled, .tool):active,
   background: none;
 }
 
-/* an island above the tray, clear of the lifted tool */
 .timeline {
   height: 40px;
   padding: 0 16px 0 4px;
@@ -673,10 +671,6 @@ button:not(:disabled, .tool):active,
   gap: 4px;
   border-radius: 20px;
   background: var(--surface);
-}
-#tray-wrap .timeline {
-  width: min(420px, calc(100vw - 24px));
-  margin-bottom: 64px;
 }
 .timeline .play {
   flex: none;

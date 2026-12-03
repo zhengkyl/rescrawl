@@ -1,21 +1,17 @@
-import type { ReadonlySignal, Signal } from "@preact/signals";
+import type { Signal } from "@preact/signals";
 import { createContext } from "preact";
 import type { Dispatch, MutableRef, StateUpdater } from "preact/hooks";
 import { useContext } from "preact/hooks";
 import type { useCanvasView } from "./hooks/useCanvasView";
-import type { Playhead } from "./hooks/usePlayhead";
 import type { InkOptions } from "./ink";
 import type { Prefs } from "./prefs";
-import type { Brush, BrushSettings, ReplayOptions, ReplayTimes } from "./stroke";
+import type { Brush, BrushSettings } from "./stroke";
 
-export type Tool = Brush | "select" | "eraser" | "replay";
+export type Tool = Brush | "select" | "eraser";
 
 type AppContextValue = {
   view: ReturnType<typeof useCanvasView>;
-  clock: Playhead;
-  replay: Signal<ReplayOptions>;
   prefs: Signal<Prefs>;
-  timing: ReadonlySignal<ReplayTimes>;
   inkOptions: InkOptions;
   setInkOptions: Dispatch<StateUpdater<InkOptions>>;
   brushes: Record<Brush, BrushSettings>;

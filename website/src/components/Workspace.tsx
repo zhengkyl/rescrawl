@@ -1,23 +1,13 @@
-import { useComputed, useSignal, useSignalEffect } from "@preact/signals";
+import { useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppContext, type Tool } from "../context";
 import { useCanvasView } from "../hooks/useCanvasView";
-import { usePlayhead } from "../hooks/usePlayhead";
 import type { InkOptions } from "../ink";
 import { INK_DEFAULTS, INK_STORAGE_KEY } from "../ink";
 import { TYPING } from "../keys";
 import { type Prefs, PREFS_DEFAULTS, PREFS_STORAGE_KEY } from "../prefs";
 import { loadObj, saveObj } from "../storage";
-import {
-  type Brush,
-  BRUSH_DEFAULTS,
-  BRUSHES_STORAGE_KEY,
-  type BrushSettings,
-  REPLAY_DEFAULTS,
-  REPLAY_STORAGE_KEY,
-  type ReplayOptions,
-  replayTimes,
-} from "../stroke";
+import { type Brush, BRUSH_DEFAULTS, BRUSHES_STORAGE_KEY, type BrushSettings } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { Actions } from "./Actions";
 import { Canvas } from "./Canvas";
@@ -30,10 +20,6 @@ export function Workspace() {
   const prefs = useSignal<Prefs>(loadObj(PREFS_STORAGE_KEY, PREFS_DEFAULTS));
   useSignalEffect(() => saveObj(PREFS_STORAGE_KEY, prefs.value));
   const view = useCanvasView();
-  const replay = useSignal<ReplayOptions>(loadObj(REPLAY_STORAGE_KEY, REPLAY_DEFAULTS));
-  const timing = useComputed(() => replayTimes(store.strokes.value, replay.value.maxPause));
-  const clock = usePlayhead(useComputed(() => timing.value.duration));
-  useSignalEffect(() => saveObj(REPLAY_STORAGE_KEY, replay.value));
 
   const [inkOptions, setInkOptions] = useState<InkOptions>(() =>
     loadObj(INK_STORAGE_KEY, INK_DEFAULTS),
@@ -53,8 +39,6 @@ export function Workspace() {
   function setTool(next: Tool) {
     setToolState(next);
     setSelected([]);
-    if (next === "replay") clock.seek(clock.duration.peek());
-    else clock.pause();
   }
 
   useEffect(() => saveObj(INK_STORAGE_KEY, inkOptions), [inkOptions]);
@@ -106,10 +90,7 @@ export function Workspace() {
     <AppContext.Provider
       value={{
         view,
-        clock,
-        replay,
         prefs,
-        timing,
         inkOptions,
         setInkOptions,
         brushes,

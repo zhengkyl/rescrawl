@@ -1,5 +1,5 @@
-import type { ReadonlySignal, Signal } from "@preact/signals";
-import { computed, useSignal, useSignalEffect } from "@preact/signals";
+import type { Signal } from "@preact/signals";
+import { useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { fitPath } from "rescrawl";
 import { useApp } from "../context";
@@ -7,12 +7,12 @@ import { type Box, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
 import type { Drawn, InkOptions } from "../ink";
 import { StrokeInk } from "../ink";
 import type { Brush, BrushSettings, Stroke } from "../stroke";
-import { eventTime, strokeEnd, strokeStart, timeNow } from "../stroke";
+import { eventTime, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
 import { drawInk } from "./drawInk";
 
-const INK_CHUNK = 128; // strokes per settled band
+const INK_CHUNK = 128; // strokes per band
 const PICK_PX = 8; // screen px from a stroke's edge
 const ERASE_PX = 10; // radius, screen px
 const ERASING_OPACITY = 0.3; // touched, not yet erased
@@ -48,43 +48,27 @@ type Action = {
   | { kind: "select"; from: { x: number; y: number }; add: boolean }
 );
 
-// `ends`: null outside replay
-type Band = { strokes: Stroke[]; ends: number[] | null; settled: ReadonlySignal<number> };
-
-function countSettled(ends: number[], elapsed: Signal<number>): number {
-  let n = 0;
-  for (const end of ends) if (end <= elapsed.value) n++;
-  return n;
-}
-
 function sameStrokes(a: Stroke[], b: Stroke[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }
 
-// re-renders on the settled count, not the playhead
 function InkBand({
   strokes,
-  ends,
-  settled,
-  elapsed,
   inkOptions,
   cache,
   erasing,
-}: Band & {
-  elapsed: Signal<number>;
+}: {
+  strokes: Stroke[];
   inkOptions: InkOptions;
   cache: InkCache;
   erasing: Signal<Set<Stroke>>;
 }) {
-  if (settled.value === 0) return null;
-  const drawTime = elapsed.peek();
   const faded = erasing.value;
   return (
     <g>
       {strokes.map((s, j) => {
-        if (ends !== null && ends[j] > drawTime) return null;
         let ink = cache.get(s);
         if (ink === undefined) {
           ink = new StrokeInk(s, inkOptions).whole();
@@ -97,37 +81,6 @@ function InkBand({
         ) : (
           drawInk(ink, j)
         );
-      })}
-    </g>
-  );
-}
-
-function ActiveInk({
-  strokes,
-  offsets,
-  elapsed,
-  inkOptions,
-}: {
-  strokes: Stroke[];
-  offsets: number[];
-  elapsed: Signal<number>;
-  inkOptions: InkOptions;
-}) {
-  const inks = useMemo(() => new WeakMap<Stroke, StrokeInk>(), [inkOptions]);
-  return (
-    <g>
-      {strokes.map((s, i) => {
-        const t = elapsed.value + offsets[i];
-        if (t < strokeStart(s) || t >= strokeEnd(s)) {
-          inks.delete(s);
-          return null;
-        }
-        let ink = inks.get(s);
-        if (ink === undefined || t < ink.t) {
-          ink = new StrokeInk(s, inkOptions);
-          inks.set(s, ink);
-        }
-        return drawInk(ink.at(t), i);
       })}
     </g>
   );
@@ -265,8 +218,6 @@ function Inspect({ stroke, inkOptions }: { stroke: Stroke; inkOptions: InkOption
 export function Canvas() {
   const {
     view,
-    clock,
-    timing,
     inkOptions,
     brushes,
     sizePreview,
@@ -278,7 +229,6 @@ export function Canvas() {
     redo,
     closingPress,
   } = useApp();
-  const replaying = tool === "replay";
   const store = useStrokes();
 
   const action = useRef<Action | null>(null);
@@ -333,7 +283,6 @@ export function Canvas() {
   }
 
   function pressDown(e: PointerEvent) {
-    if (replaying) return;
     const closing = closingPress.current === e;
     const pt = view.svgToContent(e.clientX, e.clientY);
     const press = {
@@ -466,41 +415,24 @@ export function Canvas() {
   const strokes = store.strokes.value;
   const cache = useMemo<InkCache>(() => new WeakMap(), [inkOptions]);
 
-  // a replay frame re-renders at most one band
-  const allEnds = replaying ? timing.value.ends : null;
-  const bandsRef = useRef<{ ends: number[] | null; bands: Band[] }>({ ends: null, bands: [] });
+  // a new stroke re-renders one band
+  const bandsRef = useRef<Stroke[][]>([]);
   const bands = useMemo(() => {
-    const prev = bandsRef.current.ends === allEnds ? bandsRef.current.bands : [];
-    const next: Band[] = [];
+    const next: Stroke[][] = [];
     for (let i = 0; i < strokes.length; i += INK_CHUNK) {
       const chunk = strokes.slice(i, i + INK_CHUNK);
-      const old = prev[next.length];
-      if (old && sameStrokes(old.strokes, chunk)) {
-        next.push(old);
-        continue;
-      }
-      const ends = allEnds && allEnds.slice(i, i + INK_CHUNK);
-      next.push({
-        strokes: chunk,
-        ends,
-        settled: computed(() => (ends === null ? chunk.length : countSettled(ends, clock.elapsed))),
-      });
+      const old = bandsRef.current[next.length];
+      next.push(old && sameStrokes(old, chunk) ? old : chunk);
     }
-    bandsRef.current = { ends: allEnds, bands: next };
+    bandsRef.current = next;
     return next;
-  }, [strokes, allEnds]);
+  }, [strokes]);
 
   return (
     <svg
       ref={view.svgRef}
       id="canvas-svg"
-      class={
-        tool === "select" || tool === "replay"
-          ? tool
-          : prefs.value.cursor === "circle"
-            ? "no-crosshair"
-            : ""
-      }
+      class={tool === "select" ? "select" : prefs.value.cursor === "circle" ? "no-crosshair" : ""}
       onPointerDown={(e) => (hover.value = e.pointerType === "touch" ? null : canvasPoint(e))}
       onPointerMove={(e) => {
         if (e.pointerType !== "touch") hover.value = canvasPoint(e);
@@ -511,25 +443,8 @@ export function Canvas() {
     >
       <g transform={view.transform}>
         {bands.map((band, i) => (
-          <InkBand
-            key={i}
-            strokes={band.strokes}
-            ends={band.ends}
-            settled={band.settled}
-            elapsed={clock.elapsed}
-            inkOptions={inkOptions}
-            cache={cache}
-            erasing={erasing}
-          />
+          <InkBand key={i} strokes={band} inkOptions={inkOptions} cache={cache} erasing={erasing} />
         ))}
-        {replaying && (
-          <ActiveInk
-            strokes={strokes}
-            offsets={timing.value.offsets}
-            elapsed={clock.elapsed}
-            inkOptions={inkOptions}
-          />
-        )}
         <LiveStroke ink={liveInk} />
         {tool === "select" &&
           selected
