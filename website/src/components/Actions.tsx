@@ -13,8 +13,8 @@ export function Actions({
   onExport: () => void;
 }) {
   const store = useStrokes();
-  const canUndo = store.historyIndex.value >= 0;
-  const canRedo = store.historyIndex.value < store.historyStack.value.length - 1;
+  const canUndo = store.past.value.length > 0;
+  const canRedo = store.future.value.length > 0;
   const canExport = store.strokes.value.length > 0;
 
   return (

@@ -1,4 +1,4 @@
-import { batch, useComputed, useSignal, useSignalEffect } from "@preact/signals";
+import { useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppContext, type Tool } from "../context";
 import { useCanvasView } from "../hooks/useCanvasView";
@@ -18,7 +18,7 @@ import {
   type ReplayOptions,
   replayTimes,
 } from "../stroke";
-import { applyStrokeOp, useStrokes } from "../strokeStore";
+import { useStrokes } from "../strokeStore";
 import { Actions } from "./Actions";
 import { Canvas } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
@@ -61,24 +61,14 @@ export function Workspace() {
   useEffect(() => saveObj(INK_STORAGE_KEY, inkOptions), [inkOptions]);
   useEffect(() => saveObj(BRUSHES_STORAGE_KEY, brushes), [brushes]);
 
+  // `selected` holds positions, which undo and redo can shift
   function undo() {
-    if (store.historyIndex.value < 0) return;
-    const op = store.historyStack.value[store.historyIndex.value];
-    batch(() => {
-      store.strokes.value = applyStrokeOp(store.strokes.value, op, "undo");
-      store.historyIndex.value--;
-    });
-    // `selected` holds positions, which a replace shifts
-    if (op.type === "replace") setSelected([]);
+    store.undo();
+    setSelected([]);
   }
   function redo() {
-    if (store.historyIndex.value >= store.historyStack.value.length - 1) return;
-    const op = store.historyStack.value[store.historyIndex.value + 1];
-    batch(() => {
-      store.strokes.value = applyStrokeOp(store.strokes.value, op, "redo");
-      store.historyIndex.value++;
-    });
-    if (op.type === "replace") setSelected([]);
+    store.redo();
+    setSelected([]);
   }
   function deleteSelected() {
     if (tool !== "select" || selected.length === 0) return;

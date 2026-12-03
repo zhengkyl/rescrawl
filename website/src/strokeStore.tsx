@@ -7,64 +7,44 @@ import type { Stroke } from "./stroke";
 
 const STROKES_STORAGE_KEY = "rescrawl-strokes-1";
 
-type Op =
-  | { type: "append"; stroke: Stroke }
-  | { type: "replace"; prev: Stroke[]; next: Stroke[] }
-  | { type: "set"; indices: number[]; prev: Stroke[]; next: Stroke[] };
-
-export function applyStrokeOp(s: Stroke[], op: Op, dir: "undo" | "redo"): Stroke[] {
-  switch (op.type) {
-    case "append":
-      return dir === "undo" ? s.slice(0, -1) : [...s, op.stroke];
-    case "replace":
-      return dir === "undo" ? op.prev : op.next;
-    case "set": {
-      const out = s.slice();
-      const from = dir === "undo" ? op.prev : op.next;
-      op.indices.forEach((i, k) => (out[i] = from[k]));
-      return out;
-    }
-  }
-}
+const MAX_UNDO = 200;
 
 function createStrokeStore(initial: Stroke[]) {
-  const strokes = signal<Stroke[]>(initial);
-  const historyStack = signal<Op[]>([]);
-  const historyIndex = signal(-1);
+  const strokes = signal(initial);
+  const past = signal<Stroke[][]>([]);
+  const future = signal<Stroke[][]>([]);
 
-  function commit(next: Stroke[], op: Op) {
-    const kept = historyStack.value.slice(0, historyIndex.value + 1);
+  function replace(next: Stroke[]) {
     batch(() => {
-      historyStack.value = [...kept, op];
-      historyIndex.value = kept.length;
+      past.value = [...past.value, strokes.value].slice(-MAX_UNDO);
+      future.value = [];
       strokes.value = next;
     });
   }
 
   function append(stroke: Stroke) {
-    commit([...strokes.value, stroke], { type: "append", stroke });
+    replace([...strokes.value, stroke]);
   }
 
-  function replace(next: Stroke[]) {
-    commit(next, { type: "replace", prev: strokes.value, next });
+  function undo() {
+    if (past.value.length === 0) return;
+    batch(() => {
+      future.value = [...future.value, strokes.value];
+      strokes.value = past.value[past.value.length - 1];
+      past.value = past.value.slice(0, -1);
+    });
   }
 
-  // one undo step for all of them
-  function set(indices: number[], changed: Stroke[]) {
-    const prev = indices.map((i) => strokes.value[i]);
-    const next = strokes.value.slice();
-    indices.forEach((i, k) => (next[i] = changed[k]));
-    commit(next, { type: "set", indices, prev, next: changed });
+  function redo() {
+    if (future.value.length === 0) return;
+    batch(() => {
+      past.value = [...past.value, strokes.value];
+      strokes.value = future.value[future.value.length - 1];
+      future.value = future.value.slice(0, -1);
+    });
   }
 
-  return {
-    strokes,
-    historyStack,
-    historyIndex,
-    append,
-    replace,
-    set,
-  };
+  return { strokes, past, future, append, replace, undo, redo };
 }
 
 type StrokeStore = ReturnType<typeof createStrokeStore>;
@@ -84,7 +64,7 @@ export function StrokeProvider({ children }: { children: ComponentChildren }) {
   // autosave during pauses, once the drawing has been changed
   useSignalEffect(() => {
     const strokes = store.strokes.value;
-    if (store.historyStack.peek().length === 0) return;
+    if (store.past.peek().length + store.future.peek().length === 0) return;
     const timer = setTimeout(() => {
       try {
         localStorage.setItem(STROKES_STORAGE_KEY, toScrawl(strokes));

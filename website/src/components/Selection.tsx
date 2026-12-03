@@ -69,10 +69,7 @@ export function Selection() {
       Object.entries(patch).some(([k, v]) => all[i][k as keyof Stroke] !== v),
     );
     if (changing.length === 0) return;
-    store.set(
-      changing,
-      changing.map((i) => ({ ...all[i], ...patch })),
-    );
+    store.replace(all.map((s, i) => (changing.includes(i) ? { ...s, ...patch } : s)));
   }
   const color = common(strokes, (s) => s.color);
   const size = common(strokes, (s) => s.size);
