@@ -6,7 +6,6 @@ import { SIZE_RANGE } from "./Brushes";
 import { Timeline } from "./Timeline";
 import { ToolSettings } from "./ToolSettings";
 
-// cylinder shading, lit from the left
 function Shade({ id, dark, mid, light }: { id: string; dark: string; mid: string; light: string }) {
   return (
     <linearGradient id={id} x1="0" x2="1" y1="0" y2="0">
@@ -20,23 +19,17 @@ function Shade({ id, dark, mid, light }: { id: string; dark: string; mid: string
 
 type ArtProps = { color: string; size: number };
 
-// Each tool is drawn from y 0 to 120, with room above for the longest brush tip to reach into:
-// iOS Safari clips what overflows an svg in a transformed, filtered button. style.css's lifts
-// count the headroom.
+// room for the longest tip, iOS Safari clips overflow
+// style.css lifts include it
 const HEADROOM = 6;
 const ART_HEIGHT = 120 + HEADROOM;
-// view box for tool art `width` px wide
 const artBox = (width: number) => `0 ${-HEADROOM} ${width} ${ART_HEIGHT}`;
 
-// a size's place in its range, 0 to 1, on a log scale so the small end still shows
 function sizeFraction(brush: Brush, size: number): number {
   const { min, max } = SIZE_RANGE[brush];
   return Math.max(0, Math.min(1, Math.log(size / min) / Math.log(max / min)));
 }
 
-// The ink at the nib's tip widens with the size, and lengthens less, so a big one is stout,
-// and ends round; the metal is 6 wide where it meets it at y 11. A long tip reaches above y 0,
-// into the headroom.
 function PenArt({ color, size }: ArtProps) {
   const top = 1 + 4 * size;
   const bottom = Math.min(6, top + 1.4);
@@ -62,11 +55,7 @@ function PenArt({ color, size }: ArtProps) {
   );
 }
 
-// With the size the bristles fill out, round off at the tip, and lengthen less, so a big
-// brush is stout; the ferrule and handle thicken with them. Long bristles reach above y 0,
-// into the headroom.
 function BrushArt({ color, size }: ArtProps) {
-  // body width, as a scale of the original drawing about its center line x 20
   const body = 0.8 + 0.4 * size;
   const ferrule = 7 * body;
   const handleTop = 6 * body;
@@ -75,7 +64,6 @@ function BrushArt({ color, size }: ArtProps) {
   const belly = Math.max(seat, 5 + 5 * size);
   const y0 = 4 - 6 * size;
   const len = 34 - y0;
-  // widest a little past halfway down; the tip's roundness, near a point when small
   const yBelly = y0 + 0.62 * len;
   const round = 0.4 + 0.3 * belly * size;
   const hair =
@@ -119,8 +107,6 @@ function BrushArt({ color, size }: ArtProps) {
   );
 }
 
-// Pointing-hand cursor on a telescoping stick. The index finger points up, the other three
-// fingers are curled, and the thumb sticks out left. The palm is centered over the stick.
 function HandArt() {
   return (
     <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
@@ -129,7 +115,6 @@ function HandArt() {
         <Shade id="hand-collar" dark="#3c3f44" mid="#80858c" light="#c9cdd2" />
         <Shade id="hand-grip" dark="#141414" mid="#2e2e33" light="#6a6a72" />
       </defs>
-      {/* telescoping sections, narrowest at the top, with a collar at each joint */}
       <rect x="18.5" y="30" width="3" height="30" fill="url(#hand-chrome)" />
       <rect x="17.75" y="58" width="4.5" height="26" fill="url(#hand-chrome)" />
       <rect x="16.5" y="82" width="7" height="38" rx="2" fill="url(#hand-grip)" />
@@ -148,8 +133,6 @@ function HandArt() {
   );
 }
 
-// White plastic block eraser in a blue paper sleeve, standing on end, 56 wide. The sleeve
-// is a straight band 2 wider than the block on each side, with two white lines near its top.
 function EraserArt() {
   return (
     <svg viewBox={artBox(56)} width="56" height={ART_HEIGHT}>
@@ -165,7 +148,6 @@ function EraserArt() {
   );
 }
 
-// 3-column keypad with `rows` rows starting at y `top`
 function remoteKeys(top: number, rows: number) {
   return Array.from({ length: rows * 3 }, (_, i) => (
     <rect
@@ -181,9 +163,6 @@ function remoteKeys(top: number, rows: number) {
 
 const REMOTE_COLORS = ["#b5484b", "#3f8f5f", "#c9a53e", "#3f6fb0"];
 
-// Media remote with unlabeled buttons. Top to bottom: power and one other button, a keypad,
-// a row of colored buttons, an arrow pad, rockers, and a second keypad. The lower buttons
-// show when the tool is lifted.
 function RemoteArt() {
   return (
     <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
@@ -218,7 +197,6 @@ function RemoteArt() {
   );
 }
 
-// `width`: px the art takes in the tray; 40 when missing
 const TOOLS: { id: Tool; title: string; Art: (p: ArtProps) => JSX.Element; width?: number }[] = [
   { id: "pen", title: "Pen: draws centerlines", Art: PenArt },
   { id: "brush", title: "Brush: draws smooth outlines", Art: BrushArt },
@@ -227,7 +205,6 @@ const TOOLS: { id: Tool; title: string; Art: (p: ArtProps) => JSX.Element; width
   { id: "replay", title: "Remote: replay the drawing", Art: RemoteArt },
 ];
 
-// joined to the tray's right end
 function DrawerToggle({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
   return (
     <button
@@ -238,26 +215,19 @@ function DrawerToggle({ open, setOpen }: { open: boolean; setOpen: (open: boolea
       aria-controls="drawer"
       onClick={() => setOpen(!open)}
     >
-      {/* up to open, turning over to point down to close */}
       <Chevron d="m6 9 6 6 6-6" size={18} />
     </button>
   );
 }
 
-// The tools stand in a tray; a press takes one up. Tapped again it opens or closes the drawer
-// of its settings beneath, which stays open as tools change, and any tool dragged up or down
-// pulls the drawer with it. Replay shows its timeline above.
-// px, as style.css lays them out
+// px, as in style.css
 const TOGGLE_PX = 40;
 const TOOL_PX = 40;
 const TOOL_GAP = 10;
 const PAGER_PX = 40;
-// the row around the tools: the drawer toggle, the tray's padding, and the screen's margins
+// toggle + tray padding + screen margins
 const ROW_PX = TOGGLE_PX + 2 * 18 + 2 * 12;
 
-// Splits the tools into pages that fit the screen, as indices into TOOLS: one page, without
-// page buttons, when they all fit. Paged, the tray spans the screen with a page button flush
-// at each end, and each page takes as many tools as fit by their widths.
 function usePages(): number[][] {
   const [width, setWidth] = useState(() => document.documentElement.clientWidth);
   useEffect(() => {
@@ -273,7 +243,7 @@ function usePages(): number[][] {
   const pages: number[][] = [];
   let page: number[] = [];
   for (const i of all) {
-    // a page's tools have a gap on each side
+    // gap on each side of a page
     if (page.length > 0 && span([...page, i], page.length + 2) > room) {
       pages.push(page);
       page = [];
@@ -302,15 +272,14 @@ function Chevron({ d, size = 14 }: { d: string; size?: number }) {
   );
 }
 
-// a tool is taken up as it's pressed; moved this far up or down, the press drags the drawer
+// px
 const DRAG_PX = 6;
-// a release moving faster than this, in px/ms, throws the drawer its way
+// px/ms
 const FLICK = 0.3;
 
 type Press = {
   pointer: number;
   y: number;
-  // the tool was already in hand: a tap opens or closes the drawer
   held: boolean;
   dragging: boolean;
   lastY: number;
@@ -322,7 +291,6 @@ type Press = {
 export function Tools() {
   const { tool, setTool, brushes, closingPress, clock } = useApp();
   const [open, setOpen] = useState(false);
-  // how far, in px, a press has dragged the drawer up from where it was
   const [drag, setDrag] = useState<number | null>(null);
   const press = useRef<Press | null>(null);
   const innerRef = useRef<HTMLDivElement>(null);
@@ -361,10 +329,9 @@ export function Tools() {
     if (p.dragging) {
       const height = innerRef.current?.getBoundingClientRect().height ?? 0;
       const full = contentRef.current?.getBoundingClientRect().height ?? 0;
-      // a pause before letting go is no throw
+      // pausing before release isn't a throw
       const thrown = e.timeStamp - p.lastT < 100 && Math.abs(p.speed) > FLICK;
       setOpen(thrown ? p.speed > 0 : height > full / 2);
-      // the drawer animates on from where it was let go
       setDrag(null);
     } else if (p.held && !cancelled) setOpen(!open);
   }
@@ -374,22 +341,18 @@ export function Tools() {
   const paged = pages > 1;
   const toolPage = () => pageList.findIndex((p) => p.some((i) => TOOLS[i].id === tool));
   const [page, setPage] = useState(toolPage);
-  // new pages, after a resize, start on the page with the tool in hand
   useEffect(() => setPage(toolPage()), [pageList.map((p) => p.length).join()]);
   const shownPage = Math.min(page, pages - 1);
   const shownTools = pageList[shownPage].map((i) => TOOLS[i]);
-  // the longest page's tool count, which a shorter page pads to with empty slots
   const pageSize = Math.max(...pageList.map((p) => p.length));
 
-  // anywhere but the tray and what hangs off it closes the drawer
   useEffect(() => {
     if (!open) return;
     const close = (e: PointerEvent) => {
       const target = e.target as Element;
       if (target.closest?.("#tray-wrap")) return;
       setOpen(false);
-      // the canvas, after this, starts the press as usual but drops it if it's only a tap
-      if (target.closest?.("#canvas-svg")) closingPress.current = e.pointerId;
+      closingPress.current = e;
     };
     const escape = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("pointerdown", close, true);
@@ -424,7 +387,7 @@ export function Tools() {
                 onPointerMove={toolMove}
                 onPointerUp={(e) => toolUp(e, false)}
                 onPointerCancel={(e) => toolUp(e, true)}
-                // a press has done its work by now; only the keyboard's click is left
+                // keyboard clicks only
                 onClick={(e) => {
                   if (e.detail !== 0) return;
                   if (tool !== id) setTool(id);
@@ -441,7 +404,6 @@ export function Tools() {
                 )}
               </button>
             ))}
-            {/* the last page keeps the others' width */}
             {paged &&
               Array.from({ length: pageSize - shownTools.length }, (_, i) => (
                 <span key={`empty${i}`} class="tool-slot" />
@@ -467,7 +429,6 @@ export function Tools() {
           <div
             class="drawer-inner"
             ref={innerRef}
-            // style.css has the drawer's height; a drag only moves it from there, within it
             style={
               drag !== null
                 ? {

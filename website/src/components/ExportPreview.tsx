@@ -5,28 +5,20 @@ import { useApp } from "../context";
 import type { Exported } from "../exportSvg";
 import { usePanZoom } from "../hooks/usePanZoom";
 
-// `zoom`: relative to the scale that fits the stage
-// `x`, `y`: the frame center's offset from the stage center in CSS px
+// `zoom`: 1 fits the stage
+// `x`, `y`: CSS px from stage center to frame center
 type View = { zoom: number; x: number; y: number };
 const FIT: View = { zoom: 1, x: 0, y: 0 };
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 64;
 
-// Returns the view zoomed by `k` about (px, py), measured from the stage center, so the point
-// under it stays put. The zoom is clamped to ZOOM_MIN and ZOOM_MAX.
 function zoomAbout(v: View, k: number, px: number, py: number): View {
   const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * k));
   const r = zoom / v.zoom;
   return { zoom, x: px - (px - v.x) * r, y: py - (py - v.y) * r };
 }
 
-// Shows the SVG on a stage that zooms and pans with usePanZoom, as the canvas does, where a
-// plain drag pans too. Touches pan with one finger and pinch with two. A double click or the
-// zoom readout fits the SVG to the stage again. The frame outlines the SVG's bounds.
-// The SVG sits in a shadow root so its styles stay out of the page. Its CSS and SMIL
-// animations are paused and seeked to the playhead.
-// `dark`: show the SVG on a dark page, with its dark-mode rules applied
-// `children`: controls for the right end of the bar above the stage
+// shadow root keeps SVG styles out of the page
 export function Preview({
   exported,
   dark,
@@ -45,22 +37,16 @@ export function Preview({
   const animations = useRef<Animation[]>([]);
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const [view, setView] = useState(FIT);
-  // touches on the stage, at their last position
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
 
-  // client coordinates from the stage center, where the view's offset is measured from
-  function fromCenter(clientX: number, clientY: number): [number, number] {
-    const r = stageRef.current!.getBoundingClientRect();
-    return [clientX - r.left - r.width / 2, clientY - r.top - r.height / 2];
-  }
   usePanZoom(stageRef, {
     pan: (dx, dy) => setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy })),
     zoomAt: (clientX, clientY, factor) => {
-      const [px, py] = fromCenter(clientX, clientY);
+      const r = stageRef.current!.getBoundingClientRect();
+      const px = clientX - r.left - r.width / 2;
+      const py = clientY - r.top - r.height / 2;
       setView((v) => zoomAbout(v, factor, px, py));
     },
     prefs,
-    dragPans: true,
   });
 
   useEffect(() => {
@@ -72,46 +58,7 @@ export function Preview({
     return () => observer.disconnect();
   }, []);
 
-  function handlePointerDown(e: PointerEvent) {
-    if (e.pointerType !== "touch") return;
-    stageRef.current!.setPointerCapture(e.pointerId);
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  }
-
-  // One finger pans. With two, the view follows their midpoint and zooms by the change in
-  // their distance.
-  function handlePointerMove(e: PointerEvent) {
-    const all = pointers.current;
-    const last = all.get(e.pointerId);
-    if (last === undefined) return;
-    const now = { x: e.clientX, y: e.clientY };
-    all.set(e.pointerId, now);
-    if (all.size === 1) {
-      setView((v) => ({ ...v, x: v.x + now.x - last.x, y: v.y + now.y - last.y }));
-      return;
-    }
-    if (all.size !== 2) return;
-    const other = [...all].find(([id]) => id !== e.pointerId)![1];
-    const before = Math.hypot(last.x - other.x, last.y - other.y);
-    const after = Math.hypot(now.x - other.x, now.y - other.y);
-    // two pointers on the same spot give no distance to scale by
-    if (before === 0) return;
-    const [px, py] = fromCenter((last.x + other.x) / 2, (last.y + other.y) / 2);
-    setView((v) => {
-      const zoomed = zoomAbout(v, after / before, px, py);
-      return {
-        ...zoomed,
-        x: zoomed.x + (now.x - last.x) / 2,
-        y: zoomed.y + (now.y - last.y) / 2,
-      };
-    });
-  }
-
-  function handlePointerUp(e: PointerEvent) {
-    pointers.current.delete(e.pointerId);
-  }
-
-  // clamp 0.01 ms before the end, where a looping animation wraps to its start
+  // stop just before the end, where a loop wraps
   function seek(t: number) {
     const at = Math.min(t, exported.duration - 0.01);
     for (const a of animations.current) a.currentTime = at;
@@ -133,8 +80,7 @@ export function Preview({
 
   useSignalEffect(() => seek(elapsed.value));
 
-  // CSS px per output px. The fit leaves 1 px on each side for the frame's outline, which
-  // the stage would clip.
+  // 1 px on each side for the outline
   const fit = Math.min((stage.w - 2) / exported.width, (stage.h - 2) / exported.height);
   const scale = Math.max(0, fit) * view.zoom;
   const w = exported.width * scale;
@@ -152,15 +98,7 @@ export function Preview({
         </button>
         {children}
       </div>
-      <div
-        class="export-stage"
-        ref={stageRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onDblClick={() => setView(FIT)}
-      >
+      <div class="export-stage" ref={stageRef} onDblClick={() => setView(FIT)}>
         <div
           class="export-frame"
           ref={hostRef}
@@ -176,7 +114,6 @@ export function Preview({
   );
 }
 
-// matches tags, attribute name/value pairs, and CSS property names
 const TOKEN = /(<\/?\w+|\/?>)|([\w:-]+)="([^"]*)"|([\w-]+)(?=: )/g;
 
 export function highlight(code: string): (string | JSX.Element)[] {

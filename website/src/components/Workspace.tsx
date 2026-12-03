@@ -29,7 +29,7 @@ export function Workspace() {
   const store = useStrokes();
   const prefs = useSignal<Prefs>(loadObj(PREFS_STORAGE_KEY, PREFS_DEFAULTS));
   useSignalEffect(() => saveObj(PREFS_STORAGE_KEY, prefs.value));
-  const view = useCanvasView(prefs);
+  const view = useCanvasView();
   const replay = useSignal<ReplayOptions>(loadObj(REPLAY_STORAGE_KEY, REPLAY_DEFAULTS));
   const timing = useComputed(() => replayTimes(store.strokes.value, replay.value.maxPause));
   const clock = usePlayhead(useComputed(() => timing.value.duration));
@@ -49,11 +49,10 @@ export function Workspace() {
   const [exportOpen, setExportOpen] = useState(false);
   const [tool, setToolState] = useState<Tool>("brush");
   const [selected, setSelected] = useState<number[]>([]);
-  const closingPress = useRef<number | null>(null);
+  const closingPress = useRef<PointerEvent | null>(null);
   function setTool(next: Tool) {
     setToolState(next);
     setSelected([]);
-    // replay opens on the whole drawing
     if (next === "replay") clock.seek(clock.duration.peek());
     else clock.pause();
   }
@@ -61,7 +60,7 @@ export function Workspace() {
   useEffect(() => saveObj(INK_STORAGE_KEY, inkOptions), [inkOptions]);
   useEffect(() => saveObj(BRUSHES_STORAGE_KEY, brushes), [brushes]);
 
-  // `selected` holds positions, which undo and redo can shift
+  // undo and redo can shift selected positions
   function undo() {
     store.undo();
     setSelected([]);
@@ -76,13 +75,11 @@ export function Workspace() {
     store.replace(store.strokes.value.filter((_, i) => !gone.has(i)));
     setSelected([]);
   }
-  // the key handler is added once, so it calls the latest deleteSelected through a ref
   const deleteRef = useRef(deleteSelected);
   deleteRef.current = deleteSelected;
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      // text fields and open dialogs handle these keys
       const target = e.target as Element;
       if (target.closest?.(TYPING) || target.closest?.("dialog")) return;
       if ((e.key === "Delete" || e.key === "Backspace") && !(e.ctrlKey || e.metaKey)) {

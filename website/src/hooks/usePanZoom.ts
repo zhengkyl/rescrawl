@@ -4,64 +4,62 @@ import { useEffect, useRef } from "preact/hooks";
 import { IS_MAC, TYPING } from "../keys";
 import type { Prefs } from "../prefs";
 
-// Wheel zoom: each WHEEL_ZOOM_PX of delta zooms by a factor of e, capped at WHEEL_ZOOM_MAX
-// per event. Trackpad pinches send deltas of a few px and zoom smoothly. A mouse notch sends
-// about 100 px in Chrome or 3 lines in Firefox and hits the cap, so a notch zooms by e^0.2,
-// about 1.22, in both.
+// wheel px to zoom by e, mouse notches hit the cap
 const WHEEL_ZOOM_PX = 100;
 const WHEEL_ZOOM_MAX = 0.2;
 
-// Space+drag pans. With the zoom key also held, the drag zooms about the press point by a
-// factor of e per ZOOM_DRAG_PX dragged right or up, as in Photoshop and Krita. The zoom key
-// is Cmd on Apple devices and Ctrl elsewhere.
+// drag px to zoom by e
 const ZOOM_DRAG_PX = 150;
 const zoomKey = (e: KeyboardEvent | PointerEvent) => (IS_MAC ? e.metaKey : e.ctrlKey);
 
-// Safari's own pinch events; `scale` is since the gesture began
+// spread change to start zooming
+// larger after panning
+const ZOOM_SLOP = 1.15;
+const PAN_ZOOM_SLOP = 1.5;
+// tap: lifted within TAP_MS, moved under TAP_PX
+export const TAP_MS = 250;
+export const TAP_PX = 10;
+
+// Safari pinch event, `scale` is since the start
 type GestureEvent = UIEvent & { scale: number; clientX: number; clientY: number };
 
-// `pan`: move the view by screen px
-// `zoomAt`: zoom the view by `factor` about a point in client coordinates
-// `prefs`: `prefs.scroll` decides what a plain wheel event does
-// `dragPans`: a plain mouse or pen drag pans; without it, a plain drag is left to the
-// element, and middle-button and Space drags pan
+type Track = { x: number; y: number; x0: number; y0: number };
+type Spread = { x: number; y: number; d: number };
+
+// `press`: plain presses, one pointer at a time
+// without it, plain drags pan
 type PanZoomOptions = {
   pan: (dx: number, dy: number) => void;
   zoomAt: (clientX: number, clientY: number, factor: number) => void;
   prefs: ReadonlySignal<Prefs>;
-  dragPans: boolean;
+  onTap?: (fingers: number) => void;
+  press?: {
+    down: (e: PointerEvent) => void;
+    move: (e: PointerEvent) => void;
+    up: (e: PointerEvent) => void;
+    cancel: () => void;
+  };
 };
 
-// Mouse, pen, trackpad and keyboard panning and zooming for an element, shared by the
-// canvas and the export preview so they behave the same:
-// - the wheel pans with the trackpad setting and zooms with the mouse setting; Ctrl+wheel and
-//   trackpad pinches zoom with either
-// - Safari's pinch events zoom
-// - middle-button and Space drags pan; Cmd or Ctrl with Space drags zoom
-// Touches are left to the element's handlers, which pan and pinch them with the element's
-// other touch gestures.
-// Sets data-hand on the element to "grab", "grabbing" or "zoom" for the cursor.
-// Returns whether Space is held for the element, so the element can skip starting a plain
-// drag.
+// sets data-hand for the cursor
 export function usePanZoom(ref: RefObject<HTMLElement | SVGElement>, options: PanZoomOptions) {
-  // the latest callbacks, read by the listeners added once
   const latest = useRef(options);
   latest.current = options;
-  const spaceRef = useRef(false);
 
   useEffect(() => {
-    const element = ref.current!;
-    const dragPans = latest.current.dragPans;
-    // what the drag in progress does
-    let drag: "pan" | "zoom" | null = null;
+    const element = ref.current! as HTMLElement;
+    const dragPans = latest.current.press === undefined;
+    let spaceHeld = false;
     let zoomKeyHeld = false;
-    let anchorX = 0;
-    let anchorY = 0;
-    let lastX = 0;
-    let lastY = 0;
-    // fingers down: the element pinches those, so Safari's pinch events are skipped
-    let touches = 0;
     let lastScale = 1;
+    let pressId: number | null = null;
+    let drag: (Track & { id: number; kind: "pan" | "zoom" }) | null = null;
+    const touches = new Map<number, Track>();
+    const palms = new Set<number>();
+    // from second finger down until all are up
+    // x, y, d: where it started
+    let pinch: (Spread & { state: "unsure" | "panning" | "zooming" }) | null = null;
+    let tap = { t0: 0, fingers: 0, moved: false };
 
     function handleWheel(e: WheelEvent) {
       e.preventDefault();
@@ -90,26 +88,39 @@ export function usePanZoom(ref: RefObject<HTMLElement | SVGElement>, options: Pa
     function handleGestureChange(e: Event) {
       e.preventDefault();
       const g = e as GestureEvent;
-      if (touches === 0) latest.current.zoomAt(g.clientX, g.clientY, g.scale / lastScale);
+      if (touches.size + palms.size === 0)
+        latest.current.zoomAt(g.clientX, g.clientY, g.scale / lastScale);
       lastScale = g.scale;
     }
-    function countTouch(e: PointerEvent) {
-      if (e.pointerType !== "touch") return;
-      touches = Math.max(0, touches + (e.type === "pointerdown" ? 1 : -1));
+    function measure(): Spread {
+      const [a, b] = touches.values();
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+    }
+    function followPinch(p: NonNullable<typeof pinch>, before: Spread, after: Spread) {
+      const { pan, zoomAt } = latest.current;
+      const was = p.state;
+      const slop = was === "panning" ? PAN_ZOOM_SLOP : ZOOM_SLOP;
+      if (p.d > 0 && Math.abs(Math.log(after.d / p.d)) > Math.log(slop)) p.state = "zooming";
+      else if (was === "unsure" && Math.hypot(after.x - p.x, after.y - p.y) > TAP_PX) {
+        p.state = "panning";
+      }
+      if (p.state === "unsure") return;
+      // catch up on held back movement
+      const from = was === "unsure" ? p : before;
+      pan(after.x - from.x, after.y - from.y);
+      if (p.state === "zooming" && before.d > 0) zoomAt(after.x, after.y, after.d / before.d);
     }
     function hand() {
-      const space = spaceRef.current;
       element.dataset.hand =
-        drag === "pan"
+        drag?.kind === "pan"
           ? "grabbing"
-          : drag === "zoom" || (space && zoomKeyHeld)
+          : drag?.kind === "zoom" || (spaceHeld && zoomKeyHeld)
             ? "zoom"
-            : space || dragPans
+            : spaceHeld || dragPans
               ? "grab"
               : "";
     }
-    // Space belongs to the element under the pointer. A button focused by a click would take
-    // Space as a press; one reached by keyboard keeps it.
+    // buttons focused by keyboard keep Space
     function takesSpace(e: KeyboardEvent): boolean {
       if (!element.matches(":hover")) return false;
       const el = e.target as Element;
@@ -121,84 +132,114 @@ export function usePanZoom(ref: RefObject<HTMLElement | SVGElement>, options: Pa
       hand();
       if (e.code !== "Space" || !takesSpace(e)) return;
       e.preventDefault();
-      spaceRef.current = true;
+      spaceHeld = true;
       hand();
     }
     function handleKeyUp(e: KeyboardEvent) {
       zoomKeyHeld = zoomKey(e);
-      // macOS sends no keyup for other keys while Cmd is down, so a Space let go first is
-      // never seen; Cmd's keyup clears it. Space held longer sets it again on key repeat.
-      if (IS_MAC && e.key === "Meta") spaceRef.current = false;
+      // macOS skips other keyups while Cmd is down
+      if (IS_MAC && e.key === "Meta") spaceHeld = false;
       hand();
-      if (e.code !== "Space" || !spaceRef.current) return;
+      if (e.code !== "Space" || !spaceHeld) return;
       e.preventDefault();
-      spaceRef.current = false;
+      spaceHeld = false;
       hand();
     }
     function handleBlur() {
-      spaceRef.current = false;
+      spaceHeld = false;
       zoomKeyHeld = false;
       hand();
     }
-    // A middle press starts the browser's autoscroll, badge and all, off mousedown; it pans here.
+    // no autoscroll
     function handleMouseDown(e: MouseEvent) {
       if (e.button === 1) e.preventDefault();
     }
     function handlePointerDown(e: PointerEvent) {
-      countTouch(e);
-      if (e.pointerType === "touch") return;
-      const primary = e.button === 0 && (spaceRef.current || dragPans);
-      if (e.button !== 1 && !primary) return;
-      element.setPointerCapture(e.pointerId);
-      drag = primary && spaceRef.current && zoomKey(e) ? "zoom" : "pan";
-      hand();
-      anchorX = lastX = e.clientX;
-      anchorY = lastY = e.clientY;
-    }
-    // the drag keeps its kind until the pointer lifts, whatever keys change meanwhile
-    function handlePointerMove(e: PointerEvent) {
-      if (drag === null) return;
-      if (drag === "pan") latest.current.pan(e.clientX - lastX, e.clientY - lastY);
-      else {
-        const dragged = e.clientX - lastX - (e.clientY - lastY);
-        latest.current.zoomAt(anchorX, anchorY, Math.exp(dragged / ZOOM_DRAG_PX));
+      const { press } = latest.current;
+      const track = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+      if (e.pointerType === "touch") {
+        if (pressId !== null && !touches.has(pressId)) {
+          palms.add(e.pointerId);
+          return;
+        }
+        if (touches.size === 0) tap = { t0: e.timeStamp, fingers: 0, moved: false };
+        touches.set(e.pointerId, track);
+        tap.fingers = Math.max(tap.fingers, touches.size);
+        element.setPointerCapture(e.pointerId);
+        if (touches.size >= 2) {
+          pinch = { state: pinch?.state ?? "unsure", ...measure() };
+          if (pressId !== null) press?.cancel();
+          pressId = null;
+          if (drag !== null && touches.has(drag.id)) drag = null;
+          hand();
+          return;
+        }
       }
-      lastX = e.clientX;
-      lastY = e.clientY;
+      if (e.button === 1 || (e.button === 0 && (spaceHeld || dragPans))) {
+        element.setPointerCapture(e.pointerId);
+        const zooms = e.button === 0 && spaceHeld && zoomKey(e);
+        drag = { ...track, id: e.pointerId, kind: zooms ? "zoom" : "pan" };
+        hand();
+        return;
+      }
+      // stylus eraser is button 5
+      if (e.button !== 0 && !(e.pointerType === "pen" && e.button === 5)) return;
+      if (press === undefined || pressId !== null || spaceHeld) return;
+      element.setPointerCapture(e.pointerId);
+      pressId = e.pointerId;
+      press.down(e);
     }
-    function endDrag(e: PointerEvent) {
-      countTouch(e);
-      if (e.pointerType === "touch") return;
-      drag = null;
+    function handlePointerMove(e: PointerEvent) {
+      const { pan, zoomAt, press } = latest.current;
+      const touch = touches.get(e.pointerId);
+      if (touch !== undefined) {
+        if (Math.hypot(e.clientX - touch.x0, e.clientY - touch.y0) > TAP_PX) tap.moved = true;
+        const before = touches.size >= 2 ? measure() : null;
+        touches.set(e.pointerId, { ...touch, x: e.clientX, y: e.clientY });
+        if (pinch !== null && before !== null) followPinch(pinch, before, measure());
+      }
+      if (drag?.id === e.pointerId) {
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (drag.kind === "pan") pan(dx, dy);
+        else zoomAt(drag.x0, drag.y0, Math.exp((dx - dy) / ZOOM_DRAG_PX));
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+      }
+      if (pressId === e.pointerId) press?.move(e);
+    }
+    function handlePointerUp(e: PointerEvent) {
+      palms.delete(e.pointerId);
+      if (touches.delete(e.pointerId)) {
+        if (e.type === "pointercancel") tap.moved = true;
+        if (touches.size >= 2) pinch = { state: pinch!.state, ...measure() };
+        else if (touches.size === 0) {
+          const still = !tap.moved && (pinch === null || pinch.state === "unsure");
+          pinch = null;
+          if (still && e.timeStamp - tap.t0 < TAP_MS) latest.current.onTap?.(tap.fingers);
+        }
+      }
+      if (drag?.id === e.pointerId) drag = null;
       hand();
+      if (pressId !== e.pointerId) return;
+      pressId = null;
+      latest.current.press?.up(e);
     }
 
     hand();
-    element.addEventListener("wheel", handleWheel as EventListener, { passive: false });
-    element.addEventListener("mousedown", handleMouseDown as EventListener);
-    element.addEventListener("pointerdown", handlePointerDown as EventListener);
-    element.addEventListener("pointermove", handlePointerMove as EventListener);
-    element.addEventListener("pointerup", endDrag as EventListener);
-    element.addEventListener("pointercancel", endDrag as EventListener);
-    element.addEventListener("gesturestart", handleGestureStart);
-    element.addEventListener("gesturechange", handleGestureChange);
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
-    window.addEventListener("blur", handleBlur);
-    return () => {
-      element.removeEventListener("wheel", handleWheel as EventListener);
-      element.removeEventListener("mousedown", handleMouseDown as EventListener);
-      element.removeEventListener("pointerdown", handlePointerDown as EventListener);
-      element.removeEventListener("pointermove", handlePointerMove as EventListener);
-      element.removeEventListener("pointerup", endDrag as EventListener);
-      element.removeEventListener("pointercancel", endDrag as EventListener);
-      element.removeEventListener("gesturestart", handleGestureStart);
-      element.removeEventListener("gesturechange", handleGestureChange);
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
-      window.removeEventListener("blur", handleBlur);
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    element.addEventListener("wheel", handleWheel, { passive: false, signal });
+    element.addEventListener("mousedown", handleMouseDown, { signal });
+    element.addEventListener("pointerdown", handlePointerDown, { signal });
+    element.addEventListener("pointermove", handlePointerMove, { signal });
+    element.addEventListener("pointerup", handlePointerUp, { signal });
+    element.addEventListener("pointercancel", handlePointerUp, { signal });
+    element.addEventListener("gesturestart", handleGestureStart, { signal });
+    element.addEventListener("gesturechange", handleGestureChange, { signal });
+    window.addEventListener("keydown", handleKeyDown, { signal });
+    window.addEventListener("keyup", handleKeyUp, { signal });
+    window.addEventListener("blur", handleBlur, { signal });
+    return () => controller.abort();
   }, []);
-
-  return { spaceHeld: () => spaceRef.current };
 }

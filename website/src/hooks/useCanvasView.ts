@@ -1,13 +1,11 @@
-import { type ReadonlySignal, batch, useComputed, useSignal } from "@preact/signals";
+import { batch, useComputed, useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import type { Prefs } from "../prefs";
 import { useStrokes } from "../strokeStore";
-import { usePanZoom } from "./usePanZoom";
 import { type Stroke, strokesBounds } from "../stroke";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 10;
-const FIT_PAD = 40; // padding when fitting view to content
+const FIT_PAD = 40; // padding around fitted content
 const ANIMATE_MS = 300;
 
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -16,8 +14,7 @@ type View = { panX: number; panY: number; zoom: number };
 
 const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
 
-// `prefs.scroll` decides what a plain wheel event does
-export function useCanvasView(prefs: ReadonlySignal<Prefs>) {
+export function useCanvasView() {
   const { strokes } = useStrokes();
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -36,7 +33,6 @@ export function useCanvasView(prefs: ReadonlySignal<Prefs>) {
     animRef.current = null;
   }
 
-  // anything the user does to the view stops an animation
   function applyView(v: View) {
     stopAnimation();
     setView(v);
@@ -67,8 +63,7 @@ export function useCanvasView(prefs: ReadonlySignal<Prefs>) {
     applyView({ panX: mx - cx * newZoom, panY: my - cy * newZoom, zoom: newZoom });
   }
 
-  // Zoom eases geometrically and the content point at the viewport's center moves in a
-  // line, so a zoom out and back in doesn't swing past either end.
+  // geometric zoom, so the center never overshoots
   function animateTo(to: View) {
     const rect = viewportRect();
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -96,7 +91,6 @@ export function useCanvasView(prefs: ReadonlySignal<Prefs>) {
     animRef.current = requestAnimationFrame(frame);
   }
 
-  // about the viewport's center
   function zoomTo(z: number) {
     const rect = viewportRect();
     const mx = rect.width / 2;
@@ -115,7 +109,6 @@ export function useCanvasView(prefs: ReadonlySignal<Prefs>) {
     };
   }
 
-  // all of them in view, centered; none: the origin centered at 100%
   function fitView(list: Stroke[]): View | null {
     const rect = viewportRect();
     if (rect.width === 0 || rect.height === 0) return null;
@@ -142,7 +135,6 @@ export function useCanvasView(prefs: ReadonlySignal<Prefs>) {
   useEffect(() => {
     const first = fitView(strokes.value);
     if (first !== null) applyView(first);
-    // the view holds still under a stroke or gesture starting
     const svg = svgRef.current!;
     svg.addEventListener("pointerdown", stopAnimation);
     return () => {
@@ -150,9 +142,6 @@ export function useCanvasView(prefs: ReadonlySignal<Prefs>) {
       svg.removeEventListener("pointerdown", stopAnimation);
     };
   }, []);
-
-  // Space held: a mouse or pen drag pans instead of drawing
-  const { spaceHeld } = usePanZoom(svgRef, { pan, zoomAt, prefs, dragPans: false });
 
   return {
     svgRef,
@@ -166,6 +155,5 @@ export function useCanvasView(prefs: ReadonlySignal<Prefs>) {
     zoomTo,
     zoomAt,
     pan,
-    spaceHeld,
   };
 }

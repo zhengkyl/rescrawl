@@ -1,12 +1,11 @@
 import type { RefObject } from "preact";
 import { useEffect } from "preact/hooks";
+import { useApp } from "../context";
 
-// A popover opens in the top layer, outside the page layout, so this places it 6 px under
-// its button each time it opens.
-// Light dismiss closes a popover on pointerup, so a stroke started outside the menu left it
-// open until the stroke ended. This closes it on pointerdown. Presses on the button are
-// skipped because the button toggles the menu itself.
+// light dismiss waits for pointerup
+// close on pointerdown, before a stroke starts
 export function usePopoverMenu(popover: RefObject<HTMLElement>, button: RefObject<HTMLElement>) {
+  const { closingPress } = useApp();
   useEffect(() => {
     const menu = popover.current;
     if (menu === null) return;
@@ -22,6 +21,7 @@ export function usePopoverMenu(popover: RefObject<HTMLElement>, button: RefObjec
       if (!menu.matches(":popover-open")) return;
       if (menu.contains(target) || button.current?.contains(target)) return;
       menu.hidePopover();
+      closingPress.current = e;
     };
     menu.addEventListener("beforetoggle", place);
     document.addEventListener("pointerdown", dismiss, true);
