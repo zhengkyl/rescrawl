@@ -47,36 +47,17 @@ export function fitCubics(
   while (resume < prev.samples.length && prev.samples[resume].at !== prev.settled) resume++;
   for (let i = 0; i < resume; i++) samples[i].at = prev.samples[i].at;
 
-  const body = prev.nodes.slice(0, prev.settled);
-  const tail: CubicNode[] = [];
+  const nodes = prev.nodes.slice(0, prev.settled);
+  let settled = nodes.length;
 
   const n = samples.length;
   const done = stableIndex === n - 1;
-  if (n === 1) {
-    const first = samples[0];
-    first.at = body.length;
-    (done ? body : tail).push(node(first, first.x, first.y, first.x, first.y));
-    return { samples, nodes: [...body, ...tail], settled: body.length };
-  }
 
   const x = [0];
   const y = [0];
-  {
-    let totalX = 0;
-    let totalY = 0;
-    let prev = samples[0];
-    let curr;
-    for (let i = 1; i < n; i++) {
-      curr = samples[i];
-      const dx = curr.x - prev.x;
-      const dy = curr.y - prev.y;
-      totalX += dx;
-      totalY += dy;
-      x.push(totalX);
-      y.push(totalY);
-
-      prev = curr;
-    }
+  for (let i = 1; i < n; i++) {
+    x.push(x[i - 1] + (samples[i].x - samples[i - 1].x));
+    y.push(y[i - 1] + (samples[i].y - samples[i - 1].y));
   }
 
   const tin: { x: number; y: number }[] = [];
@@ -172,12 +153,7 @@ export function fitCubics(
     const m = chordRule(chord, tout[i].x, tout[i].y, tin[i + 1].x, tin[i + 1].y);
     for (let j = 1; j <= between; j++) {
       const u = j / (between + 1);
-      const u2 = u * u;
-      const u3 = u2 * u;
-      const h00 = 2 * u3 - 3 * u2 + 1;
-      const h10 = u3 - 2 * u2 + u;
-      const h01 = -2 * u3 + 3 * u2;
-      const h11 = u3 - u2;
+      const [h00, h10, h01, h11] = hermite(u);
       X.push(h00 * x[i] + h10 * m * tout[i].x + h01 * x[i + 1] + h11 * m * tin[i + 1].x);
       Y.push(h00 * y[i] + h10 * m * tout[i].y + h01 * y[i + 1] + h11 * m * tin[i + 1].y);
     }
@@ -236,8 +212,7 @@ export function fitCubics(
           ALPHA * ALPHA;
 
       let fits = true;
-      const newtonIterations = o.refitRounds;
-      for (let i = 0; i <= newtonIterations; i++) {
+      for (let i = 0; i <= o.refitRounds; i++) {
         let A = 0;
         let B = 0;
         let C = 0;
@@ -246,12 +221,7 @@ export function fitCubics(
         for (let j = da + 1; j < db; j++) {
           const u = us[j - da - 1];
 
-          const u2 = u * u;
-          const u3 = u2 * u;
-          const h00 = 2 * u3 - 3 * u2 + 1;
-          const h10 = u3 - 2 * u2 + u;
-          const h01 = -2 * u3 + 3 * u2;
-          const h11 = u3 - u2;
+          const [h00, h10, h01, h11] = hermite(u);
 
           const rjX = X[j] - h00 * x[a] - h01 * x[b];
           const rjY = Y[j] - h00 * y[a] - h01 * y[b];
@@ -299,12 +269,7 @@ export function fitCubics(
         for (let j = da + 1; j < db; j++) {
           const u = us[j - da - 1];
 
-          const u2 = u * u;
-          const u3 = u2 * u;
-          const h00 = 2 * u3 - 3 * u2 + 1;
-          const h10 = u3 - 2 * u2 + u;
-          const h01 = -2 * u3 + 3 * u2;
-          const h11 = u3 - u2;
+          const [h00, h10, h01, h11] = hermite(u);
 
           const pux = h00 * x[a] + h10 * taX + h01 * x[b] + h11 * tbX;
           const puy = h00 * y[a] + h10 * taY + h01 * y[b] + h11 * tbY;
@@ -312,6 +277,7 @@ export function fitCubics(
           const gapx = pux - X[j];
           const gapy = puy - Y[j];
 
+          const u2 = u * u;
           const hp00 = 6 * u2 - 6 * u;
           const hp10 = 3 * u2 - 4 * u + 1;
           const hp01 = -6 * u2 + 6 * u;
@@ -338,12 +304,7 @@ export function fitCubics(
 
           {
             const u = us[j - da - 1];
-            const u2 = u * u;
-            const u3 = u2 * u;
-            const h00 = 2 * u3 - 3 * u2 + 1;
-            const h10 = u3 - 2 * u2 + u;
-            const h01 = -2 * u3 + 3 * u2;
-            const h11 = u3 - u2;
+            const [h00, h10, h01, h11] = hermite(u);
 
             const pux = h00 * x[a] + h10 * taX + h01 * x[b] + h11 * tbX;
             const puy = h00 * y[a] + h10 * taY + h01 * y[b] + h11 * tbY;
@@ -372,10 +333,7 @@ export function fitCubics(
     if (b === a + 1) b++;
     b--;
 
-    // tin[b] reads samples[b + 1]
-    const settles = done || b < stableIndex;
-
-    const k = body.length + tail.length;
+    const k = nodes.length;
     samples[a].at = k;
     // a sample whose u did not land past the one before shares its place
     let lastU = 0;
@@ -384,7 +342,7 @@ export function fitCubics(
       if (u > lastU && u < 1) lastU = u;
       samples[j].at = k + lastU;
     }
-    (settles ? body : tail).push(
+    nodes.push(
       node(
         samples[a],
         samples[a].x + (mo / 3) * tout[a].x,
@@ -393,14 +351,17 @@ export function fitCubics(
         samples[b].y - (mi / 3) * tin[b].y,
       ),
     );
+    // tin[b] reads samples[b + 1]
+    if (done || b < stableIndex) settled = nodes.length;
     a = b;
   }
 
   const last = samples[n - 1];
-  last.at = body.length + tail.length;
-  (done ? body : tail).push(node(last, last.x, last.y, last.x, last.y));
+  last.at = nodes.length;
+  nodes.push(node(last, last.x, last.y, last.x, last.y));
+  if (done) settled = nodes.length;
 
-  return { samples, nodes: [...body, ...tail], settled: body.length };
+  return { samples, nodes, settled };
 }
 
 function node(s: Sample, c1x: number, c1y: number, c2x: number, c2y: number): CubicNode {
@@ -476,4 +437,10 @@ function speedRatio(dx: number, dy: number, t0x: number, t0y: number, t1x: numbe
     if (speed > hi) hi = speed;
   }
   return lo / hi;
+}
+
+function hermite(u: number) {
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return [2 * u3 - 3 * u2 + 1, u3 - 2 * u2 + u, -2 * u3 + 3 * u2, u3 - u2];
 }
