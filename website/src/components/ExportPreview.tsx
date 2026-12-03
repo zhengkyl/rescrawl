@@ -3,7 +3,7 @@ import { type ComponentChildren, type JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useApp } from "../context";
 import type { Exported } from "../exportSvg";
-import { usePanZoom } from "../hooks/usePanZoom";
+import { useGestures } from "../hooks/useGestures";
 
 // `zoom`: 1 fits the stage
 // `x`, `y`: CSS px from stage center to frame center
@@ -38,7 +38,7 @@ export function Preview({
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const [view, setView] = useState(FIT);
 
-  usePanZoom(stageRef, {
+  useGestures(stageRef, {
     pan: (dx, dy) => setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy })),
     zoomAt: (clientX, clientY, factor) => {
       const r = stageRef.current!.getBoundingClientRect();

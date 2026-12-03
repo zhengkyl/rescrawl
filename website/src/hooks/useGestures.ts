@@ -28,7 +28,7 @@ type Spread = { x: number; y: number; d: number };
 
 // `press`: plain presses, one pointer at a time
 // without it, plain drags pan
-type PanZoomOptions = {
+type GestureOptions = {
   pan: (dx: number, dy: number) => void;
   zoomAt: (clientX: number, clientY: number, factor: number) => void;
   prefs: ReadonlySignal<Prefs>;
@@ -42,7 +42,7 @@ type PanZoomOptions = {
 };
 
 // sets data-hand for the cursor
-export function usePanZoom(ref: RefObject<HTMLElement | SVGElement>, options: PanZoomOptions) {
+export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: GestureOptions) {
   const latest = useRef(options);
   latest.current = options;
 

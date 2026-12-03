@@ -9,7 +9,7 @@ import { StrokeInk } from "../ink";
 import type { Brush, BrushSettings, Stroke } from "../stroke";
 import { eventTime, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
-import { TAP_MS, TAP_PX, usePanZoom } from "../hooks/usePanZoom";
+import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
 import { drawInk } from "./drawInk";
 
 const INK_CHUNK = 128; // strokes per settled band
@@ -381,7 +381,7 @@ export function Canvas() {
     if (erasing.peek().size > 0) erasing.value = new Set();
   }
 
-  usePanZoom(view.svgRef, {
+  useGestures(view.svgRef, {
     pan: view.pan,
     zoomAt: view.zoomAt,
     prefs,

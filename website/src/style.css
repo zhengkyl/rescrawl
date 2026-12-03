@@ -109,7 +109,7 @@ body {
 #canvas-svg.no-crosshair {
   cursor: none;
 }
-/* usePanZoom sets data-hand */
+/* useGestures sets data-hand */
 #canvas-svg[data-hand="grab"] {
   cursor: grab;
 }
@@ -1225,7 +1225,7 @@ button:not(:disabled, .tool):active,
   overflow: hidden;
   touch-action: none;
 }
-/* usePanZoom sets data-hand */
+/* useGestures sets data-hand */
 #export-dialog .export-stage[data-hand="grab"] {
   cursor: grab;
 }
