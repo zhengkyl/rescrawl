@@ -29,8 +29,8 @@ const ART_HEIGHT = 120 + HEADROOM;
 const artBox = (width: number) => `0 ${-HEADROOM} ${width} ${ART_HEIGHT}`;
 
 // a size's place in its range, 0 to 1, on a log scale so the small end still shows
-function sizeFraction(style: Brush, size: number): number {
-  const { min, max } = SIZE_RANGE[style];
+function sizeFraction(brush: Brush, size: number): number {
+  const { min, max } = SIZE_RANGE[brush];
   return Math.max(0, Math.min(1, Math.log(size / min) / Math.log(max / min)));
 }
 

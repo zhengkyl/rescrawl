@@ -16,7 +16,7 @@ export function ToolSettings({ tool }: { tool: Tool }) {
   if (tool === "brush") {
     return (
       <>
-        <BrushControls style="brush" />
+        <BrushControls brush="brush" />
         <Switch
           label="Pen pressure, where a stylus recorded it"
           on={inkOptions.pressure === "auto"}
@@ -63,7 +63,7 @@ export function ToolSettings({ tool }: { tool: Tool }) {
       </>
     );
   }
-  if (tool === "pen") return <BrushControls style="pen" />;
+  if (tool === "pen") return <BrushControls brush="pen" />;
   if (tool === "eraser") {
     return (
       <p class="hint">

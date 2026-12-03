@@ -178,16 +178,16 @@ function EraserCursor({ at }: { at: Signal<{ x: number; y: number } | null> }) {
 
 // ring at the canvas center showing the brush size being adjusted, scaled by the zoom
 function SizePreview({
-  style,
+  brush,
   brushes,
   zoom,
 }: {
-  style: Signal<Brush | null>;
+  brush: Signal<Brush | null>;
   brushes: Record<Brush, BrushSettings>;
   zoom: Signal<number>;
 }) {
-  if (style.value === null) return null;
-  return <Ring cx="50%" cy="50%" r={(brushes[style.value].size * zoom.value) / 2} />;
+  if (brush.value === null) return null;
+  return <Ring cx="50%" cy="50%" r={(brushes[brush.value].size * zoom.value) / 2} />;
 }
 
 // a mouse reports a fixed 0.5
@@ -824,7 +824,7 @@ export function Canvas() {
         <BrushCursor at={hover} size={brushes[tool].size} zoom={view.zoom} />
       )}
       {tool === "eraser" && prefs.value.cursor !== "crosshair" && <EraserCursor at={hover} />}
-      <SizePreview style={sizePreview} brushes={brushes} zoom={view.zoom} />
+      <SizePreview brush={sizePreview} brushes={brushes} zoom={view.zoom} />
     </svg>
   );
 }

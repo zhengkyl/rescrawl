@@ -5,7 +5,7 @@ import type { Brush, Stroke } from "../stroke";
 import { strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
 
-const STYLES: { id: Brush; label: string }[] = [
+const BRUSHES: { id: Brush; label: string }[] = [
   { id: "pen", label: "Pen" },
   { id: "brush", label: "Brush" },
 ];
@@ -18,10 +18,10 @@ function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {
   return strokes.every((s) => f(s) === v) ? v : undefined;
 }
 
-function Styles({ strokes, onPick }: { strokes: Stroke[]; onPick: (s: Brush) => void }) {
+function Brushes({ strokes, onPick }: { strokes: Stroke[]; onPick: (s: Brush) => void }) {
   return (
     <span class="pill">
-      {STYLES.map(({ id, label }) => {
+      {BRUSHES.map(({ id, label }) => {
         const n = strokes.filter((s) => s.brush === id).length;
         const on = n === strokes.length ? " on" : n > 0 ? " some" : "";
         return (
@@ -84,7 +84,7 @@ export function Selection() {
           <tr class="overview">
             <th>{strokes.length === 1 ? "1 stroke" : `${strokes.length} strokes`}</th>
             <th>
-              <Styles strokes={strokes} onPick={(style) => change(picked, { brush: style })} />
+              <Brushes strokes={strokes} onPick={(style) => change(picked, { brush: style })} />
             </th>
             <th>
               <input
@@ -146,7 +146,7 @@ export function Selection() {
                 </button>
               </td>
               <td>
-                <Styles strokes={[strokes[k]]} onPick={(style) => change([i], { brush: style })} />
+                <Brushes strokes={[strokes[k]]} onPick={(style) => change([i], { brush: style })} />
               </td>
               <td>{strokes[k].size}</td>
               <td>

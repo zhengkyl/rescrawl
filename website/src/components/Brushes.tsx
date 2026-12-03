@@ -22,22 +22,22 @@ export const SIZE_RANGE: Record<Brush, { min: number; max: number; step: number 
 };
 
 // the size and color of a drawing tool, at the top of its drawer
-export function BrushControls({ style }: { style: Brush }) {
+export function BrushControls({ brush }: { brush: Brush }) {
   const { brushes, setBrushes, sizePreview } = useApp();
-  const { size, color } = brushes[style];
+  const { size, color } = brushes[brush];
   const set = (patch: Partial<BrushSettings>) =>
-    setBrushes((b) => ({ ...b, [style]: { ...b[style], ...patch } }));
+    setBrushes((b) => ({ ...b, [brush]: { ...b[brush], ...patch } }));
   const previewTimer = useRef<number | undefined>(undefined);
   function setSize(v: number) {
     set({ size: v });
-    sizePreview.value = style;
+    sizePreview.value = brush;
     clearTimeout(previewTimer.current);
     previewTimer.current = setTimeout(() => (sizePreview.value = null), PREVIEW_MS);
   }
   const custom = !COLORS.some((c) => c.hex === color);
   return (
     <>
-      <Slider label="Size" {...SIZE_RANGE[style]} value={size} onInput={setSize} />
+      <Slider label="Size" {...SIZE_RANGE[brush]} value={size} onInput={setSize} />
       <div class="swatches" role="group" aria-label="Color">
         {COLORS.map((c) => (
           <button
