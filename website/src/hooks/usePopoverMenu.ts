@@ -2,6 +2,9 @@ import type { RefObject } from "preact";
 import { useEffect } from "preact/hooks";
 import { useApp } from "../context";
 
+// px to the screen edges
+const EDGE = 8;
+
 // light dismiss waits for pointerup
 // close on pointerdown, before a stroke starts
 export function usePopoverMenu(popover: RefObject<HTMLElement>, button: RefObject<HTMLElement>) {
@@ -12,9 +15,14 @@ export function usePopoverMenu(popover: RefObject<HTMLElement>, button: RefObjec
     const place = (e: Event) => {
       const b = button.current;
       if ((e as ToggleEvent).newState !== "open" || b === null) return;
-      const r = b.getBoundingClientRect();
-      menu.style.left = `${r.left}px`;
-      menu.style.top = `${r.bottom + 6}px`;
+      // the menu has a size once shown
+      requestAnimationFrame(() => {
+        const r = b.getBoundingClientRect();
+        const left = Math.min(r.left, innerWidth - menu.offsetWidth - EDGE);
+        const top = Math.min(r.bottom + 6, innerHeight - menu.offsetHeight - EDGE);
+        menu.style.left = `${Math.max(EDGE, left)}px`;
+        menu.style.top = `${Math.max(EDGE, top)}px`;
+      });
     };
     const dismiss = (e: PointerEvent) => {
       const target = e.target as Node;

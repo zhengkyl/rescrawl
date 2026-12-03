@@ -33,6 +33,7 @@
   --danger: #e5484d;
   --danger-hover: #d93d42;
   --danger-text: #c4282d;
+  --checker: repeating-conic-gradient(#d4d4d4 0 25%, #fff 0 50%) 50% / 16px 16px;
 }
 
 * {
@@ -143,6 +144,27 @@ body {
   vertical-align: middle;
   cursor: default;
 }
+.swatch.transparent {
+  background: var(--checker);
+}
+/* room for the picked one's ring */
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px;
+}
+.swatches .swatch {
+  width: 32px;
+  height: 32px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+/* a gap the surface's gray, then a dark ring */
+.swatches .swatch.on {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink);
+}
 /* the native picker opens from a click on its label; it need not show */
 .swatch input[type="color"] {
   position: absolute;
@@ -181,6 +203,16 @@ body {
   background: var(--accent);
   color: #fff;
 }
+/* the drawer scrolls, so it must not shrink */
+.reset {
+  flex: none;
+  align-self: flex-start;
+  height: var(--control-sm);
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--font-sm);
+}
 .danger {
   background: var(--danger);
   color: #fff;
@@ -192,6 +224,9 @@ body {
   }
   .ghost:not(:disabled):hover {
     background: var(--fill);
+  }
+  .reset:hover {
+    color: var(--ink);
   }
   .primary:not(:disabled):hover {
     background: var(--accent-hover);
@@ -314,10 +349,11 @@ button:not(:disabled, .tool):active,
   padding: 0 12px 0 10px;
   font-weight: 500;
 }
-/* usePopoverMenu places both under their buttons. Gray, not a shadow, sets them off the
-   white canvas. */
+/* placed by usePopoverMenu
+   gray on the white canvas */
 #zoom-menu,
-#settings-menu {
+#settings-menu,
+.color-menu {
   position: fixed;
   inset: auto;
   margin: 0;
@@ -328,6 +364,22 @@ button:not(:disabled, .tool):active,
 }
 #zoom-menu {
   padding: 4px;
+}
+/* five swatches wide
+   shadow on the gray dialog */
+.color-menu {
+  width: 216px;
+  padding: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  color: var(--muted);
+}
+.color-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.color-menu > span {
+  padding: 0 4px;
 }
 
 /* tray row, then the drawer; only what is drawn takes clicks */
@@ -503,29 +555,6 @@ button:not(:disabled, .tool):active,
 }
 .knob input[type="range"]:focus-visible::-moz-range-thumb {
   background: var(--accent);
-}
-/* room for the picked one's ring */
-#drawer .swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 4px;
-}
-#drawer .swatch {
-  width: 32px;
-  height: 32px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
-}
-/* a gap the drawer's gray, then a dark ring */
-#drawer .swatch.on {
-  box-shadow:
-    0 0 0 2px var(--surface),
-    0 0 0 4px var(--ink);
-}
-#drawer .drawer-content > button {
-  align-self: flex-start;
-  /* the drawer scrolls, so it must not shrink */
-  flex: none;
 }
 @media (prefers-reduced-motion: reduce) {
   #drawer .drawer-inner {
@@ -789,7 +818,7 @@ button:not(:disabled, .tool):active,
     0 0 0 2px var(--surface),
     0 0 0 4px var(--ink);
 }
-/* Open, Save and Reset. Reset is red since it removes the drawing. */
+/* Clear is red since it removes the drawing */
 #settings-menu .menu-items {
   margin: -4px -4px 0;
   padding-bottom: 4px;
@@ -800,10 +829,10 @@ button:not(:disabled, .tool):active,
   border: none;
   border-top: 1px solid var(--line);
 }
-#settings-menu .menu-items .reset {
+#settings-menu .menu-items .clear {
   color: var(--danger-text);
 }
-#confirm-reset {
+#confirm-clear {
   width: min(320px, 90vw);
   margin: auto;
   border: none;
@@ -813,19 +842,19 @@ button:not(:disabled, .tool):active,
   color: var(--ink);
   font-size: var(--font-md);
 }
-#confirm-reset::backdrop {
+#confirm-clear::backdrop {
   background: rgba(0, 0, 0, 0.3);
 }
-#confirm-reset h2 {
+#confirm-clear h2 {
   margin-bottom: 8px;
   font-size: var(--font-lg);
   font-weight: 600;
 }
-#confirm-reset p {
+#confirm-clear p {
   color: var(--muted);
   line-height: 1.4;
 }
-#confirm-reset .actions {
+#confirm-clear .actions {
   margin-top: 16px;
   display: flex;
   justify-content: flex-end;
@@ -981,10 +1010,6 @@ button:not(:disabled, .tool):active,
   flex-direction: column;
   gap: var(--pad);
 }
-#export-dialog .row-body > button,
-#export-dialog .dark-actions button {
-  align-self: flex-start;
-}
 /* Bleeds over the scroll container's padding on the sides and bottom so scrolled content
    passes under its background, and pads the button by --pad. Sticky offsets count from
    inside the container's padding, so bottom: -pad sticks it to the container's edge. */
@@ -1009,60 +1034,32 @@ button:not(:disabled, .tool):active,
     transition: none;
   }
 }
-/* labels on the left, then a column of light swatches and, in dark mode, a column of dark
-   swatches with headers */
-#export-dialog .color-table {
-  display: grid;
-  grid-template-columns: 1fr 40px;
-  align-items: center;
-  justify-items: center;
-  row-gap: 8px;
-}
-#export-dialog .color-table.dark {
-  grid-template-columns: 1fr 40px 40px;
-}
-#export-dialog .color-table > span:not(.background-swatch, .column) {
-  justify-self: start;
-}
-#export-dialog .color-table .column {
-  color: var(--muted);
-}
-#export-dialog .swatch {
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
-}
-/* white under the checkerboard; the svg is clipped to the circle */
-#export-dialog .swatch.transparent {
-  overflow: hidden;
-  background: #fff;
-}
-#export-dialog .swatch.transparent svg {
-  display: block;
-}
-/* the x sits on the swatch's top right edge */
-#export-dialog .background-swatch {
-  position: relative;
-  display: block;
-  width: 24px;
-  height: 24px;
-}
-#export-dialog .background-swatch .clear {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  width: 14px;
-  height: 14px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--ink);
-  color: #fff;
-  box-shadow: 0 0 0 1.5px var(--surface);
-}
-#export-dialog .dark-actions {
+#export-dialog .colors {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-/* W [width] link H [height] px */
+#export-dialog .colors-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#export-dialog .colors-head > span {
+  flex: 1;
+}
+#export-dialog .colors > .swatches {
+  padding: 0;
+}
+#export-dialog .compute {
+  width: var(--control);
+  padding: 0;
+}
+#export-dialog .divider {
+  width: 1px;
+  margin: 4px 0;
+  background: var(--track);
+}
+/* W [width] link H [height] px or reset */
 #export-dialog .size-row {
   display: flex;
   align-items: center;
@@ -1108,11 +1105,15 @@ button:not(:disabled, .tool):active,
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
+#export-dialog .size-row.auto input:not(:focus) {
+  color: var(--muted);
+}
 #export-dialog .size-row .unit {
-  margin-left: 2px;
+  width: var(--control-sm);
+  text-align: center;
 }
 /* the link between the fields: gray and broken when unlocked, blue when locked */
-#export-dialog .size-row .lock {
+#export-dialog .size-row button {
   flex: none;
   width: var(--control-sm);
   height: var(--control-sm);

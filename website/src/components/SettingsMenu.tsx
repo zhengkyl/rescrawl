@@ -1,5 +1,6 @@
 import { useRef } from "preact/hooks";
 import { useApp } from "../context";
+import { NO_OVERRIDES } from "../exportOverrides";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
 import type { CursorStyle, Prefs, ScrollDevice, Texture } from "../prefs";
 import { fromScrawl, toScrawl } from "../scrawl";
@@ -42,7 +43,8 @@ const TEXTURES: { value: Texture; label: string }[] = [
   { value: "lines", label: "Lines" },
 ];
 
-// Trackpad: two-finger scrolling pans. Mouse: the wheel zooms, and a middle-button drag pans.
+// trackpad: two-finger scrolling pans
+// mouse: wheel zooms, middle-button drag pans
 const SCROLL_DEVICES: { value: ScrollDevice; label: string }[] = [
   { value: "trackpad", label: "Trackpad" },
   { value: "mouse", label: "Mouse" },
@@ -70,7 +72,7 @@ export function SettingsMenu() {
     URL.revokeObjectURL(url);
   }
 
-  // replaces the drawing as one undo step and fits the view to it
+  // one undo step
   async function openScrawl(file: File) {
     let strokes;
     try {
@@ -79,6 +81,7 @@ export function SettingsMenu() {
       alert(`Couldn't open ${file.name}: ${(e as Error).message}`);
       return;
     }
+    store.overrides.value = NO_OVERRIDES;
     store.replace(strokes);
     setSelected([]);
     view.fitToView();
@@ -141,13 +144,13 @@ export function SettingsMenu() {
           </button>
           <hr />
           <button
-            class="reset ghost"
+            class="clear ghost"
             onClick={() => {
               menuRef.current?.hidePopover();
               confirmRef.current?.showModal();
             }}
           >
-            Reset drawing
+            Clear drawing
           </button>
         </div>
         <section>
@@ -197,15 +200,15 @@ export function SettingsMenu() {
         </section>
       </div>
       <dialog
-        id="confirm-reset"
+        id="confirm-clear"
         ref={confirmRef}
-        aria-labelledby="confirm-reset-title"
-        // clicks on the dialog element itself land on the backdrop
+        aria-labelledby="confirm-clear-title"
+        // the backdrop
         onClick={(e) => {
           if (e.target === confirmRef.current) confirmRef.current?.close();
         }}
       >
-        <h2 id="confirm-reset-title">Reset drawing?</h2>
+        <h2 id="confirm-clear-title">Clear drawing?</h2>
         <p>Remove all strokes and reset zoom level.</p>
         <div class="actions">
           <button onClick={() => confirmRef.current?.close()}>Cancel</button>
@@ -219,7 +222,7 @@ export function SettingsMenu() {
               confirmRef.current?.close();
             }}
           >
-            Reset
+            Clear
           </button>
         </div>
       </dialog>

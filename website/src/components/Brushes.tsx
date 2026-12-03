@@ -2,26 +2,15 @@ import { useRef } from "preact/hooks";
 import { useApp } from "../context";
 import type { Brush, BrushSettings } from "../stroke";
 import { Slider } from "./Controls";
+import { Swatches } from "./Swatches";
 
-const COLORS = [
-  { hex: "#000000", name: "Black" },
-  { hex: "#8b8d98", name: "Gray" },
-  { hex: "#e5484d", name: "Red" },
-  { hex: "#f76b15", name: "Orange" },
-  { hex: "#ffc53d", name: "Yellow" },
-  { hex: "#30a46c", name: "Green" },
-  { hex: "#0090ff", name: "Blue" },
-  { hex: "#8e4ec6", name: "Purple" },
-];
-
-const PREVIEW_MS = 600; // ms the size preview stays up after the slider stops
+const PREVIEW_MS = 600; // after the slider stops
 
 export const SIZE_RANGE: Record<Brush, { min: number; max: number; step: number }> = {
   pen: { min: 0.5, max: 20, step: 0.5 },
   brush: { min: 1, max: 60, step: 1 },
 };
 
-// the size and color of a drawing tool, at the top of its drawer
 export function BrushControls({ brush }: { brush: Brush }) {
   const { brushes, setBrushes, sizePreview } = useApp();
   const { size, color } = brushes[brush];
@@ -34,35 +23,10 @@ export function BrushControls({ brush }: { brush: Brush }) {
     clearTimeout(previewTimer.current);
     previewTimer.current = setTimeout(() => (sizePreview.value = null), PREVIEW_MS);
   }
-  const custom = !COLORS.some((c) => c.hex === color);
   return (
     <>
       <Slider label="Size" {...SIZE_RANGE[brush]} value={size} onInput={setSize} />
-      <div class="swatches" role="group" aria-label="Color">
-        {COLORS.map((c) => (
-          <button
-            key={c.hex}
-            class={`swatch${c.hex === color ? " on" : ""}`}
-            style={{ background: c.hex }}
-            title={c.name}
-            aria-label={c.name}
-            aria-pressed={c.hex === color}
-            onClick={() => set({ color: c.hex })}
-          />
-        ))}
-        <label
-          class={`swatch custom${custom ? " on" : ""}`}
-          title="Any color"
-          style={custom ? { background: color } : {}}
-        >
-          <input
-            type="color"
-            value={color}
-            onInput={(e) => set({ color: (e.target as HTMLInputElement).value })}
-            aria-label="Any color"
-          />
-        </label>
-      </div>
+      <Swatches label="Color" value={color} onPick={(c) => set({ color: c })} />
     </>
   );
 }

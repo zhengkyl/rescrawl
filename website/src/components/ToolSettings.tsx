@@ -33,6 +33,7 @@ export function ToolSettings({ tool }: { tool: Tool }) {
           />
         ))}
         <button
+          class="reset"
           onClick={() =>
             setInkOptions((o) => ({
               ...o,

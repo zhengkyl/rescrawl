@@ -10,7 +10,7 @@ import type { Stroke } from "./stroke";
 
 export { INK_DEFAULTS, type InkOptions } from "rescrawl";
 
-// bump when a knob's meaning changes: stale knob settings are dropped, strokes are kept
+// bump when a knob's meaning changes
 export const INK_STORAGE_KEY = "rescrawl-ink-8";
 
 export type Drawn = { paths: string[]; paint: Paint; color: string };

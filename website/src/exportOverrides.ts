@@ -1,0 +1,27 @@
+// belong to the drawing
+export type ExportOverrides = {
+  // null fits the ink, margin doesn't change it
+  // `ratio`: exact, so locked edits don't drift
+  size: { width: number; height: number; ratio: number } | null;
+  margin: number;
+  // null means each stroke's natural decimals
+  precision: number | null;
+  background: string | null;
+  darkMode: boolean;
+  // keyed by drawn color
+  // missing light uses drawn, missing dark uses light
+  light: Record<string, string>;
+  dark: Record<string, string>;
+  // undefined uses background
+  darkBackground: string | null | undefined;
+};
+export const NO_OVERRIDES: ExportOverrides = {
+  size: null,
+  margin: 0,
+  precision: null,
+  background: null,
+  darkMode: false,
+  light: {},
+  dark: {},
+  darkBackground: undefined,
+};

@@ -1,6 +1,7 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useApp } from "../context";
+import { type ExportOverrides, NO_OVERRIDES } from "../exportOverrides";
 import {
   type DarkColors,
   type ExportOptions,
@@ -14,17 +15,18 @@ import { usePlayhead } from "../hooks/usePlayhead";
 import { loadObj, saveObj } from "../storage";
 import { useStrokes } from "../strokeStore";
 import { Segmented, Slider, Switch } from "./Controls";
-import { ColorTable, CopyButton, Row, Size } from "./ExportControls";
+import { CopyButton, Row, Size } from "./ExportControls";
 import { Preview, highlight } from "./ExportPreview";
+import { SplitSwatch } from "./Swatches";
 import { Timeline } from "./Timeline";
 
-// saved between visits
-type Settings = Omit<ExportOptions, "width" | "height" | "colors" | "dark" | "precision"> & {
-  darkMode: boolean;
-};
+// animation only
+type Settings = Omit<
+  ExportOptions,
+  "width" | "height" | "margin" | "background" | "colors" | "dark" | "precision"
+>;
 const DEFAULTS: Settings = {
   maxPause: 2000,
-  margin: 0,
   play: "loop",
   speed: 1,
   delay: 1000,
@@ -33,41 +35,13 @@ const DEFAULTS: Settings = {
   timingTolerance: 25,
   method: "smil",
   respectReducedMotion: true,
-  background: null,
-  darkMode: false,
 };
 const EXPORT_STORAGE_KEY = "rescrawl-export-2";
 const SPEEDS = [1, 2, 4, 8];
 const TIMING_TOLERANCES = [0, 25, 50, 100, "constant"] as const;
 
-// Animation row summary: "off", or the play mode and speed, such as "loop at 2x". The times
-// would be cut off in the row's width.
-function animationSummary(o: Settings): string {
-  return o.play === "off" ? "off" : `${o.play} at ${o.speed}x`;
-}
-
-// Colors row summary, such as "transparent, 2 colors, dark", where "dark" means dark mode
-// is on; "dark mode" would be cut off in the row's width
-function colorsSummary(background: string | null, strokeColors: number, darkMode: boolean) {
-  const parts = [
-    background ?? "transparent",
-    `${strokeColors} ${strokeColors === 1 ? "color" : "colors"}`,
-  ];
-  if (darkMode) parts.push("dark");
-  return parts.join(", ");
-}
-
-// Advanced row summary, such as "SMIL, 2 decimals"; the method shows when animating
-function advancedSummary(o: Settings, decimals: number): string {
-  const parts = [`${decimals} ${decimals === 1 ? "decimal" : "decimals"}`];
-  if (o.play !== "off") parts.unshift(o.method === "smil" ? "SMIL" : "CSS");
-  return parts.join(", ");
-}
-
-// Times are set in seconds in 0.1 s steps and kept in ms. The timing sliders share one range
-// so their scales line up.
-const TIME_MAX = 10;
-
+// shown in seconds, kept in ms
+// one range, so the sliders line up
 function TimeSlider({
   label,
   ms,
@@ -81,7 +55,7 @@ function TimeSlider({
     <Slider
       label={`${label} (s)`}
       min={0}
-      max={TIME_MAX}
+      max={10}
       step={0.1}
       decimals={1}
       value={ms / 1000}
@@ -90,61 +64,55 @@ function TimeSlider({
   );
 }
 
-// keyed by drawn color
-// missing light uses drawn, missing dark uses light
-type Picks = {
-  light: Record<string, string>;
-  dark: Record<string, string>;
-  darkBackground?: string | null;
-};
-const NO_PICKS: Picks = { light: {}, dark: {} };
-
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { inkOptions, tool, selected } = useApp();
-  const all = useStrokes().strokes.value;
+  const store = useStrokes();
+  const all = store.strokes.value;
+  const overrides = store.overrides.value;
   const ref = useRef<HTMLDialogElement>(null);
   const [settings, setSettings] = useState(() => loadObj(EXPORT_STORAGE_KEY, DEFAULTS));
   useEffect(() => saveObj(EXPORT_STORAGE_KEY, settings), [settings]);
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
-  const { margin, play, delay, speed, hold, reset, method, background, darkMode } = settings;
-  const [picks, setPicks] = useState(NO_PICKS);
-  // null means each stroke's natural decimals
-  const [precision, setPrecision] = useState<number | null>(null);
+  const { play, delay, speed, hold, reset, method } = settings;
+  const { size, margin, precision, background, darkMode, light } = overrides;
+  const override = (patch: Partial<ExportOverrides>) => {
+    store.overrides.value = { ...overrides, ...patch };
+  };
   const [scope, setScope] = useState<"all" | "selected">("all");
   const [tab, setTab] = useState<"preview" | "code">("preview");
   const [scheme, setScheme] = useState<"light" | "dark">("light");
-  // null fits the ink, margin doesn't change it
-  // `ratio`: exact, so locked edits don't drift
-  const [size, setSize] = useState<{ width: number; height: number; ratio: number } | null>(null);
   const [locked, setLocked] = useState(true);
-  // which collapsed rows are open
   const [rows, setRows] = useState({
     animation: true,
-    colors: false,
-    size: false,
     advanced: false,
+    drawing: false,
   });
   const row = (name: keyof typeof rows) => ({
     open: rows[name],
     onToggle: (open: boolean) => setRows((r) => ({ ...r, [name]: open })),
   });
 
-  // as in ZoomControl, the selection is used while the select tool is active
   const picked = tool === "select" ? selected.filter((i) => i < all.length) : [];
   const strokes = useMemo(
     () => (scope === "selected" && picked.length > 0 ? picked.map((i) => all[i]) : all),
     [all, scope, picked.join()],
   );
-  // stroke colors in the order they were first drawn
   const drawnColors = useMemo(() => [...new Set(strokes.map((s) => s.color))], [strokes]);
-  const lightColor = (drawn: string) => picks.light[drawn] ?? drawn;
+  const lightColor = (drawn: string) => light[drawn] ?? drawn;
   const dark = useMemo<DarkColors | null>(() => {
     if (!darkMode) return null;
     return {
-      background: picks.darkBackground === undefined ? background : picks.darkBackground,
-      colors: Object.fromEntries(drawnColors.map((c) => [c, picks.dark[c] ?? lightColor(c)])),
+      background: overrides.darkBackground === undefined ? background : overrides.darkBackground,
+      colors: Object.fromEntries(drawnColors.map((c) => [c, overrides.dark[c] ?? lightColor(c)])),
     };
-  }, [darkMode, picks, background, drawnColors]);
+  }, [overrides, drawnColors]);
+  const computedDark = {
+    darkBackground: background === null ? null : darkBackground(background),
+    dark: Object.fromEntries(drawnColors.map((c) => [c, darkStroke(lightColor(c))])),
+  };
+  const computed =
+    dark?.background === computedDark.darkBackground &&
+    drawnColors.every((c) => dark.colors[c] === computedDark.dark[c]);
   const fitted = useMemo(
     () => (open ? fitStrokes(strokes, inkOptions) : null),
     [open, strokes, inkOptions],
@@ -157,12 +125,18 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const exported = useMemo(() => {
     if (fitted === null) return null;
     const { width, height } = out;
-    const colors = picks.light;
-    return exportSvg(strokes, fitted, { ...settings, colors, dark, precision, width, height });
-  }, [fitted, settings, picks, dark, precision, out.width, out.height]);
-  // natural decimals depend on the output size, so the picked precision can exceed them
+    return exportSvg(strokes, fitted, {
+      ...settings,
+      width,
+      height,
+      margin,
+      background,
+      colors: light,
+      dark,
+      precision,
+    });
+  }, [fitted, settings, overrides, dark, out.width, out.height]);
   const finest = exported?.finest ?? 0;
-  const decimals = Math.min(precision ?? finest, finest);
   const code = useMemo(() => (exported ? highlight(exported.svg) : null), [exported]);
   const gzipped = useGzipBytes(exported?.svg ?? "");
 
@@ -182,23 +156,15 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     else clock.pause();
   }, [open]);
 
-  // a different set of strokes starts from its natural size
-  useEffect(() => setSize(null), [strokes]);
-
   // `v` is NaN while the field is empty
   function resize(axis: "width" | "height", v: number) {
     if (Number.isNaN(v) || v < 1) return;
-    if (!locked) {
-      const next = { ...out, [axis]: v };
-      setSize({ ...next, ratio: next.width / next.height });
-      return;
-    }
     const ratio = size?.ratio ?? out.width / out.height;
-    if (axis === "width") {
-      setSize({ width: v, height: Math.max(1, Math.round(v / ratio)), ratio });
-    } else {
-      setSize({ width: Math.max(1, Math.round(v * ratio)), height: v, ratio });
-    }
+    const next = { width: out.width, height: out.height, ratio, [axis]: v };
+    if (!locked) next.ratio = next.width / next.height;
+    else if (axis === "width") next.height = Math.max(1, Math.round(v / ratio));
+    else next.width = Math.max(1, Math.round(v * ratio));
+    override({ size: next });
   }
 
   function download() {
@@ -215,7 +181,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       id="export-dialog"
       ref={ref}
       onClose={onClose}
-      // clicks on the dialog element itself land on the backdrop
+      // the backdrop
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
@@ -295,7 +261,123 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               </section>
             )}
             <section class="rows">
-              <Row label="Animation" summary={animationSummary(settings)} {...row("animation")}>
+              <Row
+                label="Drawing"
+                summary={`${out.width} × ${out.height} px, ${drawnColors.length} ${
+                  drawnColors.length === 1 ? "color" : "colors"
+                }`}
+                {...row("drawing")}
+              >
+                <Size
+                  width={out.width}
+                  height={out.height}
+                  auto={size === null}
+                  locked={locked}
+                  onResize={resize}
+                  onAuto={() => override({ size: null })}
+                  onLock={() => setLocked(!locked)}
+                />
+                <Slider
+                  label="Margin (px)"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={margin}
+                  onInput={(v) => override({ margin: v })}
+                />
+                <Segmented
+                  label="Path precision (decimals)"
+                  // small outputs need more than 3
+                  options={[
+                    { value: "auto" as const, label: "Auto" },
+                    ...Array.from({ length: Math.max(3, finest, precision ?? 0) + 1 }, (_, d) => ({
+                      value: d,
+                      label: String(d),
+                      disabled: d > finest,
+                      title: d > finest ? "No stroke is that precise" : undefined,
+                    })),
+                  ]}
+                  value={precision ?? "auto"}
+                  onPick={(v) => override({ precision: v === "auto" ? null : v })}
+                />
+                <div class="colors">
+                  <div class="colors-head">
+                    <span>Colors</span>
+                    <Switch
+                      label="Light/Dark"
+                      title="Viewers in dark mode see the dark colors"
+                      on={darkMode}
+                      onChange={(v) => override({ darkMode: v })}
+                    />
+                  </div>
+                  <div class="swatches">
+                    <SplitSwatch
+                      label="Background"
+                      light={{
+                        value: background,
+                        onPick: (v) => override({ background: v }),
+                        onClear: () => override({ background: null }),
+                      }}
+                      dark={
+                        dark && {
+                          value: dark.background,
+                          onPick: (v) => override({ darkBackground: v }),
+                          onClear: () => override({ darkBackground: null }),
+                        }
+                      }
+                    />
+                    <span class="divider" />
+                    {drawnColors.map((c, i) => (
+                      <SplitSwatch
+                        key={c}
+                        label={`Stroke color ${i + 1}`}
+                        light={{
+                          value: lightColor(c),
+                          onPick: (v) => override({ light: { ...light, [c]: v } }),
+                        }}
+                        dark={
+                          dark && {
+                            value: dark.colors[c],
+                            onPick: (v) => override({ dark: { ...overrides.dark, [c]: v } }),
+                          }
+                        }
+                      />
+                    ))}
+                    {darkMode && (
+                      <button
+                        class="compute ghost"
+                        title="Compute dark colors: dark strokes turn light, a light background turns dark"
+                        aria-label="Compute dark colors"
+                        disabled={computed}
+                        onClick={() => override(computedDark)}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.75"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
+                          <path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <button class="reset" onClick={() => (store.overrides.value = NO_OVERRIDES)}>
+                  Reset drawing settings
+                </button>
+              </Row>
+              <Row
+                label="Animation"
+                summary={play === "off" ? "off" : `${play} at ${speed}x`}
+                {...row("animation")}
+              >
                 <Segmented
                   ariaLabel="Animation"
                   options={[
@@ -327,138 +409,51 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     )}
                   </>
                 )}
+                <button class="reset" onClick={() => setSettings(DEFAULTS)}>
+                  Reset animation settings
+                </button>
               </Row>
-              <Row
-                label="Colors"
-                summary={colorsSummary(background, drawnColors.length, darkMode)}
-                {...row("colors")}
-              >
-                <ColorTable
-                  background={background}
-                  strokes={drawnColors.map(lightColor)}
-                  dark={
-                    dark && {
-                      background: dark.background,
-                      strokes: drawnColors.map((c) => dark.colors[c]),
+              {play !== "off" && (
+                <Row
+                  label="Advanced"
+                  summary={method === "smil" ? "SMIL" : "CSS"}
+                  {...row("advanced")}
+                >
+                  <Segmented
+                    label="Animation method"
+                    options={[
+                      { value: "smil" as const, label: "SMIL" },
+                      { value: "css" as const, label: "CSS" },
+                    ]}
+                    value={method}
+                    onPick={(v) => set({ method: v })}
+                    hint={
+                      method === "smil"
+                        ? "Maximum compatibility with legacy browsers and other SVG renderers."
+                        : "Requires a modern browser (>=2024)."
                     }
-                  }
-                  onBackground={(v) => set({ background: v })}
-                  onStroke={(i, v) =>
-                    setPicks({ ...picks, light: { ...picks.light, [drawnColors[i]]: v } })
-                  }
-                  onDarkBackground={(v) => setPicks({ ...picks, darkBackground: v })}
-                  onDarkStroke={(i, v) =>
-                    setPicks({ ...picks, dark: { ...picks.dark, [drawnColors[i]]: v } })
-                  }
-                />
-                <Switch label="Dark mode" on={darkMode} onChange={(v) => set({ darkMode: v })} />
-                {darkMode && (
-                  <div class="dark-actions">
-                    <button
-                      onClick={() =>
-                        setPicks({
-                          light: picks.light,
-                          darkBackground: background === null ? null : darkBackground(background),
-                          dark: Object.fromEntries(
-                            drawnColors.map((c) => [c, darkStroke(lightColor(c))]),
-                          ),
-                        })
-                      }
-                    >
-                      Compute dark colors
-                    </button>
-                    <p class="hint">
-                      Viewers in dark mode see the dark colors, which start the same as the light
-                      ones. Computing them turns dark strokes light and a light background dark.
-                    </p>
-                  </div>
-                )}
-                {picks !== NO_PICKS && (
-                  <button onClick={() => setPicks(NO_PICKS)}>Reset stroke and dark colors</button>
-                )}
-              </Row>
-              <Row
-                label="Size"
-                summary={`${out.width} × ${out.height} px, ${margin} px margin`}
-                {...row("size")}
-              >
-                <Size
-                  width={out.width}
-                  height={out.height}
-                  locked={locked}
-                  onResize={resize}
-                  onLock={() => {
-                    setLocked(!locked);
-                    // relock to the size shown
-                    setSize((s) => s && { ...s, ratio: s.width / s.height });
-                  }}
-                />
-                <Slider
-                  label="Margin (px)"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={margin}
-                  onInput={(v) => set({ margin: v })}
-                />
-              </Row>
-              <Row
-                label="Advanced"
-                summary={advancedSummary(settings, decimals)}
-                {...row("advanced")}
-              >
-                {play !== "off" && (
-                  <>
-                    <Segmented
-                      label="Animation method"
-                      options={[
-                        { value: "smil" as const, label: "SMIL" },
-                        { value: "css" as const, label: "CSS" },
-                      ]}
-                      value={method}
-                      onPick={(v) => set({ method: v })}
-                      hint={
-                        method === "smil"
-                          ? "Maximum compatibility with legacy browsers and other SVG renderers."
-                          : "Requires a modern browser (>=2024)."
-                      }
-                    />
-                    <Switch
-                      label="Respect reduced motion"
-                      on={settings.respectReducedMotion}
-                      onChange={(v) => set({ respectReducedMotion: v })}
-                    />
-                    <TimeSlider
-                      label="Max pause between strokes"
-                      ms={settings.maxPause}
-                      onInput={(v) => set({ maxPause: v })}
-                    />
-                    <Segmented
-                      label="Timing tolerance (ms)"
-                      options={TIMING_TOLERANCES.map((v) => ({
-                        value: v,
-                        label: v === "constant" ? "∞" : String(v),
-                      }))}
-                      value={settings.timingTolerance}
-                      onPick={(v) => set({ timingTolerance: v })}
-                    />
-                  </>
-                )}
-                <Segmented
-                  label="Path precision (decimals)"
-                  // 0 to 3, or to the finest strokes' decimals when an output smaller than the
-                  // drawing needs more
-                  options={Array.from({ length: Math.max(3, finest) + 1 }, (_, d) => ({
-                    value: d,
-                    label: String(d),
-                    // no stroke has that many decimals
-                    disabled: d > finest,
-                    title: d > finest ? "No stroke is that precise" : undefined,
-                  }))}
-                  value={decimals}
-                  onPick={setPrecision}
-                />
-              </Row>
+                  />
+                  <Segmented
+                    label="Timing tolerance (ms)"
+                    options={TIMING_TOLERANCES.map((v) => ({
+                      value: v,
+                      label: v === "constant" ? "∞" : String(v),
+                    }))}
+                    value={settings.timingTolerance}
+                    onPick={(v) => set({ timingTolerance: v })}
+                  />
+                  <TimeSlider
+                    label="Max pause between strokes"
+                    ms={settings.maxPause}
+                    onInput={(v) => set({ maxPause: v })}
+                  />
+                  <Switch
+                    label="Respect reduced motion"
+                    on={settings.respectReducedMotion}
+                    onChange={(v) => set({ respectReducedMotion: v })}
+                  />
+                </Row>
+              )}
             </section>
             <div class="download">
               <p class="sizes">
@@ -476,8 +471,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   );
 }
 
-// Gzipped size of `text`, null while it is computed. Results for text that has since
-// changed are dropped.
+// null while computing
 function useGzipBytes(text: string): number | null {
   const [size, setSize] = useState<number | null>(null);
   useEffect(() => {
@@ -494,7 +488,6 @@ function useGzipBytes(text: string): number | null {
 }
 
 const bytes = (text: string) => new Blob([text]).size;
-// bytes under 1 KB, otherwise KB with one decimal
 const formatSize = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
 
 async function gzipBytes(text: string): Promise<number> {

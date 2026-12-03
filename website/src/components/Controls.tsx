@@ -1,6 +1,6 @@
 import { useId } from "preact/hooks";
 
-// `decimals`: fixed decimals for the readout; without it the value shows as is
+// `decimals`: fixed decimals for the readout
 export function Slider({
   label,
   min,
@@ -36,15 +36,17 @@ export function Slider({
 
 export function Switch({
   label,
+  title,
   on,
   onChange,
 }: {
   label: string;
+  title?: string;
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
-    <label class="switch">
+    <label class="switch" title={title}>
       {label}
       <input
         type="checkbox"
@@ -58,8 +60,7 @@ export function Switch({
 
 type Option<T> = { value: T; label: string; disabled?: boolean; title?: string };
 
-// Shows a label, a row of joined buttons with one selected, and an optional hint.
-// `label`: shown above the buttons; without it, `ariaLabel` names the group for screen readers
+// `ariaLabel`: when there's no visible label
 export function Segmented<T extends string | number>({
   label,
   ariaLabel,

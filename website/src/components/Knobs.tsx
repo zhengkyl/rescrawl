@@ -16,7 +16,7 @@ const KNOB_SECTIONS: { label: string; knobs: Knob[] }[] = [
   {
     label: "Centerline",
     knobs: [
-      // a sample this close to the last one kept is the pen not having moved
+      // closer samples are the pen not moving
       { key: "minMove", label: "Min move (screen px)", min: 0, max: 6, step: 0.1 },
       // dense stretches pulled, sparse ones barely touched
       { key: "smoothWindow", label: "Smooth window (screen px)", min: 0, max: 16, step: 0.5 },
@@ -26,16 +26,16 @@ const KNOB_SECTIONS: { label: string; knobs: Knob[] }[] = [
   {
     label: "Fit",
     knobs: [
-      // the open segment under the pen stops refitting once the pen is this far past its start
+      // a segment stops refitting this long after its start
       { key: "settleTime", label: "Settle time (ms)", min: 20, max: 1000, step: 10 },
       { key: "refitRounds", label: "Refit rounds", min: 0, max: 10, step: 1 },
-      // how far a sample may lie off the segment that skips it
+      // how far a skipped sample may lie off its segment
       { key: "tolerance", label: "Tolerance (screen px)", min: 0.05, max: 8, step: 0.05 },
     ],
   },
 ];
 
-// the fit both the pen and the brush draw from, in the select tool's drawer
+// shared by the pen and the brush
 export function Knobs() {
   const { inkOptions, setInkOptions } = useApp();
   const keys = KNOB_SECTIONS.flatMap((s) => s.knobs.map((k) => k.key));
@@ -58,6 +58,7 @@ export function Knobs() {
         </section>
       ))}
       <button
+        class="reset"
         onClick={() =>
           setInkOptions((o) => ({
             ...o,

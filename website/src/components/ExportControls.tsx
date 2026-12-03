@@ -1,14 +1,6 @@
-import { type ComponentChildren, Fragment } from "preact";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-// checkerboard for the transparent swatch, 6 px squares on a 24 px swatch
-const CHECKER = Array.from({ length: 16 }, (_, i) => [i % 4, Math.floor(i / 4)])
-  .filter(([x, y]) => (x + y) % 2 === 1)
-  .map(([x, y]) => `M${x * 6} ${y * 6}h6v6h-6z`)
-  .join("");
-
-// A collapsible group of settings. The closed row shows the label, a summary of the current
-// values, and a chevron.
 export function Row({
   label,
   summary,
@@ -46,162 +38,33 @@ export function Row({
   );
 }
 
-// Background and stroke colors, with a dark column beside the light one when dark mode is
-// on. Strokes are listed by drawn color, one row each; `dark.strokes` is in the same order.
-export function ColorTable({
-  background,
-  strokes,
-  dark,
-  onBackground,
-  onStroke,
-  onDarkBackground,
-  onDarkStroke,
-}: {
-  background: string | null;
-  strokes: string[];
-  dark: { background: string | null; strokes: string[] } | null;
-  onBackground: (color: string | null) => void;
-  onStroke: (index: number, color: string) => void;
-  onDarkBackground: (color: string | null) => void;
-  onDarkStroke: (index: number, color: string) => void;
-}) {
-  return (
-    <div class={`color-table${dark ? " dark" : ""}`}>
-      {dark && (
-        <>
-          <span />
-          <span class="column">Light</span>
-          <span class="column">Dark</span>
-        </>
-      )}
-      <span>Background</span>
-      <BackgroundSwatch label="background" value={background} onPick={onBackground} />
-      {dark && (
-        <BackgroundSwatch
-          label="dark background"
-          value={dark.background}
-          onPick={onDarkBackground}
-        />
-      )}
-      {strokes.map((color, i) => (
-        <Fragment key={i}>
-          <span>{i === 0 ? "Strokes" : ""}</span>
-          <ColorSwatch
-            label={`stroke color ${i + 1}`}
-            value={color}
-            onPick={(v) => onStroke(i, v)}
-          />
-          {dark && (
-            <ColorSwatch
-              label={`dark stroke color ${i + 1}`}
-              value={dark.strokes[i]}
-              onPick={(v) => onDarkStroke(i, v)}
-            />
-          )}
-        </Fragment>
-      ))}
-    </div>
-  );
-}
-
-// A color input drawn as a round swatch. The native picker opens from a click on the label.
-function ColorSwatch({
-  label,
-  value,
-  onPick,
-}: {
-  label: string;
-  value: string;
-  onPick: (color: string) => void;
-}) {
-  return (
-    <label class="swatch" style={{ background: value }} title={label}>
-      <input
-        type="color"
-        aria-label={label}
-        value={value}
-        onInput={(e) => onPick(e.currentTarget.value)}
-      />
-    </label>
-  );
-}
-
-// A swatch that is transparent, shown as a checkerboard, or a color. A click on a
-// transparent swatch makes it white and opens the picker; the x on a colored swatch makes it
-// transparent again.
-function BackgroundSwatch({
-  label,
-  value,
-  onPick,
-}: {
-  label: string;
-  value: string | null;
-  onPick: (color: string | null) => void;
-}) {
-  return (
-    <span class="background-swatch">
-      <label
-        class={`swatch${value === null ? " transparent" : ""}`}
-        style={value === null ? undefined : { background: value }}
-        title={value === null ? `${label}: transparent` : label}
-      >
-        {value === null && (
-          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24">
-            <path d={CHECKER} fill="#d4d4d4" />
-          </svg>
-        )}
-        <input
-          type="color"
-          aria-label={label}
-          value={value ?? "#ffffff"}
-          onClick={() => {
-            if (value === null) onPick("#ffffff");
-          }}
-          onInput={(e) => onPick(e.currentTarget.value)}
-        />
-      </label>
-      {value !== null && (
-        <button
-          class="clear"
-          title={`Make ${label} transparent`}
-          aria-label={`Make ${label} transparent`}
-          onClick={() => onPick(null)}
-        >
-          <svg
-            aria-hidden="true"
-            width="8"
-            height="8"
-            viewBox="0 0 8 8"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-          >
-            <path d="M2 2l4 4M6 2 2 6" />
-          </svg>
-        </button>
-      )}
-    </span>
-  );
-}
-
-// Width and height inputs, marked W and H, with a link between them that locks the aspect
-// ratio. A broken link means unlocked.
+// emptying a field goes back to auto
 export function Size({
   width,
   height,
+  auto,
   locked,
   onResize,
+  onAuto,
   onLock,
 }: {
   width: number;
   height: number;
+  auto: boolean;
   locked: boolean;
   onResize: (axis: "width" | "height", v: number) => void;
+  onAuto: () => void;
   onLock: () => void;
 }) {
   return (
-    <div class="size-row" role="group" aria-label="Size in px">
+    <div
+      class={`size-row${auto ? " auto" : ""}`}
+      role="group"
+      aria-label="Size in px"
+      onChange={(e) => {
+        if ((e.target as HTMLInputElement).value === "") onAuto();
+      }}
+    >
       <label class="field">
         <span aria-hidden="true">W</span>
         <input
@@ -209,7 +72,7 @@ export function Size({
           aria-label="width"
           min={1}
           value={width}
-          onInput={(e) => onResize("width", (e.target as HTMLInputElement).valueAsNumber)}
+          onInput={(e) => onResize("width", e.currentTarget.valueAsNumber)}
         />
       </label>
       <button
@@ -244,15 +107,33 @@ export function Size({
           aria-label="height"
           min={1}
           value={height}
-          onInput={(e) => onResize("height", (e.target as HTMLInputElement).valueAsNumber)}
+          onInput={(e) => onResize("height", e.currentTarget.valueAsNumber)}
         />
       </label>
-      <span class="unit">px</span>
+      {auto ? (
+        <span class="unit">px</span>
+      ) : (
+        <button class="ghost" title="Automatic size" aria-label="Automatic size" onClick={onAuto}>
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </button>
+      )}
     </div>
   );
 }
 
-// shows "Copied" or "Copy failed" for 1.5 s after a click
 export function CopyButton({ text }: { text: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<number | undefined>(undefined);
