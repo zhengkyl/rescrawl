@@ -1,5 +1,5 @@
 import { useSignal } from "@preact/signals";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useApp } from "../context";
 import { type ExportOverrides, NO_OVERRIDES } from "../exportOverrides";
 import {
@@ -147,12 +147,16 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     duration.value = exported?.duration ?? 0;
   }, [exported]);
 
-  useEffect(() => {
+  // before paint, the content is already gone
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     // export the selection when there is one
     if (open) setScope(selected.length > 0 ? "selected" : "all");
     if (open && !dialog.open) dialog.showModal();
     else if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  useEffect(() => {
     if (open) clock.startPlayback();
     else clock.pause();
   }, [open]);
