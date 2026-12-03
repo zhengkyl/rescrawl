@@ -1,13 +1,6 @@
-import {
-  type ArcKey,
-  arcKeys,
-  type CubicNode,
-  cubicLength,
-  fitPath,
-  gridDigits,
-  simplifyArcKeys,
-} from "rescrawl";
-import { type InkOptions, StrokeInk } from "./ink";
+import { type CubicNode, fitPath, gridDigits } from "rescrawl";
+import { type ArcKey, arcKeys, cubicLength, simplifyArcKeys } from "./arcKeys";
+import { fitNodes, type InkOptions } from "./ink";
 import { type Stroke, pauseOffsets, strokeEnd, strokeStart } from "./stroke";
 
 // `maxPause`: real ms, longer gaps are cut to it
@@ -65,11 +58,10 @@ export type Exported = {
 export type FittedStroke = { nodes: CubicNode[]; tolerance: number };
 
 export function fitStrokes(strokes: Stroke[], inkOptions: InkOptions): FittedStroke[] {
-  return strokes.map((stroke) => {
-    const ink = new StrokeInk(stroke, inkOptions);
-    ink.whole();
-    return { nodes: ink.fit.nodes, tolerance: inkOptions.tolerance / stroke.zoom };
-  });
+  return strokes.map((stroke) => ({
+    nodes: fitNodes(stroke, inkOptions),
+    tolerance: inkOptions.tolerance / stroke.zoom,
+  }));
 }
 
 // TODO: brush thinning, strokes export at max width

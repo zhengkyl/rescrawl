@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type Tool, useApp } from "../context";
 import type { Brush } from "../stroke";
 import { SIZE_RANGE } from "./Brushes";
+import { Icon } from "./Icon";
 import { ToolSettings } from "./ToolSettings";
 
 function Shade({ id, dark, mid, light }: { id: string; dark: string; mid: string; light: string }) {
@@ -164,7 +165,9 @@ function DrawerToggle({ open, setOpen }: { open: boolean; setOpen: (open: boolea
       aria-controls="drawer"
       onClick={() => setOpen(!open)}
     >
-      <Chevron d="m6 9 6 6 6-6" size={18} />
+      <Icon>
+        <path d="m6 9 6 6 6-6" />
+      </Icon>
     </button>
   );
 }
@@ -201,24 +204,6 @@ function usePages(): number[][] {
   }
   pages.push(page);
   return pages;
-}
-
-function Chevron({ d, size = 14 }: { d: string; size?: number }) {
-  return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d={d} />
-    </svg>
-  );
 }
 
 // px
@@ -324,7 +309,9 @@ export function Tools() {
                 disabled={shownPage === 0}
                 onClick={() => setPage(shownPage - 1)}
               >
-                <Chevron d="m15 6-6 6 6 6" />
+                <Icon size={14}>
+                  <path d="m15 6-6 6 6 6" />
+                </Icon>
               </button>
             )}
             {shownTools.map(({ id, title, Art }) => (
@@ -363,7 +350,9 @@ export function Tools() {
                 disabled={shownPage === pages - 1}
                 onClick={() => setPage(shownPage + 1)}
               >
-                <Chevron d="m9 6 6 6-6 6" />
+                <Icon size={14}>
+                  <path d="m9 6 6 6-6 6" />
+                </Icon>
               </button>
             )}
           </div>

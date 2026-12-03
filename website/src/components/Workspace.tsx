@@ -54,7 +54,7 @@ export function Workspace() {
     setSelected([]);
   }
   function deleteSelected() {
-    if (tool !== "select" || selected.length === 0) return;
+    if (selected.length === 0) return;
     const gone = new Set(selected);
     store.replace(store.strokes.value.filter((_, i) => !gone.has(i)));
     setSelected([]);
@@ -107,7 +107,7 @@ export function Workspace() {
       }}
     >
       <div id="canvas-wrapper">
-        <Actions onUndo={undo} onRedo={redo} onExport={() => setExportOpen(true)} />
+        <Actions onExport={() => setExportOpen(true)} />
         <Canvas />
         <Tools />
         <Selection />

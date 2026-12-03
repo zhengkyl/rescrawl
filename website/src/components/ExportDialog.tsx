@@ -12,11 +12,13 @@ import {
   inkBounds,
 } from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
+import { download } from "../download";
 import { loadObj, saveObj } from "../storage";
 import { useStrokes } from "../strokeStore";
 import { Segmented, Slider, Switch } from "./Controls";
 import { CopyButton, Row, Size } from "./ExportControls";
 import { Preview, highlight } from "./ExportPreview";
+import { Icon } from "./Icon";
 import { SplitSwatch } from "./Swatches";
 import { Timeline } from "./Timeline";
 
@@ -65,7 +67,7 @@ function TimeSlider({
 }
 
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { inkOptions, tool, selected } = useApp();
+  const { inkOptions, selected } = useApp();
   const store = useStrokes();
   const all = store.strokes.value;
   const overrides = store.overrides.value;
@@ -92,10 +94,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     onToggle: (open: boolean) => setRows((r) => ({ ...r, [name]: open })),
   });
 
-  const picked = tool === "select" ? selected.filter((i) => i < all.length) : [];
   const strokes = useMemo(
-    () => (scope === "selected" && picked.length > 0 ? picked.map((i) => all[i]) : all),
-    [all, scope, picked.join()],
+    () => (scope === "selected" && selected.length > 0 ? selected.map((i) => all[i]) : all),
+    [all, scope, selected],
   );
   const drawnColors = useMemo(() => [...new Set(strokes.map((s) => s.color))], [strokes]);
   const lightColor = (drawn: string) => light[drawn] ?? drawn;
@@ -149,7 +150,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   useEffect(() => {
     const dialog = ref.current!;
     // export the selection when there is one
-    if (open) setScope(picked.length > 0 ? "selected" : "all");
+    if (open) setScope(selected.length > 0 ? "selected" : "all");
     if (open && !dialog.open) dialog.showModal();
     else if (!open && dialog.open) dialog.close();
     if (open) clock.startPlayback();
@@ -167,15 +168,6 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     override({ size: next });
   }
 
-  function download() {
-    const url = URL.createObjectURL(new Blob([exported!.svg], { type: "image/svg+xml" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "rescrawl.svg";
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
   return (
     <dialog
       id="export-dialog"
@@ -190,18 +182,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         <div class={`export-content ${tab === "preview" ? scheme : ""}`}>
           <h2>Export settings</h2>
           <button class="close ghost" onClick={onClose} aria-label="Close">
-            <svg
-              aria-hidden="true"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.75"
-              stroke-linecap="round"
-            >
+            <Icon>
               <path d="M6 6l12 12M18 6 6 18" />
-            </svg>
+            </Icon>
           </button>
           <div class="export-main">
             <div class="tabs" role="tablist">
@@ -247,13 +230,13 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             )}
           </div>
           <div class="export-settings">
-            {picked.length > 0 && (
+            {selected.length > 0 && (
               <section>
                 <Segmented
                   label="Strokes"
                   options={[
                     { value: "all" as const, label: "All" },
-                    { value: "selected" as const, label: `Selected (${picked.length})` },
+                    { value: "selected" as const, label: `Selected (${selected.length})` },
                   ]}
                   value={scope}
                   onPick={setScope}
@@ -351,20 +334,10 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                         disabled={computed}
                         onClick={() => override(computedDark)}
                       >
-                        <svg
-                          aria-hidden="true"
-                          width="18"
-                          height="18"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="1.75"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        >
+                        <Icon>
                           <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
                           <path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9" />
-                        </svg>
+                        </Icon>
                       </button>
                     )}
                   </div>
@@ -460,7 +433,10 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 {formatSize(bytes(exported.svg))} raw,{" "}
                 {gzipped === null ? "…" : formatSize(gzipped)} gzipped
               </p>
-              <button class="primary" onClick={download}>
+              <button
+                class="primary"
+                onClick={() => download("rescrawl.svg", "image/svg+xml", exported.svg)}
+              >
                 Download
               </button>
             </div>

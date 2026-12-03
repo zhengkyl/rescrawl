@@ -1,6 +1,6 @@
 import { useMemo } from "preact/hooks";
 import { useApp } from "../context";
-import { StrokeInk } from "../ink";
+import { fitNodes } from "../ink";
 import type { Brush, Stroke } from "../stroke";
 import { strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
@@ -42,21 +42,17 @@ function Brushes({ strokes, onPick }: { strokes: Stroke[]; onPick: (s: Brush) =>
 const ms = (s: Stroke) => Math.round(strokeEnd(s) - strokeStart(s));
 
 export function Selection() {
-  const { tool, selected, setSelected, deleteSelected, inkOptions } = useApp();
+  const { selected, setSelected, deleteSelected, inkOptions } = useApp();
   const store = useStrokes();
   const all = store.strokes.value;
   const fits = useMemo(() => new WeakMap<Stroke, Info>(), [inkOptions]);
 
-  if (tool !== "select") return null;
-  const picked = selected.filter((i) => i < all.length);
-  if (picked.length === 0) return null;
-  const strokes = picked.map((i) => all[i]);
+  if (selected.length === 0) return null;
+  const strokes = selected.map((i) => all[i]);
   const infos = strokes.map((s) => {
     let info = fits.get(s);
     if (info === undefined) {
-      const ink = new StrokeInk(s, inkOptions);
-      ink.whole();
-      const nodes = ink.fit.nodes;
+      const nodes = fitNodes(s, inkOptions);
       info = { nodes: nodes.length, corners: nodes.filter((n) => n.corner).length };
       fits.set(s, info);
     }
@@ -81,7 +77,7 @@ export function Selection() {
           <tr class="overview">
             <th>{strokes.length === 1 ? "1 stroke" : `${strokes.length} strokes`}</th>
             <th>
-              <Brushes strokes={strokes} onPick={(style) => change(picked, { brush: style })} />
+              <Brushes strokes={strokes} onPick={(style) => change(selected, { brush: style })} />
             </th>
             <th>
               <input
@@ -97,7 +93,7 @@ export function Selection() {
                 aria-label="Size of every selected stroke"
                 onChange={(e) => {
                   const v = +(e.target as HTMLInputElement).value;
-                  if (v > 0) change(picked, { size: v });
+                  if (v > 0) change(selected, { size: v });
                 }}
               />
             </th>
@@ -111,7 +107,9 @@ export function Selection() {
                   type="color"
                   aria-label="Color of every selected stroke"
                   value={color ?? strokes[0].color}
-                  onChange={(e) => change(picked, { color: (e.target as HTMLInputElement).value })}
+                  onChange={(e) =>
+                    change(selected, { color: (e.target as HTMLInputElement).value })
+                  }
                 />
               </label>
             </th>
@@ -132,7 +130,7 @@ export function Selection() {
           </tr>
         </thead>
         <tbody>
-          {picked.map((i, k) => (
+          {selected.map((i, k) => (
             <tr key={i}>
               <td>
                 <button class="index" title="Select only this" onClick={() => setSelected([i])}>

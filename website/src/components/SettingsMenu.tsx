@@ -1,5 +1,6 @@
 import { useRef } from "preact/hooks";
 import { useApp } from "../context";
+import { download } from "../download";
 import { NO_OVERRIDES } from "../exportOverrides";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
 import type { CursorStyle, Prefs, ScrollDevice, Texture } from "../prefs";
@@ -7,6 +8,7 @@ import { fromScrawl, toScrawl } from "../scrawl";
 import { useStrokes } from "../strokeStore";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
 import { Segmented, Slider } from "./Controls";
+import { Icon } from "./Icon";
 import { PreviewPicker } from "./PreviewPicker";
 
 function CursorPreview({ crosshair, circle }: { crosshair: boolean; circle: boolean }) {
@@ -63,13 +65,7 @@ export function SettingsMenu() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   function saveScrawl() {
-    const text = toScrawl(store.strokes.value);
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "drawing.scrawl";
-    a.click();
-    URL.revokeObjectURL(url);
+    download("drawing.scrawl", "text/plain", toScrawl(store.strokes.value));
   }
 
   // one undo step
@@ -100,18 +96,9 @@ export function SettingsMenu() {
         title="Settings"
         aria-label="Settings"
       >
-        <svg
-          aria-hidden="true"
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
-        >
+        <Icon>
           <path d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
+        </Icon>
       </button>
       <div id="settings-menu" popover="auto" ref={menuRef}>
         <div class="menu-items">

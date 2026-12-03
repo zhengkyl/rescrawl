@@ -5,7 +5,7 @@ import { fitPath } from "rescrawl";
 import { useApp } from "../context";
 import { type Box, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
 import type { Drawn, InkOptions } from "../ink";
-import { StrokeInk } from "../ink";
+import { fitNodes, StrokeInk } from "../ink";
 import type { Brush, BrushSettings, Stroke } from "../stroke";
 import { eventTime, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
@@ -158,11 +158,7 @@ function Marquee({ box }: { box: Signal<Box | null> }) {
 }
 
 function Inspect({ stroke, inkOptions }: { stroke: Stroke; inkOptions: InkOptions }) {
-  const ns = useMemo(() => {
-    const ink = new StrokeInk(stroke, inkOptions);
-    ink.whole();
-    return ink.fit.nodes;
-  }, [stroke, inkOptions]);
+  const ns = useMemo(() => fitNodes(stroke, inkOptions), [stroke, inkOptions]);
   const mark = (
     x: number,
     y: number,
@@ -446,10 +442,9 @@ export function Canvas() {
           <InkBand key={i} strokes={band} inkOptions={inkOptions} cache={cache} erasing={erasing} />
         ))}
         <LiveStroke ink={liveInk} />
-        {tool === "select" &&
-          selected
-            .filter((i) => i < strokes.length)
-            .map((i) => <Inspect key={i} stroke={strokes[i]} inkOptions={inkOptions} />)}
+        {selected.map((i) => (
+          <Inspect key={i} stroke={strokes[i]} inkOptions={inkOptions} />
+        ))}
         <Marquee box={marquee} />
       </g>
       {(tool === "pen" || tool === "brush") && prefs.value.cursor !== "crosshair" && (

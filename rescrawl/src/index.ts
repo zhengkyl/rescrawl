@@ -7,4 +7,4 @@ export type { Sample } from "./centerline/smooth.ts";
 export { Ink } from "./Ink.ts";
 export type { Point3 } from "./math.ts";
 export { INK_DEFAULTS, type InkOptions } from "./options.ts";
-export { type ArcKey, arcKeys, cubicLength, fitPath, gridDigits, simplifyArcKeys } from "./svg.ts";
+export { fitPath, gridDigits } from "./svg.ts";

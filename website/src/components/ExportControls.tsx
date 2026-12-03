@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "./Icon";
 
 export function Row({
   label,
@@ -82,23 +83,13 @@ export function Size({
         aria-label="Lock aspect ratio"
         onClick={onLock}
       >
-        <svg
-          aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
+        <Icon size={16}>
           {locked ? (
             <path d="M9 17H7a5 5 0 0 1 0-10h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8" />
           ) : (
             <path d="M8 17H6a5 5 0 0 1 0-10h2M16 7h2a5 5 0 0 1 0 10h-2M12 4v2M12 18v2" />
           )}
-        </svg>
+        </Icon>
       </button>
       <label class="field">
         <span aria-hidden="true">H</span>
@@ -114,20 +105,10 @@ export function Size({
         <span class="unit">px</span>
       ) : (
         <button class="ghost" title="Automatic size" aria-label="Automatic size" onClick={onAuto}>
-          <svg
-            aria-hidden="true"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.75"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
+          <Icon size={16}>
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
             <path d="M3 3v5h5" />
-          </svg>
+          </Icon>
         </button>
       )}
     </div>

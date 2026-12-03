@@ -5,13 +5,12 @@ import { MOD } from "../keys";
 import { useStrokes } from "../strokeStore";
 
 export function ZoomControl() {
-  const { view, tool, selected, prefs } = useApp();
+  const { view, selected, prefs } = useApp();
   const strokes = useStrokes().strokes.value;
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   usePopoverMenu(menuRef, buttonRef);
 
-  const picked = tool === "select" ? selected.filter((i) => i < strokes.length) : [];
   const then = (f: () => void) => () => {
     f();
     menuRef.current?.hidePopover();
@@ -36,9 +35,9 @@ export function ZoomControl() {
         <div class="menu-items">
           <button
             class="ghost"
-            disabled={picked.length === 0}
-            title={picked.length === 0 ? "Select strokes with the select tool first" : undefined}
-            onClick={then(() => view.fitStrokes(picked.map((i) => strokes[i])))}
+            disabled={selected.length === 0}
+            title={selected.length === 0 ? "Select strokes with the select tool first" : undefined}
+            onClick={then(() => view.fitStrokes(selected.map((i) => strokes[i])))}
           >
             Zoom to selection
           </button>

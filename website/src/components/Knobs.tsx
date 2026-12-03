@@ -35,39 +35,53 @@ const KNOB_SECTIONS: { label: string; knobs: Knob[] }[] = [
   },
 ];
 
+export function KnobSliders({ knobs }: { knobs: Knob[] }) {
+  const { inkOptions, setInkOptions } = useApp();
+  return (
+    <>
+      {knobs.map((k) => (
+        <Slider
+          key={k.key}
+          label={k.label}
+          min={k.min}
+          max={k.max}
+          step={k.step}
+          value={inkOptions[k.key]}
+          onInput={(v) => setInkOptions((o) => ({ ...o, [k.key]: v }))}
+        />
+      ))}
+    </>
+  );
+}
+
+export function ResetKnobs({ keys }: { keys: (keyof InkOptions)[] }) {
+  const { setInkOptions } = useApp();
+  return (
+    <button
+      class="reset"
+      onClick={() =>
+        setInkOptions((o) => ({
+          ...o,
+          ...Object.fromEntries(keys.map((k) => [k, INK_DEFAULTS[k]])),
+        }))
+      }
+    >
+      Reset
+    </button>
+  );
+}
+
 // shared by the pen and the brush
 export function Knobs() {
-  const { inkOptions, setInkOptions } = useApp();
-  const keys = KNOB_SECTIONS.flatMap((s) => s.knobs.map((k) => k.key));
   return (
     <>
       {KNOB_SECTIONS.map((section) => (
         <section key={section.label}>
           <h2>{section.label}</h2>
-          {section.knobs.map((k) => (
-            <Slider
-              key={k.key}
-              label={k.label}
-              min={k.min}
-              max={k.max}
-              step={k.step}
-              value={inkOptions[k.key]}
-              onInput={(v) => setInkOptions((o) => ({ ...o, [k.key]: v }))}
-            />
-          ))}
+          <KnobSliders knobs={section.knobs} />
         </section>
       ))}
-      <button
-        class="reset"
-        onClick={() =>
-          setInkOptions((o) => ({
-            ...o,
-            ...Object.fromEntries(keys.map((k) => [k, INK_DEFAULTS[k]])),
-          }))
-        }
-      >
-        Reset
-      </button>
+      <ResetKnobs keys={KNOB_SECTIONS.flatMap((s) => s.knobs.map((k) => k.key))} />
     </>
   );
 }

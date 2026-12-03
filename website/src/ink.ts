@@ -1,5 +1,5 @@
 import {
-  type CenterlineFit,
+  type CubicNode,
   Ink,
   type InkOptions,
   LineBrush,
@@ -26,8 +26,8 @@ export class StrokeInk {
     this.ink = new Ink(Brush, { ...options, zoom: stroke.zoom, width: stroke.size });
   }
 
-  get fit(): CenterlineFit {
-    return this.ink.fit;
+  get nodes(): CubicNode[] {
+    return this.ink.fit.nodes;
   }
 
   // the pen still down at t
@@ -42,4 +42,10 @@ export class StrokeInk {
     while (this.fed < pts.length) this.ink.update(pts[this.fed++]);
     return { paths: this.ink.end().paths, paint: this.ink.brush.paint, color: this.stroke.color };
   }
+}
+
+export function fitNodes(stroke: Stroke, options: InkOptions): CubicNode[] {
+  const ink = new StrokeInk(stroke, options);
+  ink.whole();
+  return ink.nodes;
 }
