@@ -57,7 +57,7 @@ const CURSORS: { value: CursorStyle; label: string; crosshair: boolean; circle: 
 export function SettingsMenu() {
   const store = useStrokes();
   const confirmRef = useRef<HTMLDialogElement>(null);
-  const { prefs, view } = useApp();
+  const { prefs, view, setSelected } = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
 
   function saveScrawl() {
@@ -80,6 +80,7 @@ export function SettingsMenu() {
       return;
     }
     store.replace(strokes);
+    setSelected([]);
     view.fitToView();
   }
   const set = (patch: Partial<Prefs>) => (prefs.value = { ...prefs.value, ...patch });
@@ -213,6 +214,7 @@ export function SettingsMenu() {
             onClick={() => {
               // an empty drawing gets no undo step
               if (store.strokes.value.length > 0) store.replace([]);
+              setSelected([]);
               view.fitStrokes([]);
               confirmRef.current?.close();
             }}

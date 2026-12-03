@@ -552,7 +552,9 @@ export function Canvas() {
     drawingIdRef.current = null;
     pressRef.current = null;
     erasing.value = new Set();
-    if (keep && marked.size > 0) store.replace(store.strokes.peek().filter((s) => !marked.has(s)));
+    if (!keep || marked.size === 0) return;
+    store.replace(store.strokes.peek().filter((s) => !marked.has(s)));
+    setSelected([]);
   }
 
   // Escape cancels an erasing drag; the pointer's later events are ignored

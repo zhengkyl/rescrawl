@@ -68,6 +68,8 @@ export function Workspace() {
       store.strokes.value = applyStrokeOp(store.strokes.value, op, "undo");
       store.historyIndex.value--;
     });
+    // `selected` holds positions, which a replace shifts
+    if (op.type === "replace") setSelected([]);
   }
   function redo() {
     if (store.historyIndex.value >= store.historyStack.value.length - 1) return;
@@ -76,6 +78,7 @@ export function Workspace() {
       store.strokes.value = applyStrokeOp(store.strokes.value, op, "redo");
       store.historyIndex.value++;
     });
+    if (op.type === "replace") setSelected([]);
   }
   function deleteSelected() {
     if (tool !== "select" || selected.length === 0) return;

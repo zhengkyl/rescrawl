@@ -81,9 +81,10 @@ export function StrokeProvider({ children }: { children: ComponentChildren }) {
     } catch {}
     return createStrokeStore(saved);
   }, []);
-  // autosave during pauses
+  // autosave during pauses, once the drawing has been changed
   useSignalEffect(() => {
     const strokes = store.strokes.value;
+    if (store.historyStack.peek().length === 0) return;
     const timer = setTimeout(() => {
       try {
         localStorage.setItem(STROKES_STORAGE_KEY, toScrawl(strokes));
