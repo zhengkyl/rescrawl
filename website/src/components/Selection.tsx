@@ -1,6 +1,6 @@
 import { useMemo } from "preact/hooks";
 import { useApp } from "../context";
-import { fitNodes, inkOptions } from "../ink";
+import { curveKnobs, fitStroke } from "../ink";
 import type { Brush, Stroke } from "../stroke";
 import { strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
@@ -43,7 +43,7 @@ const ms = (s: Stroke) => Math.round(strokeEnd(s) - strokeStart(s));
 
 export function Selection() {
   const { selected, setSelected, deleteSelected } = useApp();
-  const options = inkOptions.value;
+  const options = curveKnobs.value;
   const store = useStrokes();
   const all = store.strokes.value;
   const fits = useMemo(() => new WeakMap<Stroke, Info>(), [options]);
@@ -53,7 +53,7 @@ export function Selection() {
   const infos = strokes.map((s) => {
     let info = fits.get(s);
     if (info === undefined) {
-      const nodes = fitNodes(s, options);
+      const { nodes } = fitStroke(s, options);
       info = { nodes: nodes.length, corners: nodes.filter((n) => n.corner).length };
       fits.set(s, info);
     }

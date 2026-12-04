@@ -1,60 +1,84 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { LineBrush } from "../src/brush/LineBrush.ts";
-import type { OutlineNode } from "../src/brush/outline.ts";
-import { OutlineBrush } from "../src/brush/OutlineBrush.ts";
-import { pressureRadii } from "../src/brush/radius.ts";
-import { Ink } from "../src/Ink.ts";
-import { dist, type Point3 } from "../src/math.ts";
-import { type InkOptions, resolveOptions } from "../src/options.ts";
+import type { CubicNode } from "../src/fit/cubics.ts";
+import { type Curve, fitCurve } from "../src/fit/curve.ts";
+import { dist, type Point } from "../src/math.ts";
+import type { CurveOptions, OutlineOptions } from "../src/options.ts";
+import { buildOutline, nodeRadii, type OutlineNode } from "../src/outline/outline.ts";
+import { writeCurve, writeOutline } from "../src/write.ts";
 import { frames, RECORDINGS } from "./recordings.ts";
 
-function whole(points: Point3[], options: Partial<InkOptions>) {
-  const ink = new Ink(OutlineBrush, options);
-  for (const p of points) ink.update(p);
-  const { paths } = ink.end();
-  return { paths, fit: ink.fit, pieces: (ink.brush as OutlineBrush).outline.pieces };
+type Options = Partial<CurveOptions & OutlineOptions>;
+
+// what was laid down stays
+function watcher(options: Options) {
+  const nodes: CubicNode[] = [];
+  const pieces: OutlineNode[][] = [];
+  let finished = { to: 0, d: "" };
+  return (curve: Curve) => {
+    const ns = curve.nodes;
+    assert.deepEqual(ns.slice(0, nodes.length), nodes, "a settled node moved");
+    nodes.push(...structuredClone(ns.slice(nodes.length, curve.settled)));
+
+    const now = buildOutline(curve, options).shapes;
+    assert.deepEqual(
+      now.slice(0, pieces.length).map((p) => p.nodes),
+      pieces,
+      "a finished piece changed",
+    );
+    // a piece ends at a corner, once its node settles
+    const done = curve.settled === ns.length;
+    for (const p of now.slice(pieces.length)) {
+      if (p.to > curve.settled || !(ns[p.to].corner || done)) break;
+      pieces.push(structuredClone(p.nodes));
+    }
+
+    // the last settled segment's end is settled too
+    const upTo = (to: number) => writeCurve({ ...curve, nodes: ns.slice(0, to + 1) });
+    if (finished.to > 0) assert.equal(upTo(finished.to), finished.d, "the line moved");
+    const to = Math.min(curve.settled, ns.length - 1);
+    if (to > finished.to) finished = { to, d: upTo(to) };
+    return { pieces: pieces.length, nodes: nodes.length };
+  };
 }
 
-const wave = (points: Point3[]) => points.map((p, i) => ({ ...p, p: 0.5 + 0.4 * Math.sin(i / 7) }));
-const asIs = (points: Point3[]) => points;
-const VARIANTS = {
-  line: { brush: LineBrush, points: asIs, options: {} },
-  outline: { brush: OutlineBrush, points: asIs, options: {} },
-  "outline, unsmoothed": { brush: OutlineBrush, points: asIs, options: { smoothWindow: 0 } },
-  "outline, pen pressure": { brush: OutlineBrush, points: wave, options: {} },
+const wave = (points: Point[]) => points.map((p, i) => ({ ...p, p: 0.5 + 0.4 * Math.sin(i / 7) }));
+const VARIANTS: Record<string, { points: (ps: Point[]) => Point[]; options: Options }> = {
+  app: { points: (ps) => ps, options: {} },
+  unsmoothed: { points: (ps) => ps, options: { smoothWindow: 0 } },
+  "pen pressure": { points: wave, options: {} },
 };
 
 describe("drawn a frame at a time, laid ink never changes", () => {
   for (const [name, variant] of Object.entries(VARIANTS)) {
     for (const { name: file, zoom, strokes } of RECORDINGS) {
       test(`${name}: ${file}`, () => {
+        const options = { ...variant.options, zoom };
         for (const stroke of strokes) {
           const points = variant.points(stroke);
-          const live = new Ink(variant.brush, { ...variant.options, zoom });
-          const settled: string[] = [];
+          const watch = watcher(options);
+          let curve: Curve | undefined;
+          let early = 0;
+          const seen: Point[] = [];
           const fs = frames(points);
           fs.forEach((frame, f) => {
-            for (const p of frame) live.update(p);
+            seen.push(...frame);
             // on arrival, and held until the next frame
-            const next = fs[f + 1]?.[0].t - 0.5;
-            for (const t of f + 1 < fs.length ? [frame[0].t, next] : [frame[0].t]) {
-              const { paths, settled: n } = live.draw(t);
-              assert.deepEqual(paths.slice(0, settled.length), settled);
-              settled.push(...paths.slice(settled.length, n));
+            const times = f + 1 < fs.length ? [frame[0].t, fs[f + 1][0].t - 0.5] : [frame[0].t];
+            for (const now of times) {
+              curve = fitCurve(seen, { ...options, now }, curve);
+              early = watch(curve).nodes;
             }
+            // the last result only saves time
+            const now = times[times.length - 1];
+            if (f % 25 === 0) assert.deepEqual(fitCurve(seen, { ...options, now }), curve);
           });
-          const drawn = live.end();
-          assert.deepEqual(drawn.paths.slice(0, settled.length), settled);
-          assert.equal(drawn.settled, drawn.paths.length, "paths left unsettled");
-          if (drawn.paths.length > 3) assert.ok(settled.length > 0, "nothing settled early");
-
-          const once = new Ink(variant.brush, { ...variant.options, zoom });
-          for (const p of points) once.update(p);
-          const { paths } = once.end();
-          assert.deepEqual(live.fit, once.fit);
-          // a line's splits depend on when they settled
-          if (name !== "line") assert.deepEqual(drawn.paths, paths);
+          curve = fitCurve(points, options, curve);
+          watch(curve);
+          const once = fitCurve(points, options);
+          assert.deepEqual(curve, once);
+          assert.equal(curve.settled, curve.nodes.length, "nodes left unsettled");
+          if (curve.nodes.length > 4) assert.ok(early > 0, "nothing settled while drawing");
         }
       });
     }
@@ -66,17 +90,17 @@ test("untimed ink settles too", () => {
   for (const { name, zoom, strokes } of RECORDINGS) {
     for (const stroke of strokes) {
       const points = stroke.map((p) => ({ ...p, t: 0 }));
-      const ink = new Ink(OutlineBrush, { zoom });
-      const settled: string[] = [];
-      for (const p of points) {
-        ink.update(p);
-        const { paths, settled: n } = ink.draw(0);
-        assert.deepEqual(paths.slice(0, settled.length), settled, name);
-        settled.push(...paths.slice(settled.length, n));
+      const watch = watcher({ zoom });
+      let curve: Curve | undefined;
+      let early = 0;
+      for (let n = 1; n <= points.length; n++) {
+        curve = fitCurve(points.slice(0, n), { zoom, now: 0 }, curve);
+        early = watch(curve).nodes;
       }
-      const { paths } = ink.end();
-      assert.deepEqual(paths, whole(points, { zoom }).paths, name);
-      if (paths.length > 10) assert.ok(settled.length > 0, `${name}: nothing settled`);
+      curve = fitCurve(points, { zoom }, curve);
+      watch(curve);
+      assert.deepEqual(curve, fitCurve(points, { zoom }), name);
+      if (curve.nodes.length > 10) assert.ok(early > 0, `${name}: nothing settled`);
     }
   }
 });
@@ -84,8 +108,9 @@ test("untimed ink settles too", () => {
 test("every coordinate is finite", () => {
   for (const { name, zoom, strokes } of RECORDINGS) {
     for (const stroke of strokes) {
-      const { fit, pieces } = whole(stroke, { zoom });
-      for (const node of [...fit.nodes, ...fit.samples, ...pieces.flat()]) {
+      const curve = fitCurve(stroke, { zoom });
+      const shapes = buildOutline(curve).shapes.flatMap((s) => s.nodes);
+      for (const node of [...curve.nodes, ...curve.samples, ...shapes]) {
         for (const [key, v] of Object.entries(node)) {
           if (typeof v === "number") assert.ok(Number.isFinite(v), `${name}: ${key} is ${v}`);
         }
@@ -97,13 +122,16 @@ test("every coordinate is finite", () => {
 // the same motion at another zoom
 test("zoom doesn't change the ink on screen", () => {
   const k = 2;
+  const shape = (points: Point[], zoom: number, width: number) =>
+    buildOutline(fitCurve(points, { zoom }), { width }).shapes.flatMap((s) => s.nodes);
   for (const { name, zoom, strokes } of RECORDINGS) {
     for (const stroke of strokes) {
-      const one = whole(stroke, { zoom, width: 16 }).pieces.flat();
-      const two = whole(
+      const one = shape(stroke, zoom, 16);
+      const two = shape(
         stroke.map((p) => ({ ...p, x: p.x * k, y: p.y * k })),
-        { zoom: zoom / k, width: 16 * k },
-      ).pieces.flat();
+        zoom / k,
+        16 * k,
+      );
       assert.equal(two.length, one.length, name);
       one.forEach((a, i) => {
         const off = dist({ x: a.x * k, y: a.y * k }, two[i]);
@@ -114,12 +142,14 @@ test("zoom doesn't change the ink on screen", () => {
 });
 
 describe("pen pressure", () => {
-  const line: Point3[] = Array.from({ length: 20 }, (_, i) => ({ x: i * 10, y: 0, t: i * 16 }));
-  const height = (points: Point3[], options: Partial<InkOptions>) => {
-    const ys = whole(points, options).pieces.flat();
-    return Math.max(...ys.map((n) => n.y)) - Math.min(...ys.map((n) => n.y));
+  const points: Point[] = Array.from({ length: 20 }, (_, i) => ({ x: i * 10, y: 0, t: i * 16 }));
+  const height = (points: Point[], options: Options) => {
+    const ys = buildOutline(fitCurve(points), options).shapes.flatMap((s) =>
+      s.nodes.map((n) => n.y),
+    );
+    return Math.max(...ys) - Math.min(...ys);
   };
-  const at = (p: number) => line.map((q) => ({ ...q, p }));
+  const at = (p: number) => points.map((q) => ({ ...q, p }));
 
   test("sets the width when the points carry it", () => {
     // the width lags, so a stroke starts thin
@@ -127,8 +157,38 @@ describe("pen pressure", () => {
     assert.ok(Math.abs(height(at(0), { width: 16, thinnest: 0.25 }) - 4) < 0.5);
   });
   test('"speed" ignores it', () => {
-    assert.equal(height(at(0), { pressure: "speed" }), height(line, {}));
-    assert.equal(height(at(1), { pressure: "speed" }), height(line, {}));
+    assert.equal(height(at(0), { pressure: "speed" }), height(points, {}));
+    assert.equal(height(at(1), { pressure: "speed" }), height(points, {}));
+  });
+});
+
+test("the outline joins every piece", () => {
+  const { strokes } = RECORDINGS[0];
+  for (const stroke of strokes) {
+    const curve = fitCurve(stroke);
+    const outline = buildOutline(curve);
+    assert.equal(writeOutline(outline).match(/M/g)?.length, outline.shapes.length);
+  }
+});
+
+describe("pieces", () => {
+  // 50 points a turn, 16 ms apart
+  const circle = (turns: number): Point[] =>
+    Array.from({ length: Math.round(turns * 50) }, (_, i) => {
+      const a = (i / 50) * 2 * Math.PI;
+      return { x: 64 * Math.cos(a), y: 64 * Math.sin(a), t: i * 16 };
+    });
+  const pieces = (points: Point[], cutWidth?: number) =>
+    buildOutline(fitCurve(points), { width: 16 }, cutWidth).shapes.length;
+
+  test("a smooth stroke is one piece", () => {
+    assert.equal(pieces(circle(0.9), 16), 1);
+  });
+  test("coming back over itself starts a new one", () => {
+    assert.ok(pieces(circle(2), 16) >= 2);
+  });
+  test("without a cut width, only corners cut", () => {
+    assert.equal(pieces(circle(2)), 1);
   });
 });
 
@@ -169,18 +229,16 @@ function contains(polygons: Polygon[], x: number, y: number): boolean {
 const RIM = 16;
 test("the outline covers the disc at every node", () => {
   for (const { name, zoom, strokes } of RECORDINGS) {
-    const o = resolveOptions({ zoom });
     for (const stroke of strokes) {
-      const { fit, pieces } = whole(stroke, { zoom });
-      const radii = pressureRadii(fit.samples, o);
-      const polygons = pieces.map(flatten);
-      fit.nodes.forEach((node, n) => {
-        const r = radii[fit.samples.findIndex((s) => s.at === n)];
+      const curve = fitCurve(stroke, { zoom });
+      const radii = nodeRadii(curve, {});
+      const polygons = buildOutline(curve).shapes.map((s) => flatten(s.nodes));
+      curve.nodes.forEach((node, n) => {
         for (let k = 0; k < RIM; k++) {
           const a = (2 * Math.PI * k) / RIM;
           // just inside, the rim could round either way
-          const x = node.x + Math.cos(a) * r * 0.95;
-          const y = node.y + Math.sin(a) * r * 0.95;
+          const x = node.x + Math.cos(a) * radii[n] * 0.95;
+          const y = node.y + Math.sin(a) * radii[n] * 0.95;
           assert.ok(contains(polygons, x, y), `${name}: node ${n} at ${a} rad`);
         }
       });

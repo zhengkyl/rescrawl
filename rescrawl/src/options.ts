@@ -1,5 +1,5 @@
-// lengths other than width are screen px
-export type InkOptions = {
+// lengths are screen px, so they hold at any zoom
+export type CurveOptions = {
   zoom: number; // screen px per drawing px
 
   smoothWindow: number; // use an arc length window to only smooth dense sections
@@ -10,16 +10,18 @@ export type InkOptions = {
   tolerance: number;
   refitRounds: number; // rounds of resolving sample's u
   settleTime: number; // most ms of drawing one segment may span
+};
 
+export type OutlineOptions = {
   // "auto": the points' own pressure when they carry one, else from speed
   pressure: "auto" | "speed";
   thinSpeed: number; // screen px/ms at which pressure halves
-  width: number; // line width or outline max width in drawing px
+  width: number; // max width in drawing px
   thinnest: number; // outline min width as a fraction of width
   widthLag: number; // ms for the width to catch up
 };
 
-export const INK_DEFAULTS: InkOptions = {
+export const CURVE_DEFAULTS: CurveOptions = {
   zoom: 1,
   smoothWindow: 4,
   minMove: 1,
@@ -28,6 +30,9 @@ export const INK_DEFAULTS: InkOptions = {
   tolerance: 0.5,
   refitRounds: 2,
   settleTime: 100,
+};
+
+export const OUTLINE_DEFAULTS: OutlineOptions = {
   pressure: "auto",
   thinSpeed: 0.5,
   width: 16,
@@ -35,20 +40,21 @@ export const INK_DEFAULTS: InkOptions = {
   widthLag: 80,
 };
 
-// fills in defaults and converts screen px to drawing px
-export function resolveOptions(options: Partial<InkOptions>): InkOptions {
-  // a spread would copy an undefined over its default
+// a spread would copy an undefined over its default
+export function withDefaults<T extends object>(defaults: T, options: Partial<T>): T {
   const given = Object.entries(options).filter(([, v]) => v !== undefined);
-  const o: InkOptions = { ...INK_DEFAULTS, ...Object.fromEntries(given) };
+  return { ...defaults, ...Object.fromEntries(given) };
+}
+
+// converts screen px to drawing px
+export function resolveCurveOptions(options: Partial<CurveOptions>): CurveOptions {
+  const o = withDefaults(CURVE_DEFAULTS, options);
   if (o.zoom <= 0) throw new RangeError(`zoom must be positive, got ${o.zoom}`);
   if (o.tolerance <= 0) throw new RangeError(`tolerance must be positive, got ${o.tolerance}`);
-
   const px = 1 / o.zoom;
-  o.zoom = 1; // applied below
   o.smoothWindow *= px;
   o.minMove *= px;
   o.lookahead *= px;
   o.tolerance *= px;
-  o.thinSpeed *= px;
   return o;
 }

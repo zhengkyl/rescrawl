@@ -1,6 +1,13 @@
-import { type CubicNode, fitPath, gridDigits } from "rescrawl";
-import { type ArcKey, arcKeys, cubicLength, simplifyArcKeys } from "./arcKeys";
-import { fitNodes, type InkOptions } from "./ink";
+import {
+  type CubicNode,
+  type Curve,
+  decimalsFor,
+  type OutlineNode,
+  writeCurve,
+  writeOutline,
+} from "rescrawl";
+import { type ArcKey, arcKeys, cubicLength, nodeArcs, simplifyArcKeys } from "./arcKeys";
+import { buildStrokeOutline, type OutlineKnobs } from "./ink";
 import { type Stroke, pauseOffsets, strokeEnd, strokeStart } from "./stroke";
 
 // `maxPause`: real ms, longer gaps are cut to it
@@ -53,38 +60,30 @@ export type Exported = {
   duration: number;
 };
 
-// `tolerance`: drawing px, finer when zoomed in
-// fitting is slow, so the dialog does it once
-export type FittedStroke = { nodes: CubicNode[]; tolerance: number };
+// output px, the mask's soft edge past the outline
+const MASK_PAD = 2;
 
-export function fitStrokes(strokes: Stroke[], inkOptions: InkOptions): FittedStroke[] {
-  return strokes.map((stroke) => ({
-    nodes: fitNodes(stroke, inkOptions),
-    tolerance: inkOptions.tolerance / stroke.zoom,
-  }));
-}
-
-// TODO: brush thinning, strokes export at max width
-export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions): Exported {
-  const place = placement(strokes, fitted, o);
-  const t = timing(strokes, fitted, o);
+export function exportSvg(
+  strokes: Stroke[],
+  curves: Curve[],
+  outlineOptions: OutlineKnobs,
+  o: ExportOptions,
+): Exported {
+  const place = placement(strokes, curves, o);
+  const t = timing(strokes, curves, o);
   const method = o.play === "off" ? null : o.method;
   // a coarser tolerance in output px needs a coarser grid
-  const natural = fitted.map((f) => gridDigits(f.tolerance * place.scale));
-  const digits = natural.map((n) => Math.min(o.precision ?? n, n));
-  const timeDigits = keyTimeDigits(t.playTime, o.timingTolerance);
+  const natural = curves.map((c) => decimalsFor(c.tolerance * place.scale));
+  const decimals = natural.map((n) => Math.min(o.precision ?? n, n));
+  const timeDecimals = keyTimeDecimals(t.playTime, o.timingTolerance);
 
-  // `own`: attributes not set by a group
-  function path(i: number, own: string[]): string {
-    const { d, length } = pathData(fitted[i], digits[i], place);
-    const attributes = [`d="${d}"`, ...own];
-    if (method === null) return element("path", attributes);
-    // `t`: ms of drawing time
-    // `s`: fraction of the path drawn
-    // a reset retracts it at constant speed
+  // `t`: ms of drawing time
+  // `s`: fraction of the stroke drawn
+  // a reset retracts it at constant speed
+  function cycleKeys(i: number): ArcKey[] {
     const start = t.starts[i];
     const end = start + t.durations[i];
-    const keys: ArcKey[] = [
+    return [
       { t: 0, s: 0 },
       ...t.keys[i].map((k) => ({ t: start + k.t, s: k.s })),
       ...(t.reset > 0
@@ -95,13 +94,21 @@ export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOp
           ]
         : [{ t: t.cycle, s: 1 }]),
     ];
-    const grid = 10 ** digits[i];
+  }
+
+  // a stroked line, drawn along as `keys` say
+  // `own`: attributes not set by a group
+  function line(i: number, nodes: CubicNode[], keys: ArcKey[], own: string[]): string {
+    const { d, length } = pathData({ nodes, tolerance: curves[i].tolerance }, decimals[i], place);
+    const attributes = [`d="${d}"`, ...own];
+    if (method === null) return element("path", attributes);
+    const grid = 10 ** decimals[i];
     if (method === "css") {
       // steps of at most one grid step
-      const drawnDigits = decimals(length * grid);
+      const drawnDecimals = splitDecimals(length * grid);
       const points = keys.map(
         (k) =>
-          `${fixed(k.s, drawnDigits)} ${fixed((100 * k.t) / t.cycle, Math.max(0, timeDigits - 2))}%`,
+          `${fixed(k.s, drawnDecimals)} ${fixed((100 * k.t) / t.cycle, Math.max(0, timeDecimals - 2))}%`,
       );
       attributes.push(
         `pathLength="1"`,
@@ -113,9 +120,13 @@ export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOp
     // offset by the dash hides it, offset 0 shows it
     // on the grid, or rounding down would show a dot
     const dash = Math.ceil((length + 0.1) * grid) / grid;
-    attributes.push(`stroke-dasharray="${fixed(dash, digits[i])} ${fixed(2 * dash, digits[i])}"`);
+    attributes.push(
+      `stroke-dasharray="${fixed(dash, decimals[i])} ${fixed(2 * dash, decimals[i])}"`,
+    );
     const pairs = dedupe(
-      keys.map((k) => `${fixed(dash * (1 - k.s), digits[i])};${fixed(k.t / t.cycle, timeDigits)}`),
+      keys.map(
+        (k) => `${fixed(dash * (1 - k.s), decimals[i])};${fixed(k.t / t.cycle, timeDecimals)}`,
+      ),
     );
     const animate = element("animate", [
       `attributeName="stroke-dashoffset"`,
@@ -129,28 +140,71 @@ export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOp
     return element("path", attributes, [animate]);
   }
 
+  // a brush fills pieces, each uncovered by a mask
+  // drawn along the piece's centerline
+  // cut where a mask, reaching past the stroke by
+  // MASK_PAD / 2, would touch a later stretch
+  const pieces = strokes.map((s, i) => {
+    const cutWidth = s.size + MASK_PAD / (2 * place.scale);
+    return buildStrokeOutline(s, curves[i], outlineOptions, cutWidth).shapes;
+  });
+  const masks: string[] = [];
+  const outlines = pieces.map((ps, i) =>
+    ps.map((p) => {
+      const shapes = [{ ...p, nodes: p.nodes.map(placeNode(place)) }];
+      return writeOutline({ shapes, tolerance: curves[i].tolerance * place.scale }, decimals[i]);
+    }),
+  );
+  // ids differ between drawings on one page
+  const prefix = `m${hash(outlines.flat().join(""))}-`;
+  function brush(i: number, own: string[]): string[] {
+    const curve = curves[i];
+    const ends = nodeFractions(curve.nodes);
+    const keys = cycleKeys(i);
+    const maskPaint = [
+      `stroke="white"`,
+      `stroke-width="${num(strokes[i].size * place.scale + MASK_PAD)}"`,
+    ];
+    return pieces[i].map((p, j) => {
+      const d = outlines[i][j];
+      if (method === null) return element("path", [`d="${d}"`, ...own]);
+      const id = prefix + masks.length;
+      // one piece draws as the stroke does
+      const share = pieces[i].length === 1 ? keys : pieceKeys(keys, ends[p.from], ends[p.to]);
+      const nodes = curve.nodes.slice(p.from, p.to + 1);
+      masks.push(element("mask", [`id="${id}"`], [line(i, nodes, share, maskPaint)]));
+      return element("path", [`d="${d}"`, ...own, `mask="url(#${id})"`]);
+    });
+  }
+
+  const draw = (i: number, own: string[]) =>
+    strokes[i].brush === "pen" ? [line(i, curves[i].nodes, cycleKeys(i), own)] : brush(i, own);
+
   // group neighbors painted alike
   // others would change the paint order
   const color = (s: Stroke) => o.colors[s.color] ?? s.color;
-  const paint = (s: Stroke) => [
-    `stroke="${color(s)}"`,
-    `stroke-width="${num(s.size * place.scale)}"`,
-  ];
+  const paint = (s: Stroke) =>
+    s.brush === "pen"
+      ? [`stroke="${color(s)}"`, `stroke-width="${num(s.size * place.scale)}"`]
+      : [`fill="${color(s)}"`];
   const runs: number[][] = [];
   strokes.forEach((stroke, i) => {
     const run = runs[runs.length - 1];
     if (run !== undefined && paint(strokes[run[0]]).join() === paint(stroke).join()) run.push(i);
     else runs.push([i]);
   });
-  const body = runs.map((run) =>
-    run.length === 1
-      ? path(run[0], paint(strokes[run[0]]))
-      : element(
-          "g",
-          paint(strokes[run[0]]),
-          run.map((i) => path(i, [])),
-        ),
-  );
+  const body = runs.flatMap((run) => {
+    const own = paint(strokes[run[0]]);
+    if (run.length === 1 && pieces[run[0]].length <= 1) return draw(run[0], own);
+    return [
+      element(
+        "g",
+        own,
+        run.flatMap((i) => draw(i, [])),
+      ),
+    ];
+  });
+  const defs = masks.length > 0 ? [element("defs", [], masks)] : [];
 
   // SMIL has no backwards fill
   // so paths would show during the delay
@@ -183,7 +237,7 @@ export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOp
       ...head(still, scheme),
       ...backdrop.map((e) => e.replace(/^/gm, "  ")),
       `  <g fill="none" stroke-linecap="round" stroke-linejoin="round">`,
-      ...[...hide, ...body].map((e) => e.replace(/^/gm, "    ")),
+      ...[...hide, ...defs, ...body].map((e) => e.replace(/^/gm, "    ")),
       "  </g>",
       "</svg>",
       "",
@@ -200,18 +254,21 @@ export function exportSvg(strokes: Stroke[], fitted: FittedStroke[], o: ExportOp
 }
 
 // CSS overrides the attributes it selects
+// the pen strokes, the brush fills
 // colors exported alike share the first one's rule
 function darkRules(strokes: Stroke[], o: ExportOptions, dark: DarkColors): string[] {
   const rules: string[] = [];
   if (dark.background !== o.background)
     rules.push("rect {", `  fill: ${dark.background ?? "none"};`, "}");
   const done = new Set<string>();
-  for (const drawn of new Set(strokes.map((s) => s.color))) {
-    const lightColor = o.colors[drawn] ?? drawn;
-    const darkColor = dark.colors[drawn] ?? lightColor;
-    if (done.has(lightColor) || darkColor === lightColor) continue;
-    done.add(lightColor);
-    rules.push(`[stroke="${lightColor}"] {`, `  stroke: ${darkColor};`, "}");
+  for (const { brush, color } of strokes) {
+    const paint = brush === "pen" ? "stroke" : "fill";
+    const lightColor = o.colors[color] ?? color;
+    const darkColor = dark.colors[color] ?? lightColor;
+    const key = `${paint} ${lightColor}`;
+    if (done.has(key) || darkColor === lightColor) continue;
+    done.add(key);
+    rules.push(`[${paint}="${lightColor}"] {`, `  ${paint}: ${darkColor};`, "}");
   }
   return rules;
 }
@@ -252,12 +309,12 @@ const media = (query: string, rules: string[]) =>
 export type Box = { left: number; top: number; width: number; height: number };
 
 // drawing px, with the stroke width
-export function inkBounds(strokes: Stroke[], fitted: FittedStroke[]): Box {
+export function inkBounds(strokes: Stroke[], curves: Curve[]): Box {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  fitted.forEach(({ nodes }, i) => {
+  curves.forEach(({ nodes }, i) => {
     const half = strokes[i].size / 2;
     // a curve stays within its control points
     for (const n of nodes) {
@@ -281,8 +338,8 @@ export function inkBounds(strokes: Stroke[], fitted: FittedStroke[]): Box {
 type Placement = { scale: number; dx: number; dy: number };
 
 // largest that fits inside the margin, centered
-function placement(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions): Placement {
-  const ink = inkBounds(strokes, fitted);
+function placement(strokes: Stroke[], curves: Curve[], o: ExportOptions): Placement {
+  const ink = inkBounds(strokes, curves);
   // a wide margin or empty drawing
   // would divide by 0
   const scale = Math.min(
@@ -313,14 +370,14 @@ type Timing = {
   playTime: number;
 };
 
-function timing(strokes: Stroke[], fitted: FittedStroke[], o: ExportOptions): Timing {
+function timing(strokes: Stroke[], curves: Curve[], o: ExportOptions): Timing {
   // real ms to drawing time
   const offsets = pauseOffsets(strokes, o.maxPause * o.speed);
   const starts = strokes.map((s, i) => Math.round(strokeStart(s) - offsets[i]));
   const durations = strokes.map((s) => Math.max(1, Math.round(strokeEnd(s) - strokeStart(s))));
   const tolerance = o.timingTolerance === "constant" ? Infinity : o.timingTolerance * o.speed;
-  const keys = fitted.map((f, i) =>
-    strokeKeys(f.nodes, strokeStart(strokes[i]), durations[i], tolerance),
+  const keys = curves.map((c, i) =>
+    strokeKeys(c.nodes, strokeStart(strokes[i]), durations[i], tolerance),
   );
   const drawn = Math.max(1, ...starts.map((start, i) => start + durations[i]));
   const loop = o.play === "loop";
@@ -360,11 +417,67 @@ function strokeKeys(nodes: CubicNode[], start: number, duration: number, toleran
 
 type P = [number, number];
 
+// a piece's share of a stroke's keys
+// `a`, `b`: where it starts and ends, as fractions
+// of the stroke, from nodeFractions
+function pieceKeys(keys: ArcKey[], a: number, b: number): ArcKey[] {
+  const share = (s: number) =>
+    b > a ? Math.min(1, Math.max(0, (s - a) / (b - a))) : s > a ? 1 : 0;
+  const out: ArcKey[] = [];
+  keys.forEach((k, i) => {
+    const prev = keys[i - 1];
+    // a key where the stroke passes each end
+    if (prev !== undefined && prev.s !== k.s) {
+      const passed = [a, b]
+        .map((e) => (e - prev.s) / (k.s - prev.s))
+        .filter((u) => u > 0 && u < 1)
+        .sort((u, v) => u - v);
+      for (const u of passed) {
+        out.push({ t: prev.t + u * (k.t - prev.t), s: share(prev.s + u * (k.s - prev.s)) });
+      }
+    }
+    out.push({ t: k.t, s: share(k.s) });
+  });
+  // a run of equal keys needs only its ends
+  return out.filter((k, i) => !(out[i - 1]?.s === k.s && out[i + 1]?.s === k.s));
+}
+
+// how far along the stroke each node is, 0 to 1
+function nodeFractions(nodes: CubicNode[]): number[] {
+  const at = nodeArcs(nodes);
+  const total = at[at.length - 1];
+  // a dot has no length
+  return at.map((s) => (total > 0 ? s / total : 0));
+}
+
+// FNV-1a, in base 36
+function hash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
+const placeNode =
+  ({ scale, dx, dy }: Placement) =>
+  <T extends OutlineNode>(n: T): T => ({
+    ...n,
+    x: n.x * scale + dx,
+    y: n.y * scale + dy,
+    c1x: n.c1x * scale + dx,
+    c1y: n.c1y * scale + dy,
+    c2x: n.c2x * scale + dx,
+    c2y: n.c2y * scale + dy,
+  });
+
 // output px
 // length is of the rounded path
-function pathData({ nodes }: FittedStroke, digits: number, place: Placement) {
+function pathData(
+  { nodes, tolerance }: { nodes: CubicNode[]; tolerance: number },
+  decimals: number,
+  place: Placement,
+) {
   const { scale, dx, dy } = place;
-  const k = Math.pow(10, digits);
+  const k = Math.pow(10, decimals);
   const at = (x: number, y: number): P => [
     Math.round((x * scale + dx) * k) / k,
     Math.round((y * scale + dy) * k) / k,
@@ -373,7 +486,7 @@ function pathData({ nodes }: FittedStroke, digits: number, place: Placement) {
   // round caps draw the dot
   if (nodes.length === 1) {
     const [x, y] = at(nodes[0].x, nodes[0].y);
-    return { d: `m${x} ${y}h.01`, length: 0.01 };
+    return { d: `M${x} ${y}h.01`, length: 0.01 };
   }
   let length = 0;
   for (let j = 1; j < nodes.length; j++) {
@@ -381,16 +494,8 @@ function pathData({ nodes }: FittedStroke, digits: number, place: Placement) {
     const b = nodes[j];
     length += cubicLength(at(a.x, a.y), at(a.c1x, a.c1y), at(a.c2x, a.c2y), at(b.x, b.y));
   }
-  const placed = nodes.map((n) => ({
-    ...n,
-    x: n.x * scale + dx,
-    y: n.y * scale + dy,
-    c1x: n.c1x * scale + dx,
-    c1y: n.c1y * scale + dy,
-    c2x: n.c2x * scale + dx,
-    c2y: n.c2y * scale + dy,
-  }));
-  return { d: fitPath(placed, digits), length };
+  const placed = { nodes: nodes.map(placeNode(place)), tolerance: tolerance * scale };
+  return { d: writeCurve(placed, decimals), length };
 }
 
 // every path plays the same keyframes
@@ -438,16 +543,17 @@ const fixed = (n: number, d: number) =>
     .replace(/\.$/, "");
 
 // read as f32 in Chromium and Firefox
-const MAX_DIGITS = 7;
+const MAX_DECIMALS = 7;
 const TIME_GRID = 0.2; // multiple of the timing tolerance
 const FINEST_TIME = 1; // ms, when the tolerance is 0 or "constant"
 
 // to split 1 into at least `steps` steps
-const decimals = (steps: number) => Math.min(MAX_DIGITS, Math.max(0, Math.ceil(Math.log10(steps))));
+const splitDecimals = (steps: number) =>
+  Math.min(MAX_DECIMALS, Math.max(0, Math.ceil(Math.log10(steps))));
 
-function keyTimeDigits(playTime: number, tolerance: number | "constant"): number {
+function keyTimeDecimals(playTime: number, tolerance: number | "constant"): number {
   const coarse = tolerance !== "constant" && tolerance > 0;
-  return decimals(playTime / (coarse ? TIME_GRID * tolerance : FINEST_TIME));
+  return splitDecimals(playTime / (coarse ? TIME_GRID * tolerance : FINEST_TIME));
 }
 
 // keys can round to the same text

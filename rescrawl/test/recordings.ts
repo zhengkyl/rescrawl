@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
-import type { Point3 } from "../src/math.ts";
+import type { Point } from "../src/math.ts";
 
-export type Recording = { name: string; zoom: number; strokes: Point3[][] };
+export type Recording = { name: string; zoom: number; strokes: Point[][] };
 
 const DATED = "2026-10-01T17-26-38-".length;
 
@@ -37,8 +37,8 @@ export const RECORDINGS: Recording[] = [
 ];
 
 // points that arrived together
-export function frames(points: Point3[]): Point3[][] {
-  const out: Point3[][] = [];
+export function frames(points: Point[]): Point[][] {
+  const out: Point[][] = [];
   for (const p of points) {
     const last = out[out.length - 1];
     if (last && last[0].t === p.t) last.push(p);

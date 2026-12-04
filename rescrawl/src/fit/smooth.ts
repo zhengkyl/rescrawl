@@ -1,10 +1,10 @@
-import { dist, type Point3 } from "../math.ts";
-import type { InkOptions } from "../options.ts";
+import { dist, type Point } from "../math.ts";
+import type { CurveOptions } from "../options.ts";
 
 export type Sample = {
   x: number;
   y: number;
-  p: number;
+  p?: number; // missing when the first point has none
   t: number;
   tOut: number;
   corner: boolean;
@@ -13,8 +13,8 @@ export type Sample = {
 };
 
 export function toSmoothSamples(
-  points: Point3[],
-  o: InkOptions,
+  points: Point[],
+  o: CurveOptions,
 ): { samples: Sample[]; fixedIndex: number } {
   const n = points.length;
   const W = o.smoothWindow;
@@ -22,7 +22,8 @@ export function toSmoothSamples(
   const s = new Float64Array(n);
   for (let i = 1; i < n; i++) s[i] = s[i - 1] + dist(points[i - 1], points[i]);
 
-  // optional fields
+  // the first point decides for the stroke
+  const hasPressure = points[0].p !== undefined;
   const pressure = points.map((p) => p.p ?? 0);
 
   // there are 0 and negative timesteps, but sample order is correct
@@ -33,7 +34,7 @@ export function toSmoothSamples(
     {
       x: p0.x,
       y: p0.y,
-      p: pressure[0],
+      p: p0.p,
       t: maxT,
       tOut: maxT,
       s: 0,
@@ -74,7 +75,7 @@ export function toSmoothSamples(
     const next = {
       x: x / sum,
       y: y / sum,
-      p: p / sum,
+      p: hasPressure ? p / sum : undefined,
       t: maxT,
       tOut: maxT,
       corner: false,

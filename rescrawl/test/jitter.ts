@@ -1,19 +1,17 @@
 import { getStroke } from "perfect-freehand";
-import { Centerline } from "../src/centerline/Centerline.ts";
-import type { CubicNode } from "../src/centerline/fit.ts";
-import { Ink } from "../src/Ink.ts";
-import type { Point3 } from "../src/math.ts";
-import { INK_DEFAULTS, resolveOptions } from "../src/options.ts";
-import type { OutlineNode } from "../src/brush/outline.ts";
-import { OutlineBrush } from "../src/brush/OutlineBrush.ts";
+import type { CubicNode } from "../src/fit/cubics.ts";
+import { type Curve, fitCurve } from "../src/fit/curve.ts";
+import type { Point } from "../src/math.ts";
+import { OUTLINE_DEFAULTS } from "../src/options.ts";
+import { buildOutline, type OutlineNode } from "../src/outline/outline.ts";
 import { frames, RECORDINGS } from "./recordings.ts";
 
 // closed polygons as flat x, y pairs, in drawing px
 type Shape = number[][];
 
-type Renderer = { name: string; draw: (frames: Point3[][], zoom: number) => Shape[] };
+type Renderer = { name: string; draw: (frames: Point[][], zoom: number) => Shape[] };
 
-const WIDTH = INK_DEFAULTS.width;
+const WIDTH = OUTLINE_DEFAULTS.width;
 
 function flatten(pieces: OutlineNode[][], zoom: number): Shape {
   return pieces.map((cs) => {
@@ -44,16 +42,20 @@ function rescrawl(name: string, thinnest: number): Renderer {
   return {
     name,
     draw(fs, zoom) {
-      const ink = new Ink(OutlineBrush, { width: WIDTH, thinnest, zoom });
-      const pen = ink.brush as OutlineBrush;
+      const shape = (curve: Curve) =>
+        flatten(
+          buildOutline(curve, { width: WIDTH, thinnest }).shapes.map((s) => s.nodes),
+          zoom,
+        );
+      let curve: Curve | undefined;
+      const points: Point[] = [];
       const out: Shape[] = [];
       for (const f of fs) {
-        for (const p of f) ink.update(p);
-        ink.draw(f[0].t);
-        out.push(flatten(pen.outline.pieces, zoom));
+        points.push(...f);
+        curve = fitCurve(points, { zoom, now: f[0].t }, curve);
+        out.push(shape(curve));
       }
-      ink.end();
-      out.push(flatten(pen.outline.pieces, zoom));
+      out.push(shape(fitCurve(points, { zoom }, curve)));
       return out;
     },
   };
@@ -107,13 +109,16 @@ function svgStroke(name: string, width: number): Renderer {
   return {
     name,
     draw(fs, zoom) {
-      const line = new Centerline([], resolveOptions({ zoom }));
+      let curve: Curve | undefined;
+      const points: Point[] = [];
       const out: Shape[] = [];
       for (const f of fs) {
-        for (const p of f) line.update(p);
-        out.push(strokeShape(line.fit(f[0].t).nodes, width / 2, zoom));
+        points.push(...f);
+        curve = fitCurve(points, { zoom, now: f[0].t }, curve);
+        out.push(strokeShape(curve.nodes, width / 2, zoom));
       }
-      out.push(strokeShape(line.end().nodes, width / 2, zoom));
+      curve = fitCurve(points, { zoom }, curve);
+      out.push(strokeShape(curve.nodes, width / 2, zoom));
       return out;
     },
   };
@@ -124,7 +129,7 @@ function perfectFreehand(name: string, thinning: number): Renderer {
   return {
     name,
     draw(fs, _zoom) {
-      const pts: Point3[] = [];
+      const pts: Point[] = [];
       const shape = (last: boolean) => [
         getStroke(pts, { size: WIDTH, thinning, last }).flatMap((p) => [p[0], p[1]]),
       ];
@@ -147,7 +152,7 @@ class Raster {
   private h: number;
   stride: number;
 
-  constructor(raw: Point3[], zoom: number) {
+  constructor(raw: Point[], zoom: number) {
     const pad = 16;
     let x0 = Infinity;
     let y0 = Infinity;
@@ -167,7 +172,7 @@ class Raster {
     this.stride = Math.ceil(this.w / 32);
   }
 
-  at(p: Point3): [number, number] {
+  at(p: Point): [number, number] {
     return [(p.x - this.x0) * this.zoom, (p.y - this.y0) * this.zoom];
   }
 
@@ -292,7 +297,7 @@ function minusFar(
   return n;
 }
 
-function measure(render: Renderer, raw: Point3[], zoom: number, tally: Tally) {
+function measure(render: Renderer, raw: Point[], zoom: number, tally: Tally) {
   const raster = new Raster(raw, zoom);
   const fs = frames(raw);
   const t = performance.now();
@@ -330,7 +335,7 @@ const renderers: Renderer[] = [
   perfectFreehand("perfect-freehand, one width", 0),
   svgStroke("rescrawl, svg stroke", WIDTH),
   rescrawl("rescrawl, fixed width", 1),
-  rescrawl("rescrawl", INK_DEFAULTS.thinnest),
+  rescrawl("rescrawl", OUTLINE_DEFAULTS.thinnest),
 ];
 
 const empty = (): Tally => ({
@@ -398,7 +403,7 @@ console.log(
   let bend = 0;
   for (const set of RECORDINGS) {
     for (const raw of set.strokes) {
-      const ns = new Centerline([...raw], resolveOptions({ zoom: set.zoom })).end().nodes;
+      const ns = fitCurve(raw, { zoom: set.zoom }).nodes;
       segments += Math.max(0, ns.length - 1);
       for (let k = 0; k + 1 < ns.length; k++) {
         const a = ns[k];

@@ -1,11 +1,11 @@
 import { lerp } from "../math.ts";
-import type { InkOptions } from "../options.ts";
+import type { CurveOptions } from "../options.ts";
 import type { Sample } from "./smooth.ts";
 
 // Firefox on Windows uses coarse system clock 64Hz(15.6ms)
 // "sometimes" we get multiple samples from one clock frame
 // Chrome uses sub-millisecond clock, so not an issue there
-export function retimeDuplicateTimestamps(samples: Sample[], o: InkOptions) {
+export function retimeDuplicateTimestamps(samples: Sample[], o: CurveOptions) {
   let start = 0;
   while (start < samples.length) {
     const tEnd = samples[start].t;

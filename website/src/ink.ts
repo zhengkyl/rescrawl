@@ -1,53 +1,48 @@
 import {
-  type CubicNode,
-  Ink,
-  INK_DEFAULTS,
-  type InkOptions,
-  LineBrush,
-  OutlineBrush,
-  type Paint,
+  buildOutline,
+  CURVE_DEFAULTS,
+  type Curve,
+  type CurveOptions,
+  fitCurve,
+  type Outline,
+  OUTLINE_DEFAULTS,
+  type OutlineOptions,
+  writeCurve,
+  writeOutline,
 } from "rescrawl";
 import { savedSignal } from "./storage";
 import type { Stroke } from "./stroke";
 
-export { INK_DEFAULTS, type InkOptions } from "rescrawl";
+// zoom and width come from each stroke
+export type CurveKnobs = Omit<CurveOptions, "zoom">;
+export type OutlineKnobs = Omit<OutlineOptions, "width">;
+const { zoom: _zoom, ...curveDefaults } = CURVE_DEFAULTS;
+const { width: _width, ...outlineDefaults } = OUTLINE_DEFAULTS;
 
 // bump when a knob's meaning changes
-export const inkOptions = savedSignal<InkOptions>("rescrawl-ink-8", INK_DEFAULTS);
+export const curveKnobs = savedSignal<CurveKnobs>("rescrawl-curve-1", curveDefaults);
+export const outlineKnobs = savedSignal<OutlineKnobs>("rescrawl-outline-1", outlineDefaults);
 
-export type Drawn = { paths: string[]; paint: Paint; color: string };
-
-export class StrokeInk {
-  private stroke: Stroke;
-  private ink: Ink;
-  private fed = 0;
-
-  constructor(stroke: Stroke, options: InkOptions) {
-    this.stroke = stroke;
-    const Brush = stroke.brush === "pen" ? LineBrush : OutlineBrush;
-    this.ink = new Ink(Brush, { ...options, zoom: stroke.zoom, width: stroke.size });
-  }
-
-  get nodes(): CubicNode[] {
-    return this.ink.fit.nodes;
-  }
-
-  // the pen still down at t
-  at(t: number): Drawn {
-    const pts = this.stroke.points;
-    while (this.fed < pts.length && pts[this.fed].t <= t) this.ink.update(pts[this.fed++]);
-    return { paths: this.ink.draw(t).paths, paint: this.ink.brush.paint, color: this.stroke.color };
-  }
-
-  whole(): Drawn {
-    const pts = this.stroke.points;
-    while (this.fed < pts.length) this.ink.update(pts[this.fed++]);
-    return { paths: this.ink.end().paths, paint: this.ink.brush.paint, color: this.stroke.color };
-  }
+// now: the pen is still down
+// prev: this stroke's last curve, to skip work
+export function fitStroke(stroke: Stroke, options: CurveKnobs, prev?: Curve, now?: number) {
+  return fitCurve(stroke.points, { ...options, zoom: stroke.zoom, now }, prev);
 }
 
-export function fitNodes(stroke: Stroke, options: InkOptions): CubicNode[] {
-  const ink = new StrokeInk(stroke, options);
-  ink.whole();
-  return ink.nodes;
+// none for the pen
+// `cutWidth`: cut for masks that wide
+export function buildStrokeOutline(
+  stroke: Stroke,
+  curve: Curve,
+  options: OutlineKnobs,
+  cutWidth?: number,
+): Outline {
+  if (stroke.brush === "pen") return { shapes: [], tolerance: curve.tolerance };
+  return buildOutline(curve, { ...options, width: stroke.size }, cutWidth);
+}
+
+// the pen strokes it, a brush fills it
+export function writeStroke(stroke: Stroke, curve: Curve, options: OutlineKnobs): string {
+  if (stroke.brush === "pen") return writeCurve(curve);
+  return writeOutline(buildStrokeOutline(stroke, curve, options));
 }

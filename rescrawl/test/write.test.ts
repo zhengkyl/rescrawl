@@ -1,22 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LineBrush } from "../src/brush/LineBrush.ts";
-import { Ink } from "../src/Ink.ts";
-import { fitPath, gridDigits } from "../src/svg.ts";
+import { fitCurve } from "../src/fit/curve.ts";
+import { decimalsFor, writeCurve } from "../src/write.ts";
 import { RECORDINGS } from "./recordings.ts";
 
 test("the grid is a fifth of the tolerance or just finer", () => {
   for (const tolerance of [0.005, 0.05, 0.3, 0.5, 1, 7, 10, 40, 1000]) {
-    const digits = gridDigits(tolerance);
-    const step = 10 ** -digits;
+    const decimals = decimalsFor(tolerance);
+    const step = 10 ** -decimals;
     assert.ok(step <= tolerance / 5, `${tolerance}: step ${step}`);
-    if (digits > 0) assert.ok(step * 10 > tolerance / 5, `${tolerance}: step ${step} too fine`);
+    if (decimals > 0) assert.ok(step * 10 > tolerance / 5, `${tolerance}: step ${step} too fine`);
   }
 });
 
-// reads "m x y c …", relative
+// reads "M x y c …", relative after the start
 function readPath(d: string): [number, number][] {
-  assert.match(d, /^m[^a-z]+c[^a-z]+$/);
+  assert.match(d, /^M[^a-z]+c[^a-z]+$/);
   const numbers = d.match(/-?(\d*\.\d+|\d+)/g)!.map(Number);
   let x = numbers[0];
   let y = numbers[1];
@@ -32,23 +31,21 @@ function readPath(d: string): [number, number][] {
 test("a path reads back within half a grid step", () => {
   for (const { name, zoom, strokes } of RECORDINGS) {
     for (const stroke of strokes) {
-      const ink = new Ink(LineBrush, { zoom });
-      for (const p of stroke) ink.update(p);
-      ink.end();
-      const nodes = ink.fit.nodes;
+      const curve = fitCurve(stroke, { zoom });
+      const { nodes } = curve;
       if (nodes.length === 1) continue; // a dot
       const want = nodes.flatMap((a, i) => {
         const b = nodes[i + 1];
         const start = [a.x, a.y];
         return b === undefined ? [start] : [start, [a.c1x, a.c1y], [a.c2x, a.c2y]];
       });
-      for (const digits of [0, 1, 3]) {
-        const got = readPath(fitPath(nodes, digits));
-        const half = 10 ** -digits / 2 + 1e-9;
-        assert.equal(got.length, want.length, `${name}, ${digits} digits`);
+      for (const decimals of [0, 1, 3]) {
+        const got = readPath(writeCurve(curve, decimals));
+        const half = 10 ** -decimals / 2 + 1e-9;
+        assert.equal(got.length, want.length, `${name}, ${decimals} decimals`);
         got.forEach(([x, y], i) => {
           const off = Math.max(Math.abs(x - want[i][0]), Math.abs(y - want[i][1]));
-          assert.ok(off <= half, `${name}, ${digits} digits: point ${i} is ${off} off`);
+          assert.ok(off <= half, `${name}, ${decimals} decimals: point ${i} is ${off} off`);
         });
       }
     }

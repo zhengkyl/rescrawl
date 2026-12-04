@@ -8,12 +8,11 @@ import {
   darkBackground,
   darkStroke,
   exportSvg,
-  fitStrokes,
   inkBounds,
 } from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { download } from "../download";
-import { inkOptions } from "../ink";
+import { curveKnobs, fitStroke, outlineKnobs } from "../ink";
 import { savedSignal } from "../storage";
 import { useStrokes } from "../strokeStore";
 import { Segmented, Slider, Switch } from "./Controls";
@@ -69,7 +68,8 @@ function TimeSlider({
 
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { selected } = useApp();
-  const options = inkOptions.value;
+  const curveOptions = curveKnobs.value;
+  const outlineOptions = outlineKnobs.value;
   const store = useStrokes();
   const all = store.strokes.value;
   const ref = useRef<HTMLDialogElement>(null);
@@ -114,19 +114,23 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const computed =
     dark?.background === computedDark.darkBackground &&
     drawnColors.every((c) => dark.colors[c] === computedDark.dark[c]);
-  const fitted = useMemo(
-    () => (open ? fitStrokes(strokes, options) : null),
-    [open, strokes, options],
+  // fitting is slow, so it happens once per open
+  // a finished stroke needs no settle time, and
+  // without one the fit makes fewer segments
+  const curves = useMemo(
+    () =>
+      open ? strokes.map((s) => fitStroke(s, { ...curveOptions, settleTime: Infinity })) : null,
+    [open, strokes, curveOptions],
   );
-  const ink = useMemo(() => (fitted ? inkBounds(strokes, fitted) : null), [fitted]);
+  const ink = useMemo(() => (curves ? inkBounds(strokes, curves) : null), [curves]);
   const out = size ?? {
     width: Math.max(1, Math.ceil(ink?.width ?? 0)),
     height: Math.max(1, Math.ceil(ink?.height ?? 0)),
   };
   const exported = useMemo(() => {
-    if (fitted === null) return null;
+    if (curves === null) return null;
     const { width, height } = out;
-    return exportSvg(strokes, fitted, {
+    return exportSvg(strokes, curves, outlineOptions, {
       ...settings.value,
       width,
       height,
@@ -136,7 +140,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       dark,
       precision,
     });
-  }, [fitted, settings.value, overrides.value, dark, out.width, out.height]);
+  }, [curves, outlineOptions, settings.value, overrides.value, dark, out.width, out.height]);
   const finest = exported?.finest ?? 0;
   const code = useMemo(() => (exported ? highlight(exported.svg) : null), [exported]);
   const gzipped = useGzipBytes(exported?.svg ?? "");

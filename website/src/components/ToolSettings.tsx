@@ -1,10 +1,11 @@
+import { OUTLINE_DEFAULTS } from "rescrawl";
 import type { Tool } from "../context";
-import { inkOptions } from "../ink";
+import { type OutlineKnobs, outlineKnobs } from "../ink";
 import { BrushControls } from "./Brushes";
 import { Switch } from "./Controls";
 import { type Knob, Knobs, KnobSliders, ResetKnobs } from "./Knobs";
 
-const BRUSH_KNOBS: Knob[] = [
+const BRUSH_KNOBS: Knob<OutlineKnobs>[] = [
   { key: "thinnest", label: "Thinnest (of size)", min: 0.05, max: 1, step: 0.05 },
   { key: "thinSpeed", label: "Thin speed (screen px/ms)", min: 0.05, max: 4, step: 0.05 },
   { key: "widthLag", label: "Width lag (ms)", min: 2, max: 300, step: 1 },
@@ -17,13 +18,17 @@ export function ToolSettings({ tool }: { tool: Tool }) {
         <BrushControls brush="brush" />
         <Switch
           label="Pen pressure"
-          on={inkOptions.value.pressure === "auto"}
+          on={outlineKnobs.value.pressure === "auto"}
           onChange={(on) => {
-            inkOptions.value = { ...inkOptions.value, pressure: on ? "auto" : "speed" };
+            outlineKnobs.value = { ...outlineKnobs.value, pressure: on ? "auto" : "speed" };
           }}
         />
-        <KnobSliders knobs={BRUSH_KNOBS} />
-        <ResetKnobs keys={["pressure", ...BRUSH_KNOBS.map((k) => k.key)]} />
+        <KnobSliders values={outlineKnobs} knobs={BRUSH_KNOBS} />
+        <ResetKnobs
+          values={outlineKnobs}
+          defaults={OUTLINE_DEFAULTS}
+          keys={["pressure", ...BRUSH_KNOBS.map((k) => k.key)]}
+        />
       </>
     );
   }

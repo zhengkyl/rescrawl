@@ -14,7 +14,7 @@ export type CubicNode = {
   c2y: number;
 };
 
-export type CenterlineFit = {
+export type CubicFit = {
   samples: Sample[];
   nodes: CubicNode[];
   settled: number;
@@ -40,8 +40,8 @@ export function fitCubics(
   samples: Sample[],
   o: { tolerance: number; refitRounds: number; settleTime: number },
   stableIndex: number,
-  prev: CenterlineFit,
-): CenterlineFit {
+  prev: CubicFit,
+): CubicFit {
   // the first unsettled node starts at the first sample placed at it
   let resume = 0;
   while (resume < prev.samples.length && prev.samples[resume].at !== prev.settled) resume++;

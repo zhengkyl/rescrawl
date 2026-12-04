@@ -1,17 +1,19 @@
-import { INK_DEFAULTS, inkOptions, type InkOptions } from "../ink";
+import type { Signal } from "@preact/signals";
+import { CURVE_DEFAULTS } from "rescrawl";
+import { type CurveKnobs, curveKnobs } from "../ink";
 import { Slider } from "./Controls";
 
 type NumberKeys<T> = { [K in keyof T]-?: T[K] extends number ? K : never }[keyof T];
 
-export type Knob = {
-  key: NumberKeys<InkOptions>;
+export type Knob<T> = {
+  key: NumberKeys<T>;
   label: string;
   min: number;
   max: number;
   step: number;
 };
 
-const KNOB_SECTIONS: { label: string; knobs: Knob[] }[] = [
+const KNOB_SECTIONS: { label: string; knobs: Knob<CurveKnobs>[] }[] = [
   {
     label: "Centerline",
     knobs: [
@@ -34,7 +36,7 @@ const KNOB_SECTIONS: { label: string; knobs: Knob[] }[] = [
   },
 ];
 
-export function KnobSliders({ knobs }: { knobs: Knob[] }) {
+export function KnobSliders<T>({ values, knobs }: { values: Signal<T>; knobs: Knob<T>[] }) {
   return (
     <>
       {knobs.map((k) => (
@@ -44,21 +46,30 @@ export function KnobSliders({ knobs }: { knobs: Knob[] }) {
           min={k.min}
           max={k.max}
           step={k.step}
-          value={inkOptions.value[k.key]}
-          onInput={(v) => (inkOptions.value = { ...inkOptions.value, [k.key]: v })}
+          // a number, as NumberKeys picks them
+          value={values.value[k.key] as number}
+          onInput={(v) => (values.value = { ...values.value, [k.key]: v })}
         />
       ))}
     </>
   );
 }
 
-export function ResetKnobs({ keys }: { keys: (keyof InkOptions)[] }) {
+export function ResetKnobs<T>({
+  values,
+  defaults,
+  keys,
+}: {
+  values: Signal<T>;
+  defaults: T;
+  keys: (keyof T)[];
+}) {
   return (
     <button
       class="reset"
       onClick={() => {
-        const defaults = Object.fromEntries(keys.map((k) => [k, INK_DEFAULTS[k]]));
-        inkOptions.value = { ...inkOptions.value, ...defaults };
+        const reset = Object.fromEntries(keys.map((k) => [k, defaults[k]]));
+        values.value = { ...values.value, ...reset };
       }}
     >
       Reset
@@ -73,10 +84,14 @@ export function Knobs() {
       {KNOB_SECTIONS.map((section) => (
         <section key={section.label}>
           <h2>{section.label}</h2>
-          <KnobSliders knobs={section.knobs} />
+          <KnobSliders values={curveKnobs} knobs={section.knobs} />
         </section>
       ))}
-      <ResetKnobs keys={KNOB_SECTIONS.flatMap((s) => s.knobs.map((k) => k.key))} />
+      <ResetKnobs
+        values={curveKnobs}
+        defaults={CURVE_DEFAULTS}
+        keys={KNOB_SECTIONS.flatMap((s) => s.knobs.map((k) => k.key))}
+      />
     </>
   );
 }

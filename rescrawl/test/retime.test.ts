@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { retimeDuplicateTimestamps } from "../src/centerline/retime.ts";
-import { type Sample, toSmoothSamples } from "../src/centerline/smooth.ts";
-import { dist, type Point3 } from "../src/math.ts";
-import { INK_DEFAULTS, resolveOptions } from "../src/options.ts";
+import { retimeDuplicateTimestamps } from "../src/fit/retime.ts";
+import { type Sample, toSmoothSamples } from "../src/fit/smooth.ts";
+import { dist, type Point } from "../src/math.ts";
+import { CURVE_DEFAULTS, resolveCurveOptions } from "../src/options.ts";
 import { RECORDINGS } from "./recordings.ts";
 
 // nothing smoothed, only exact repeats folded
 // and every frame's end in reach
-const O = { ...INK_DEFAULTS, smoothWindow: 0, framePeriod: 16, minMove: 0, lookahead: Infinity };
+const O = { ...CURVE_DEFAULTS, smoothWindow: 0, framePeriod: 16, minMove: 0, lookahead: Infinity };
 
-const line = (ts: number[]): Point3[] => ts.map((t, i) => ({ x: i * 10, y: 0, t }));
+const line = (ts: number[]): Point[] => ts.map((t, i) => ({ x: i * 10, y: 0, t }));
 const xt = (pts: Sample[]) => pts.map((p) => [p.x, +p.t.toFixed(1), +p.tOut.toFixed(1)]);
-const run = (pts: Point3[], o: typeof O = O) => {
+const run = (pts: Point[], o: typeof O = O) => {
   const { samples } = toSmoothSamples(pts, o);
   retimeDuplicateTimestamps(samples, o);
   return samples;
@@ -30,7 +30,7 @@ describe("retime", () => {
         t: p.t,
         tOut: p.t,
         corner: false,
-        p: 0,
+        p: undefined,
         at: 0,
       })),
     );
@@ -138,7 +138,7 @@ describe("retime", () => {
   // and by one of a stamp that ran backwards
   test("recorded strokes", () => {
     for (const { name, zoom, strokes } of RECORDINGS) {
-      const o = resolveOptions({ zoom, smoothWindow: 0 });
+      const o = resolveCurveOptions({ zoom, smoothWindow: 0 });
       for (const raw of strokes) {
         const out = run(raw, o);
         out.forEach((s, i) => {

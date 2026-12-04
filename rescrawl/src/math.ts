@@ -1,11 +1,11 @@
-export type Point2 = { x: number; y: number };
-export type Point3 = { x: number; y: number; t: number; p?: number };
+type XY = { x: number; y: number };
+export type Point = { x: number; y: number; t: number; p?: number };
 
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export const clamp11 = (n: number) => (n < -1 ? -1 : n > 1 ? 1 : n);
 
 // Math.hypot is 3-4x slower
-export const dist = (a: Point2, b: Point2) => {
+export const dist = (a: XY, b: XY) => {
   const dx = a.x - b.x;
   const dy = a.y - b.y;
   return Math.sqrt(dx * dx + dy * dy);

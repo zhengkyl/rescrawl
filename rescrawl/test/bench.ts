@@ -1,6 +1,7 @@
-import { LineBrush } from "../src/brush/LineBrush.ts";
-import { OutlineBrush } from "../src/brush/OutlineBrush.ts";
-import { Ink } from "../src/Ink.ts";
+import { type Curve, fitCurve } from "../src/fit/curve.ts";
+import type { Point } from "../src/math.ts";
+import { buildOutline } from "../src/outline/outline.ts";
+import { writeCurve, writeOutline } from "../src/write.ts";
 import { frames, RECORDINGS } from "./recordings.ts";
 
 // ms per frame while drawing, as the app draws
@@ -13,17 +14,23 @@ const all = RECORDINGS.flatMap(({ name, zoom, strokes }) =>
   strokes.map((points) => ({ name, zoom, frames: frames(points) })),
 );
 
-for (const [brush, Brush] of Object.entries({ line: LineBrush, outline: OutlineBrush })) {
+const BRUSHES = {
+  curve: (c: Curve) => writeCurve(c),
+  outline: (c: Curve) => writeOutline(buildOutline(c)),
+};
+for (const [brush, draw] of Object.entries(BRUSHES)) {
   const times: number[] = [];
   let slowest = { ms: 0, name: "", frame: 0 };
   for (const stroke of all) {
     const runs: number[][] = stroke.frames.map(() => []);
     for (let run = 0; run < RUNS; run++) {
-      const ink = new Ink(Brush, { zoom: stroke.zoom });
+      let curve: Curve | undefined;
+      const points: Point[] = [];
       stroke.frames.forEach((frame, f) => {
+        points.push(...frame);
         const start = performance.now();
-        for (const p of frame) ink.update(p);
-        ink.draw(frame[0].t);
+        curve = fitCurve(points, { zoom: stroke.zoom, now: frame[0].t }, curve);
+        draw(curve);
         runs[f].push(performance.now() - start);
       });
     }

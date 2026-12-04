@@ -1,11 +1,17 @@
 import type { Signal } from "@preact/signals";
 import { useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { fitPath } from "rescrawl";
+import { type Curve, writeCurve } from "rescrawl";
 import { useApp } from "../context";
 import { type Box, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
-import type { Drawn, InkOptions } from "../ink";
-import { fitNodes, inkOptions, StrokeInk } from "../ink";
+import {
+  type CurveKnobs,
+  curveKnobs,
+  fitStroke,
+  type OutlineKnobs,
+  outlineKnobs,
+  writeStroke,
+} from "../ink";
 import { prefs } from "../prefs";
 import type { Brush, Stroke } from "../stroke";
 import { eventTime, timeNow } from "../stroke";
@@ -36,8 +42,6 @@ function textureFade(px: number): number {
   return c * c * (3 - 2 * c);
 }
 
-type InkCache = WeakMap<Stroke, Drawn>;
-
 type Action = {
   x: number;
   y: number;
@@ -45,7 +49,15 @@ type Action = {
   moved: boolean;
   closing: boolean; // "eaten" by closing something
 } & (
-  | { kind: "draw"; stroke: Stroke; ink: StrokeInk }
+  | {
+      kind: "draw";
+      stroke: Stroke;
+      // as the press found them
+      curveOptions: CurveKnobs;
+      outlineOptions: OutlineKnobs;
+      // the last frame's, to skip work
+      curve?: Curve;
+    }
   | { kind: "erase"; last: { x: number; y: number } }
   | { kind: "select"; from: { x: number; y: number }; add: boolean }
 );
@@ -58,40 +70,36 @@ function sameStrokes(a: Stroke[], b: Stroke[]): boolean {
 
 function InkBand({
   strokes,
-  inkOptions,
-  cache,
+  pathOf,
   erasing,
 }: {
   strokes: Stroke[];
-  inkOptions: InkOptions;
-  cache: InkCache;
+  pathOf: (s: Stroke) => string;
   erasing: Signal<Set<Stroke>>;
 }) {
   const faded = erasing.value;
   return (
     <g>
       {strokes.map((s, j) => {
-        let ink = cache.get(s);
-        if (ink === undefined) {
-          ink = new StrokeInk(s, inkOptions).whole();
-          cache.set(s, ink);
-        }
+        const d = pathOf(s);
         return faded.has(s) ? (
           <g key={j} opacity={ERASING_OPACITY}>
-            {drawInk(ink, j)}
+            {drawInk(s, d, j)}
           </g>
         ) : (
-          drawInk(ink, j)
+          drawInk(s, d, j)
         );
       })}
     </g>
   );
 }
 
+type Live = { stroke: Stroke; d: string };
+
 // separate, so each frame skips <Canvas>
-function LiveStroke({ ink }: { ink: Signal<Drawn | null> }) {
-  if (ink.value === null) return null;
-  return <g>{drawInk(ink.value, "live")}</g>;
+function LiveStroke({ live }: { live: Signal<Live | null> }) {
+  if (live.value === null) return null;
+  return <g>{drawInk(live.value.stroke, live.value.d, "live")}</g>;
 }
 
 function Ring({ cx, cy, r }: { cx: number | string; cy: number | string; r: number }) {
@@ -152,8 +160,9 @@ function Marquee({ box }: { box: Signal<Box | null> }) {
 }
 
 function Inspect({ stroke }: { stroke: Stroke }) {
-  const options = inkOptions.value;
-  const ns = useMemo(() => fitNodes(stroke, options), [stroke, options]);
+  const options = curveKnobs.value;
+  const curve = useMemo(() => fitStroke(stroke, options), [stroke, options]);
+  const ns = curve.nodes;
   const mark = (
     x: number,
     y: number,
@@ -169,7 +178,7 @@ function Inspect({ stroke }: { stroke: Stroke }) {
       vector-effect="non-scaling-stroke"
     />
   );
-  const line = (x1: number, y1: number, x2: number, y2: number) => (
+  const handle = (x1: number, y1: number, x2: number, y2: number) => (
     <path
       d={`M${x1} ${y1}L${x2} ${y2}`}
       stroke={HANDLE_COLOR}
@@ -180,7 +189,7 @@ function Inspect({ stroke }: { stroke: Stroke }) {
   return (
     <g>
       <path
-        d={fitPath(ns, 3)}
+        d={writeCurve(curve)}
         fill="none"
         stroke={CURVE_COLOR}
         stroke-width="1.5"
@@ -190,8 +199,8 @@ function Inspect({ stroke }: { stroke: Stroke }) {
         const a = ns[i];
         return (
           <g key={`h${i}`}>
-            {line(a.x, a.y, a.c1x, a.c1y)}
-            {line(b.x, b.y, a.c2x, a.c2y)}
+            {handle(a.x, a.y, a.c1x, a.c1y)}
+            {handle(b.x, b.y, a.c2x, a.c2y)}
             {mark(a.c1x, a.c1y, HANDLE_COLOR, 4.5)}
             {mark(a.c2x, a.c2y, HANDLE_COLOR, 4.5)}
           </g>
@@ -212,7 +221,7 @@ export function Canvas() {
 
   const action = useRef<Action | null>(null);
   const drawLoopRef = useRef<number | null>(null);
-  const liveInk = useSignal<Drawn | null>(null);
+  const live = useSignal<Live | null>(null);
   const marquee = useSignal<Box | null>(null);
   const erasing = useSignal<Set<Stroke>>(new Set());
   const hover = useSignal<{ x: number; y: number } | null>(null);
@@ -291,7 +300,8 @@ export function Canvas() {
       ...press,
       kind: "draw",
       stroke,
-      ink: new StrokeInk(stroke, inkOptions.value),
+      curveOptions: curveKnobs.value,
+      outlineOptions: outlineKnobs.value,
     };
     drawFrame();
   }
@@ -309,7 +319,7 @@ export function Canvas() {
     if (drawLoopRef.current !== null) cancelAnimationFrame(drawLoopRef.current);
     drawLoopRef.current = null;
     action.current = null;
-    liveInk.value = null;
+    live.value = null;
     marquee.value = null;
     if (erasing.peek().size > 0) erasing.value = new Set();
   }
@@ -337,7 +347,12 @@ export function Canvas() {
     if (a?.kind !== "draw") return;
     // no dot flash on a closing tap
     const maybeTap = a.closing && !a.moved && performance.now() - a.t0 < TAP_MS;
-    liveInk.value = maybeTap ? null : a.ink.at(timeNow());
+    if (maybeTap) {
+      live.value = null;
+    } else {
+      a.curve = fitStroke(a.stroke, a.curveOptions, a.curve, timeNow());
+      live.value = { stroke: a.stroke, d: writeStroke(a.stroke, a.curve, a.outlineOptions) };
+    }
     drawLoopRef.current = requestAnimationFrame(drawFrame);
   }
 
@@ -364,11 +379,13 @@ export function Canvas() {
     if (a.closing && !a.moved && e.timeStamp - a.t0 < TAP_MS) return;
     if (a.kind === "draw") {
       // end dwell
-      const { points } = a.stroke;
-      const last = points[points.length - 1];
-      points.push({ ...last, t: Math.max(eventTime(e), last.t) });
-      cache.set(a.stroke, a.ink.whole());
-      store.append(a.stroke);
+      const { stroke } = a;
+      const last = stroke.points[stroke.points.length - 1];
+      stroke.points.push({ ...last, t: Math.max(eventTime(e), last.t) });
+      const curve = fitStroke(stroke, a.curveOptions, a.curve);
+      curves.set(stroke, curve);
+      paths.set(stroke, writeStroke(stroke, curve, a.outlineOptions));
+      store.append(stroke);
       return;
     }
     if (e.type === "pointercancel") return;
@@ -396,8 +413,23 @@ export function Canvas() {
   }
 
   const strokes = store.strokes.value;
-  const options = inkOptions.value;
-  const cache = useMemo<InkCache>(() => new WeakMap(), [options]);
+  // an outline knob keeps the curves
+  const curveOptions = curveKnobs.value;
+  const outlineOptions = outlineKnobs.value;
+  const curves = useMemo(() => new WeakMap<Stroke, Curve>(), [curveOptions]);
+  const paths = useMemo(() => new WeakMap<Stroke, string>(), [curveOptions, outlineOptions]);
+  function pathOf(s: Stroke): string {
+    let d = paths.get(s);
+    if (d !== undefined) return d;
+    let curve = curves.get(s);
+    if (curve === undefined) {
+      curve = fitStroke(s, curveOptions);
+      curves.set(s, curve);
+    }
+    d = writeStroke(s, curve, outlineOptions);
+    paths.set(s, d);
+    return d;
+  }
 
   // a new stroke re-renders one band
   const bandsRef = useRef<Stroke[][]>([]);
@@ -427,9 +459,9 @@ export function Canvas() {
     >
       <g transform={view.transform}>
         {bands.map((band, i) => (
-          <InkBand key={i} strokes={band} inkOptions={options} cache={cache} erasing={erasing} />
+          <InkBand key={i} strokes={band} pathOf={pathOf} erasing={erasing} />
         ))}
-        <LiveStroke ink={liveInk} />
+        <LiveStroke live={live} />
         {selected.map((i) => (
           <Inspect key={i} stroke={strokes[i]} />
         ))}

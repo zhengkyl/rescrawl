@@ -1,23 +1,22 @@
-import type { CubicNode } from "./centerline/fit.ts";
-import type { OutlineNode } from "./brush/outline.ts";
+import type { Curve } from "./fit/curve.ts";
+import type { Outline } from "./outline/outline.ts";
 
-// coordinates are whole grid steps (10^-digits), so deltas don't drift
-class Pen {
+// coordinates are whole grid steps (10^-decimals)
+// so deltas don't drift
+class PathWriter {
   private out = "";
   private cmd = "";
   private x = 0;
   private y = 0;
-  private startX = 0;
-  private startY = 0;
   private sep = false;
   private dotted = false;
 
-  private digits: number;
+  private decimals: number;
   private k: number;
 
-  constructor(digits: number) {
-    this.digits = digits;
-    this.k = Math.pow(10, digits);
+  constructor(decimals: number) {
+    this.decimals = decimals;
+    this.k = Math.pow(10, decimals);
   }
 
   private word(cmd: string) {
@@ -33,7 +32,7 @@ class Pen {
     let frac = a - whole * this.k;
     let s = whole > 0 || frac === 0 ? String(whole) : "";
     if (frac > 0) {
-      let width = this.digits;
+      let width = this.decimals;
       while (frac % 10 === 0) {
         frac /= 10;
         width--;
@@ -58,12 +57,13 @@ class Pen {
     this.y = Math.round(y * this.k);
   }
 
+  // absolute, so paths can be joined
   moveTo(x: number, y: number) {
-    this.word("m");
+    this.word("M");
+    this.x = 0;
+    this.y = 0;
     this.point(x, y);
     this.move(x, y);
-    this.startX = this.x;
-    this.startY = this.y;
   }
 
   lineTo(x: number, y: number) {
@@ -81,12 +81,14 @@ class Pen {
     this.move(x, y);
   }
 
+  // drawn by a round cap
+  dot() {
+    this.word("h");
+    this.write(0);
+  }
+
   close() {
-    this.out += "z";
-    this.x = this.startX;
-    this.y = this.startY;
-    this.cmd = "";
-    this.sep = false;
+    this.word("z");
   }
 
   toString() {
@@ -96,38 +98,44 @@ class Pen {
 
 const GRID = 0.2; // multiple of tolerance
 
-export function gridDigits(tolerance: number): number {
+// rounding stays within a fifth of the tolerance
+export function decimalsFor(tolerance: number): number {
   return Math.max(0, Math.ceil(Math.log10(1 / (GRID * tolerance))));
 }
 
-export function fitPath(ns: CubicNode[], digits: number): string {
+// to stroke with round caps and joins
+export function writeCurve(
+  curve: Pick<Curve, "nodes" | "tolerance">,
+  decimals = decimalsFor(curve.tolerance),
+): string {
+  const ns = curve.nodes;
   if (ns.length === 0) return "";
-  const pen = new Pen(digits);
-  pen.moveTo(ns[0].x, ns[0].y);
-  // one node: a dot, drawn by its round cap
-  if (ns.length === 1) return pen.toString() + "h0";
+  const path = new PathWriter(decimals);
+  path.moveTo(ns[0].x, ns[0].y);
+  if (ns.length === 1) path.dot();
   for (let i = 1; i < ns.length; i++) {
     const a = ns[i - 1];
     const b = ns[i];
-    pen.curveTo(a.c1x, a.c1y, a.c2x, a.c2y, b.x, b.y);
+    path.curveTo(a.c1x, a.c1y, a.c2x, a.c2y, b.x, b.y);
   }
-  return pen.toString();
+  return path.toString();
 }
 
-export function outlineCubicPath(pieces: OutlineNode[][], digits: number): string {
-  const pen = new Pen(digits);
-  for (const cs of pieces) {
+// shapes joined, fill nonzero
+export function writeOutline(outline: Outline, decimals = decimalsFor(outline.tolerance)): string {
+  const path = new PathWriter(decimals);
+  for (const { nodes: cs } of outline.shapes) {
     const n = cs.length;
     if (n < 2) continue;
-    pen.moveTo(cs[0].x, cs[0].y);
+    path.moveTo(cs[0].x, cs[0].y);
     for (let i = 0; i < n; i++) {
       const a = cs[i];
       const b = cs[(i + 1) % n];
       // first handle on its own point: a straight stretch
-      if (a.c1x === a.x && a.c1y === a.y) pen.lineTo(b.x, b.y);
-      else pen.curveTo(a.c1x, a.c1y, a.c2x, a.c2y, b.x, b.y);
+      if (a.c1x === a.x && a.c1y === a.y) path.lineTo(b.x, b.y);
+      else path.curveTo(a.c1x, a.c1y, a.c2x, a.c2y, b.x, b.y);
     }
-    pen.close();
+    path.close();
   }
-  return pen.toString();
+  return path.toString();
 }

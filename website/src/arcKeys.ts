@@ -20,6 +20,17 @@ export function cubicLength(a: P, b: P, c: P, d: P, depth = 0): number {
   return cubicLength(a, ab, abc, m, depth + 1) + cubicLength(m, bcd, cd, d, depth + 1);
 }
 
+// arc length from the start to each node
+export function nodeArcs(ns: CubicNode[]): number[] {
+  const at = ns.length > 0 ? [0] : [];
+  for (let i = 1; i < ns.length; i++) {
+    const a = ns[i - 1];
+    const b = ns[i];
+    at.push(at[i - 1] + cubicLength([a.x, a.y], [a.c1x, a.c1y], [a.c2x, a.c2y], [b.x, b.y]));
+  }
+  return at;
+}
+
 // `t`: ms, `s`: arc length drawn by then
 export type ArcKey = { t: number; s: number };
 
@@ -27,19 +38,15 @@ export type ArcKey = { t: number; s: number };
 // and another where it left, after a dwell
 // neighbors' times can overlap, so keep them in order
 export function arcKeys(ns: CubicNode[]): ArcKey[] {
+  const arcs = nodeArcs(ns);
   const keys: ArcKey[] = [];
-  let s = 0;
   let t = -Infinity;
   ns.forEach((n, i) => {
-    if (i > 0) {
-      const a = ns[i - 1];
-      s += cubicLength([a.x, a.y], [a.c1x, a.c1y], [a.c2x, a.c2y], [n.x, n.y]);
-    }
     t = Math.max(t, n.tStart);
-    keys.push({ t, s });
+    keys.push({ t, s: arcs[i] });
     if (n.tEnd > t) {
       t = n.tEnd;
-      keys.push({ t, s });
+      keys.push({ t, s: arcs[i] });
     }
   });
   return keys;
