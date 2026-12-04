@@ -1,5 +1,5 @@
-import { batch, useComputed, useSignal } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { batch, useComputed, useSignal, useSignalEffect } from "@preact/signals";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { useStrokes } from "../strokeStore";
 import { type Stroke, strokesBounds } from "../stroke";
 
@@ -7,6 +7,7 @@ const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 10;
 const FIT_PAD = 40; // padding around fitted content
 const ANIMATE_MS = 300;
+const VIEW_KEY = "rescrawl-view-1";
 
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
@@ -14,13 +15,31 @@ type View = { panX: number; panY: number; zoom: number };
 
 const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
 
+// null when missing or broken
+function savedView(): View | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY)!);
+    const ok = [v?.panX, v?.panY, v?.zoom].every(Number.isFinite);
+    if (ok && v.zoom > 0) return { panX: v.panX, panY: v.panY, zoom: clampZoom(v.zoom) };
+  } catch {}
+  return null;
+}
+
 export function useCanvasView() {
   const { strokes } = useStrokes();
   const svgRef = useRef<SVGSVGElement>(null);
 
-  const panX = useSignal(0);
-  const panY = useSignal(0);
-  const zoom = useSignal(1);
+  // a reload keeps the view
+  const [saved] = useState(savedView);
+  const panX = useSignal(saved?.panX ?? 0);
+  const panY = useSignal(saved?.panY ?? 0);
+  const zoom = useSignal(saved?.zoom ?? 1);
+  useSignalEffect(() => {
+    const v = { panX: panX.value, panY: panY.value, zoom: zoom.value };
+    try {
+      localStorage.setItem(VIEW_KEY, JSON.stringify(v));
+    } catch {}
+  });
   const transform = useComputed(
     () => `translate(${panX.value},${panY.value}) scale(${zoom.value})`,
   );
@@ -133,8 +152,11 @@ export function useCanvasView() {
   }
 
   useEffect(() => {
-    const first = fitView(strokes.value);
-    if (first !== null) applyView(first);
+    // the first visit fits the drawing
+    if (saved === null) {
+      const first = fitView(strokes.value);
+      if (first !== null) applyView(first);
+    }
     const svg = svgRef.current!;
     svg.addEventListener("pointerdown", stopAnimation);
     return () => {
