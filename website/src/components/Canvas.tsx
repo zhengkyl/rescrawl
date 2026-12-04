@@ -5,11 +5,13 @@ import { fitPath } from "rescrawl";
 import { useApp } from "../context";
 import { type Box, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
 import type { Drawn, InkOptions } from "../ink";
-import { fitNodes, StrokeInk } from "../ink";
-import type { Brush, BrushSettings, Stroke } from "../stroke";
+import { fitNodes, inkOptions, StrokeInk } from "../ink";
+import { prefs } from "../prefs";
+import type { Brush, Stroke } from "../stroke";
 import { eventTime, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
+import { brushes } from "./Brushes";
 import { drawInk } from "./drawInk";
 
 const INK_CHUNK = 128; // strokes per band
@@ -121,17 +123,9 @@ function EraserCursor({ at }: { at: Signal<{ x: number; y: number } | null> }) {
   return <Ring cx={p.x} cy={p.y} r={ERASE_PX} />;
 }
 
-function SizePreview({
-  brush,
-  brushes,
-  zoom,
-}: {
-  brush: Signal<Brush | null>;
-  brushes: Record<Brush, BrushSettings>;
-  zoom: Signal<number>;
-}) {
+function SizePreview({ brush, zoom }: { brush: Signal<Brush | null>; zoom: Signal<number> }) {
   if (brush.value === null) return null;
-  return <Ring cx="50%" cy="50%" r={(brushes[brush.value].size * zoom.value) / 2} />;
+  return <Ring cx="50%" cy="50%" r={(brushes.value[brush.value].size * zoom.value) / 2} />;
 }
 
 // a mouse reports a fixed 0.5
@@ -157,8 +151,9 @@ function Marquee({ box }: { box: Signal<Box | null> }) {
   );
 }
 
-function Inspect({ stroke, inkOptions }: { stroke: Stroke; inkOptions: InkOptions }) {
-  const ns = useMemo(() => fitNodes(stroke, inkOptions), [stroke, inkOptions]);
+function Inspect({ stroke }: { stroke: Stroke }) {
+  const options = inkOptions.value;
+  const ns = useMemo(() => fitNodes(stroke, options), [stroke, options]);
   const mark = (
     x: number,
     y: number,
@@ -212,19 +207,7 @@ function Inspect({ stroke, inkOptions }: { stroke: Stroke; inkOptions: InkOption
 }
 
 export function Canvas() {
-  const {
-    view,
-    inkOptions,
-    brushes,
-    sizePreview,
-    prefs,
-    tool,
-    selected,
-    setSelected,
-    undo,
-    redo,
-    closingPress,
-  } = useApp();
+  const { view, sizePreview, tool, selected, setSelected, undo, redo, closingPress } = useApp();
   const store = useStrokes();
 
   const action = useRef<Action | null>(null);
@@ -302,9 +285,14 @@ export function Canvas() {
       points: [{ x: pt.x, y: pt.y, t: eventTime(e), ...pressure(e) }],
       zoom: Math.round(view.zoom.peek() * 100) / 100, // round for easier serializing
       brush: tool,
-      ...brushes[tool],
+      ...brushes.value[tool],
     };
-    action.current = { ...press, kind: "draw", stroke, ink: new StrokeInk(stroke, inkOptions) };
+    action.current = {
+      ...press,
+      kind: "draw",
+      stroke,
+      ink: new StrokeInk(stroke, inkOptions.value),
+    };
     drawFrame();
   }
 
@@ -329,7 +317,6 @@ export function Canvas() {
   useGestures(view.svgRef, {
     pan: view.pan,
     zoomAt: view.zoomAt,
-    prefs,
     press: { down: pressDown, move: pressMove, up: pressUp, cancel: endAction },
     onTap: (fingers) => {
       if (fingers === 2) undo();
@@ -409,7 +396,8 @@ export function Canvas() {
   }
 
   const strokes = store.strokes.value;
-  const cache = useMemo<InkCache>(() => new WeakMap(), [inkOptions]);
+  const options = inkOptions.value;
+  const cache = useMemo<InkCache>(() => new WeakMap(), [options]);
 
   // a new stroke re-renders one band
   const bandsRef = useRef<Stroke[][]>([]);
@@ -439,19 +427,19 @@ export function Canvas() {
     >
       <g transform={view.transform}>
         {bands.map((band, i) => (
-          <InkBand key={i} strokes={band} inkOptions={inkOptions} cache={cache} erasing={erasing} />
+          <InkBand key={i} strokes={band} inkOptions={options} cache={cache} erasing={erasing} />
         ))}
         <LiveStroke ink={liveInk} />
         {selected.map((i) => (
-          <Inspect key={i} stroke={strokes[i]} inkOptions={inkOptions} />
+          <Inspect key={i} stroke={strokes[i]} />
         ))}
         <Marquee box={marquee} />
       </g>
       {(tool === "pen" || tool === "brush") && prefs.value.cursor !== "crosshair" && (
-        <BrushCursor at={hover} size={brushes[tool].size} zoom={view.zoom} />
+        <BrushCursor at={hover} size={brushes.value[tool].size} zoom={view.zoom} />
       )}
       {tool === "eraser" && prefs.value.cursor !== "crosshair" && <EraserCursor at={hover} />}
-      <SizePreview brush={sizePreview} brushes={brushes} zoom={view.zoom} />
+      <SizePreview brush={sizePreview} zoom={view.zoom} />
     </svg>
   );
 }

@@ -1,13 +1,9 @@
-import { useSignal, useSignalEffect } from "@preact/signals";
+import { useSignal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppContext, type Tool } from "../context";
 import { useCanvasView } from "../hooks/useCanvasView";
-import type { InkOptions } from "../ink";
-import { INK_DEFAULTS, INK_STORAGE_KEY } from "../ink";
 import { TYPING } from "../keys";
-import { type Prefs, PREFS_DEFAULTS, PREFS_STORAGE_KEY } from "../prefs";
-import { loadObj, saveObj } from "../storage";
-import { type Brush, BRUSH_DEFAULTS, BRUSHES_STORAGE_KEY, type BrushSettings } from "../stroke";
+import type { Brush } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { Actions } from "./Actions";
 import { Canvas } from "./Canvas";
@@ -17,20 +13,7 @@ import { Tools } from "./Tools";
 
 export function Workspace() {
   const store = useStrokes();
-  const prefs = useSignal<Prefs>(loadObj(PREFS_STORAGE_KEY, PREFS_DEFAULTS));
-  useSignalEffect(() => saveObj(PREFS_STORAGE_KEY, prefs.value));
   const view = useCanvasView();
-
-  const [inkOptions, setInkOptions] = useState<InkOptions>(() =>
-    loadObj(INK_STORAGE_KEY, INK_DEFAULTS),
-  );
-  const [brushes, setBrushes] = useState<Record<Brush, BrushSettings>>(() => {
-    const saved = loadObj(BRUSHES_STORAGE_KEY, BRUSH_DEFAULTS);
-    return {
-      pen: { ...BRUSH_DEFAULTS.pen, ...saved.pen },
-      brush: { ...BRUSH_DEFAULTS.brush, ...saved.brush },
-    };
-  });
   const sizePreview = useSignal<Brush | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [tool, setToolState] = useState<Tool>("brush");
@@ -40,9 +23,6 @@ export function Workspace() {
     setToolState(next);
     setSelected([]);
   }
-
-  useEffect(() => saveObj(INK_STORAGE_KEY, inkOptions), [inkOptions]);
-  useEffect(() => saveObj(BRUSHES_STORAGE_KEY, brushes), [brushes]);
 
   // undo and redo can shift selected positions
   function undo() {
@@ -90,11 +70,6 @@ export function Workspace() {
     <AppContext.Provider
       value={{
         view,
-        prefs,
-        inkOptions,
-        setInkOptions,
-        brushes,
-        setBrushes,
         sizePreview,
         tool,
         setTool,

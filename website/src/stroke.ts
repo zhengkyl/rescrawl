@@ -13,7 +13,6 @@ export const BRUSH_DEFAULTS: Record<Brush, BrushSettings> = {
   pen: { size: 8, color: "#000000" },
   brush: { size: 16, color: "#000000" },
 };
-export const BRUSHES_STORAGE_KEY = "rescrawl-brushes-1";
 
 export const eventTime = (e: Event): number => performance.timeOrigin + e.timeStamp;
 export const timeNow = (): number => performance.timeOrigin + performance.now();

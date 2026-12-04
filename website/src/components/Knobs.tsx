@@ -1,5 +1,4 @@
-import { useApp } from "../context";
-import { INK_DEFAULTS, type InkOptions } from "../ink";
+import { INK_DEFAULTS, inkOptions, type InkOptions } from "../ink";
 import { Slider } from "./Controls";
 
 type NumberKeys<T> = { [K in keyof T]-?: T[K] extends number ? K : never }[keyof T];
@@ -36,7 +35,6 @@ const KNOB_SECTIONS: { label: string; knobs: Knob[] }[] = [
 ];
 
 export function KnobSliders({ knobs }: { knobs: Knob[] }) {
-  const { inkOptions, setInkOptions } = useApp();
   return (
     <>
       {knobs.map((k) => (
@@ -46,8 +44,8 @@ export function KnobSliders({ knobs }: { knobs: Knob[] }) {
           min={k.min}
           max={k.max}
           step={k.step}
-          value={inkOptions[k.key]}
-          onInput={(v) => setInkOptions((o) => ({ ...o, [k.key]: v }))}
+          value={inkOptions.value[k.key]}
+          onInput={(v) => (inkOptions.value = { ...inkOptions.value, [k.key]: v })}
         />
       ))}
     </>
@@ -55,16 +53,13 @@ export function KnobSliders({ knobs }: { knobs: Knob[] }) {
 }
 
 export function ResetKnobs({ keys }: { keys: (keyof InkOptions)[] }) {
-  const { setInkOptions } = useApp();
   return (
     <button
       class="reset"
-      onClick={() =>
-        setInkOptions((o) => ({
-          ...o,
-          ...Object.fromEntries(keys.map((k) => [k, INK_DEFAULTS[k]])),
-        }))
-      }
+      onClick={() => {
+        const defaults = Object.fromEntries(keys.map((k) => [k, INK_DEFAULTS[k]]));
+        inkOptions.value = { ...inkOptions.value, ...defaults };
+      }}
     >
       Reset
     </button>

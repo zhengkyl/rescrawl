@@ -1,17 +1,19 @@
 import {
   type CubicNode,
   Ink,
+  INK_DEFAULTS,
   type InkOptions,
   LineBrush,
   OutlineBrush,
   type Paint,
 } from "rescrawl";
+import { savedSignal } from "./storage";
 import type { Stroke } from "./stroke";
 
 export { INK_DEFAULTS, type InkOptions } from "rescrawl";
 
 // bump when a knob's meaning changes
-export const INK_STORAGE_KEY = "rescrawl-ink-8";
+export const inkOptions = savedSignal<InkOptions>("rescrawl-ink-8", INK_DEFAULTS);
 
 export type Drawn = { paths: string[]; paint: Paint; color: string };
 

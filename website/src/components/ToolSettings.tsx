@@ -1,4 +1,5 @@
-import { type Tool, useApp } from "../context";
+import type { Tool } from "../context";
+import { inkOptions } from "../ink";
 import { BrushControls } from "./Brushes";
 import { Switch } from "./Controls";
 import { type Knob, Knobs, KnobSliders, ResetKnobs } from "./Knobs";
@@ -10,15 +11,16 @@ const BRUSH_KNOBS: Knob[] = [
 ];
 
 export function ToolSettings({ tool }: { tool: Tool }) {
-  const { inkOptions, setInkOptions } = useApp();
   if (tool === "brush") {
     return (
       <>
         <BrushControls brush="brush" />
         <Switch
           label="Pen pressure"
-          on={inkOptions.pressure === "auto"}
-          onChange={(on) => setInkOptions((o) => ({ ...o, pressure: on ? "auto" : "speed" }))}
+          on={inkOptions.value.pressure === "auto"}
+          onChange={(on) => {
+            inkOptions.value = { ...inkOptions.value, pressure: on ? "auto" : "speed" };
+          }}
         />
         <KnobSliders knobs={BRUSH_KNOBS} />
         <ResetKnobs keys={["pressure", ...BRUSH_KNOBS.map((k) => k.key)]} />

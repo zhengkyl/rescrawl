@@ -1,9 +1,9 @@
 import { useRef } from "preact/hooks";
 import { useApp } from "../context";
 import { download } from "../download";
-import { NO_OVERRIDES } from "../exportOverrides";
+import { NO_OVERRIDES, overrides } from "../exportOverrides";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
-import type { CursorStyle, Prefs, ScrollDevice, Texture } from "../prefs";
+import { type CursorStyle, type Prefs, prefs, type ScrollDevice, type Texture } from "../prefs";
 import { fromScrawl, toScrawl } from "../scrawl";
 import { useStrokes } from "../strokeStore";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
@@ -61,7 +61,7 @@ const CURSORS: { value: CursorStyle; label: string; crosshair: boolean; circle: 
 export function SettingsMenu() {
   const store = useStrokes();
   const confirmRef = useRef<HTMLDialogElement>(null);
-  const { prefs, view, setSelected } = useApp();
+  const { view, setSelected } = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
 
   function saveScrawl() {
@@ -77,7 +77,7 @@ export function SettingsMenu() {
       alert(`Couldn't open ${file.name}: ${(e as Error).message}`);
       return;
     }
-    store.overrides.value = NO_OVERRIDES;
+    overrides.value = NO_OVERRIDES;
     store.replace(strokes);
     setSelected([]);
     view.fitToView();

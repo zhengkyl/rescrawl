@@ -1,6 +1,6 @@
 import { useMemo } from "preact/hooks";
 import { useApp } from "../context";
-import { fitNodes } from "../ink";
+import { fitNodes, inkOptions } from "../ink";
 import type { Brush, Stroke } from "../stroke";
 import { strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
@@ -12,7 +12,7 @@ const BRUSHES: { id: Brush; label: string }[] = [
 
 type Info = { nodes: number; corners: number };
 
-// what every stroke in a list has, or undefined where they differ
+// undefined where they differ
 function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {
   const v = f(strokes[0]);
   return strokes.every((s) => f(s) === v) ? v : undefined;
@@ -42,17 +42,18 @@ function Brushes({ strokes, onPick }: { strokes: Stroke[]; onPick: (s: Brush) =>
 const ms = (s: Stroke) => Math.round(strokeEnd(s) - strokeStart(s));
 
 export function Selection() {
-  const { selected, setSelected, deleteSelected, inkOptions } = useApp();
+  const { selected, setSelected, deleteSelected } = useApp();
+  const options = inkOptions.value;
   const store = useStrokes();
   const all = store.strokes.value;
-  const fits = useMemo(() => new WeakMap<Stroke, Info>(), [inkOptions]);
+  const fits = useMemo(() => new WeakMap<Stroke, Info>(), [options]);
 
   if (selected.length === 0) return null;
   const strokes = selected.map((i) => all[i]);
   const infos = strokes.map((s) => {
     let info = fits.get(s);
     if (info === undefined) {
-      const nodes = fitNodes(s, inkOptions);
+      const nodes = fitNodes(s, options);
       info = { nodes: nodes.length, corners: nodes.filter((n) => n.corner).length };
       fits.set(s, info);
     }

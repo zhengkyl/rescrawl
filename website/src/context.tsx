@@ -1,21 +1,14 @@
 import type { Signal } from "@preact/signals";
 import { createContext } from "preact";
-import type { Dispatch, MutableRef, StateUpdater } from "preact/hooks";
+import type { MutableRef } from "preact/hooks";
 import { useContext } from "preact/hooks";
 import type { useCanvasView } from "./hooks/useCanvasView";
-import type { InkOptions } from "./ink";
-import type { Prefs } from "./prefs";
-import type { Brush, BrushSettings } from "./stroke";
+import type { Brush } from "./stroke";
 
 export type Tool = Brush | "select" | "eraser";
 
 type AppContextValue = {
   view: ReturnType<typeof useCanvasView>;
-  prefs: Signal<Prefs>;
-  inkOptions: InkOptions;
-  setInkOptions: Dispatch<StateUpdater<InkOptions>>;
-  brushes: Record<Brush, BrushSettings>;
-  setBrushes: Dispatch<StateUpdater<Record<Brush, BrushSettings>>>;
   sizePreview: Signal<Brush | null>;
   tool: Tool;
   setTool: (tool: Tool) => void;

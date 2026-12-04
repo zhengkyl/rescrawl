@@ -1,7 +1,6 @@
 import { type Signal, useSignalEffect } from "@preact/signals";
 import { type ComponentChildren, type JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { useApp } from "../context";
 import type { Exported } from "../exportSvg";
 import { useGestures } from "../hooks/useGestures";
 
@@ -30,7 +29,6 @@ export function Preview({
   elapsed: Signal<number>;
   children: ComponentChildren;
 }) {
-  const { prefs } = useApp();
   const stageRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -46,7 +44,6 @@ export function Preview({
       const py = clientY - r.top - r.height / 2;
       setView((v) => zoomAbout(v, factor, px, py));
     },
-    prefs,
   });
 
   useEffect(() => {

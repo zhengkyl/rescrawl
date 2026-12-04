@@ -2,7 +2,7 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Tool, useApp } from "../context";
 import type { Brush } from "../stroke";
-import { SIZE_RANGE } from "./Brushes";
+import { brushes, SIZE_RANGE } from "./Brushes";
 import { Icon } from "./Icon";
 import { ToolSettings } from "./ToolSettings";
 
@@ -223,7 +223,7 @@ type Press = {
 };
 
 export function Tools() {
-  const { tool, setTool, brushes, closingPress } = useApp();
+  const { tool, setTool, closingPress } = useApp();
   const [open, setOpen] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
   const press = useRef<Press | null>(null);
@@ -333,7 +333,10 @@ export function Tools() {
                 aria-pressed={tool === id}
               >
                 {id === "pen" || id === "brush" ? (
-                  <Art color={brushes[id].color} size={sizeFraction(id, brushes[id].size)} />
+                  <Art
+                    color={brushes.value[id].color}
+                    size={sizeFraction(id, brushes.value[id].size)}
+                  />
                 ) : (
                   <Art color="" size={0} />
                 )}

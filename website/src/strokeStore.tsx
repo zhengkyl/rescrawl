@@ -2,13 +2,11 @@ import { batch, signal, useSignalEffect } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { createContext } from "preact";
 import { useContext, useMemo } from "preact/hooks";
-import { type ExportOverrides, NO_OVERRIDES } from "./exportOverrides";
+import { NO_OVERRIDES, overrides } from "./exportOverrides";
 import { fromScrawl, toScrawl } from "./scrawl";
-import { loadObj, saveObj } from "./storage";
 import type { Stroke } from "./stroke";
 
 const STROKES_STORAGE_KEY = "rescrawl-strokes-1";
-const OVERRIDES_STORAGE_KEY = "rescrawl-overrides-1";
 
 const MAX_UNDO = 200;
 
@@ -16,7 +14,6 @@ function createStrokeStore(initial: Stroke[]) {
   const strokes = signal(initial);
   const past = signal<Stroke[][]>([]);
   const future = signal<Stroke[][]>([]);
-  const overrides = signal<ExportOverrides>(loadObj(OVERRIDES_STORAGE_KEY, NO_OVERRIDES));
 
   function replace(next: Stroke[]) {
     batch(() => {
@@ -50,7 +47,7 @@ function createStrokeStore(initial: Stroke[]) {
     });
   }
 
-  return { strokes, past, future, overrides, append, replace, undo, redo };
+  return { strokes, past, future, append, replace, undo, redo };
 }
 
 type StrokeStore = ReturnType<typeof createStrokeStore>;
@@ -67,7 +64,6 @@ export function StrokeProvider({ children }: { children: ComponentChildren }) {
     } catch {}
     return createStrokeStore(saved);
   }, []);
-  useSignalEffect(() => saveObj(OVERRIDES_STORAGE_KEY, store.overrides.value));
   // autosave during pauses, once the drawing has been changed
   useSignalEffect(() => {
     const strokes = store.strokes.value;

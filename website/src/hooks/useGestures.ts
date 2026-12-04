@@ -1,8 +1,7 @@
-import type { ReadonlySignal } from "@preact/signals";
 import type { RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { IS_MAC, TYPING } from "../keys";
-import type { Prefs } from "../prefs";
+import { prefs } from "../prefs";
 
 // wheel px to zoom by e, mouse notches hit the cap
 const WHEEL_ZOOM_PX = 100;
@@ -31,7 +30,6 @@ type Spread = { x: number; y: number; d: number };
 type GestureOptions = {
   pan: (dx: number, dy: number) => void;
   zoomAt: (clientX: number, clientY: number, factor: number) => void;
-  prefs: ReadonlySignal<Prefs>;
   onTap?: (fingers: number) => void;
   press?: {
     down: (e: PointerEvent) => void;
@@ -63,7 +61,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
 
     function handleWheel(e: WheelEvent) {
       e.preventDefault();
-      const { pan, zoomAt, prefs } = latest.current;
+      const { pan, zoomAt } = latest.current;
       const unit =
         e.deltaMode === WheelEvent.DOM_DELTA_LINE
           ? 16

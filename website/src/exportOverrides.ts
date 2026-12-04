@@ -1,3 +1,5 @@
+import { savedSignal } from "./storage";
+
 // belong to the drawing
 export type ExportOverrides = {
   // null fits the ink, margin doesn't change it
@@ -25,3 +27,5 @@ export const NO_OVERRIDES: ExportOverrides = {
   dark: {},
   darkBackground: undefined,
 };
+
+export const overrides = savedSignal<ExportOverrides>("rescrawl-overrides-1", NO_OVERRIDES);

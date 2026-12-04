@@ -2,10 +2,11 @@ import { useRef } from "preact/hooks";
 import { useApp } from "../context";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
 import { MOD } from "../keys";
+import { prefs } from "../prefs";
 import { useStrokes } from "../strokeStore";
 
 export function ZoomControl() {
-  const { view, selected, prefs } = useApp();
+  const { view, selected } = useApp();
   const strokes = useStrokes().strokes.value;
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);

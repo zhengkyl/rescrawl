@@ -1,7 +1,7 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useApp } from "../context";
-import { type ExportOverrides, NO_OVERRIDES } from "../exportOverrides";
+import { type ExportOverrides, NO_OVERRIDES, overrides } from "../exportOverrides";
 import {
   type DarkColors,
   type ExportOptions,
@@ -13,7 +13,8 @@ import {
 } from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { download } from "../download";
-import { loadObj, saveObj } from "../storage";
+import { inkOptions } from "../ink";
+import { savedSignal } from "../storage";
 import { useStrokes } from "../strokeStore";
 import { Segmented, Slider, Switch } from "./Controls";
 import { CopyButton, Row, Size } from "./ExportControls";
@@ -38,7 +39,7 @@ const DEFAULTS: Settings = {
   method: "smil",
   respectReducedMotion: true,
 };
-const EXPORT_STORAGE_KEY = "rescrawl-export-2";
+const settings = savedSignal("rescrawl-export-2", DEFAULTS);
 const SPEEDS = [1, 2, 4, 8];
 const TIMING_TOLERANCES = [0, 25, 50, 100, "constant"] as const;
 
@@ -67,18 +68,16 @@ function TimeSlider({
 }
 
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { inkOptions, selected } = useApp();
+  const { selected } = useApp();
+  const options = inkOptions.value;
   const store = useStrokes();
   const all = store.strokes.value;
-  const overrides = store.overrides.value;
   const ref = useRef<HTMLDialogElement>(null);
-  const [settings, setSettings] = useState(() => loadObj(EXPORT_STORAGE_KEY, DEFAULTS));
-  useEffect(() => saveObj(EXPORT_STORAGE_KEY, settings), [settings]);
-  const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
-  const { play, delay, speed, hold, reset, method } = settings;
-  const { size, margin, precision, background, darkMode, light } = overrides;
+  const set = (patch: Partial<Settings>) => (settings.value = { ...settings.value, ...patch });
+  const { play, delay, speed, hold, reset, method } = settings.value;
+  const { size, margin, precision, background, darkMode, light } = overrides.value;
   const override = (patch: Partial<ExportOverrides>) => {
-    store.overrides.value = { ...overrides, ...patch };
+    overrides.value = { ...overrides.value, ...patch };
   };
   const [scope, setScope] = useState<"all" | "selected">("all");
   const [tab, setTab] = useState<"preview" | "code">("preview");
@@ -102,11 +101,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const lightColor = (drawn: string) => light[drawn] ?? drawn;
   const dark = useMemo<DarkColors | null>(() => {
     if (!darkMode) return null;
+    const { dark, darkBackground = background } = overrides.value;
     return {
-      background: overrides.darkBackground === undefined ? background : overrides.darkBackground,
-      colors: Object.fromEntries(drawnColors.map((c) => [c, overrides.dark[c] ?? lightColor(c)])),
+      background: darkBackground,
+      colors: Object.fromEntries(drawnColors.map((c) => [c, dark[c] ?? lightColor(c)])),
     };
-  }, [overrides, drawnColors]);
+  }, [overrides.value, drawnColors]);
   const computedDark = {
     darkBackground: background === null ? null : darkBackground(background),
     dark: Object.fromEntries(drawnColors.map((c) => [c, darkStroke(lightColor(c))])),
@@ -115,8 +115,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     dark?.background === computedDark.darkBackground &&
     drawnColors.every((c) => dark.colors[c] === computedDark.dark[c]);
   const fitted = useMemo(
-    () => (open ? fitStrokes(strokes, inkOptions) : null),
-    [open, strokes, inkOptions],
+    () => (open ? fitStrokes(strokes, options) : null),
+    [open, strokes, options],
   );
   const ink = useMemo(() => (fitted ? inkBounds(strokes, fitted) : null), [fitted]);
   const out = size ?? {
@@ -127,7 +127,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (fitted === null) return null;
     const { width, height } = out;
     return exportSvg(strokes, fitted, {
-      ...settings,
+      ...settings.value,
       width,
       height,
       margin,
@@ -136,7 +136,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       dark,
       precision,
     });
-  }, [fitted, settings, overrides, dark, out.width, out.height]);
+  }, [fitted, settings.value, overrides.value, dark, out.width, out.height]);
   const finest = exported?.finest ?? 0;
   const code = useMemo(() => (exported ? highlight(exported.svg) : null), [exported]);
   const gzipped = useGzipBytes(exported?.svg ?? "");
@@ -325,7 +325,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                         dark={
                           dark && {
                             value: dark.colors[c],
-                            onPick: (v) => override({ dark: { ...overrides.dark, [c]: v } }),
+                            onPick: (v) => override({ dark: { ...overrides.value.dark, [c]: v } }),
                           }
                         }
                       />
@@ -346,7 +346,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     )}
                   </div>
                 </div>
-                <button class="reset" onClick={() => (store.overrides.value = NO_OVERRIDES)}>
+                <button class="reset" onClick={() => (overrides.value = NO_OVERRIDES)}>
                   Reset drawing settings
                 </button>
               </Row>
@@ -386,7 +386,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     )}
                   </>
                 )}
-                <button class="reset" onClick={() => setSettings(DEFAULTS)}>
+                <button class="reset" onClick={() => (settings.value = DEFAULTS)}>
                   Reset animation settings
                 </button>
               </Row>
@@ -416,17 +416,17 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       value: v,
                       label: v === "constant" ? "∞" : String(v),
                     }))}
-                    value={settings.timingTolerance}
+                    value={settings.value.timingTolerance}
                     onPick={(v) => set({ timingTolerance: v })}
                   />
                   <TimeSlider
                     label="Max pause between strokes"
-                    ms={settings.maxPause}
+                    ms={settings.value.maxPause}
                     onInput={(v) => set({ maxPause: v })}
                   />
                   <Switch
                     label="Respect reduced motion"
-                    on={settings.respectReducedMotion}
+                    on={settings.value.respectReducedMotion}
                     onChange={(v) => set({ respectReducedMotion: v })}
                   />
                 </Row>
