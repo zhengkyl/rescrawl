@@ -159,6 +159,31 @@ body {
   height: 32px;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
 }
+.swatches.palette {
+  display: grid;
+  grid-template-columns: repeat(5, 32px);
+}
+/* spread across the drawer */
+#drawer .swatches .swatch {
+  width: 36px;
+  height: 36px;
+}
+#drawer .swatches.palette {
+  grid-template-columns: repeat(5, 36px);
+  justify-content: space-between;
+}
+/* below the palette, a line between */
+.swatches.custom-color {
+  align-items: center;
+  margin: 4px 4px 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.swatches.custom-color code {
+  margin-left: auto;
+  color: var(--ink);
+}
 /* a gap the surface's gray, then a dark ring */
 .swatches .swatch.on {
   box-shadow:
@@ -372,14 +397,6 @@ button:not(:disabled, .tool):active,
   padding: 8px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
   color: var(--muted);
-}
-.color-menu:popover-open {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.color-menu > span {
-  padding: 0 4px;
 }
 
 /* tray row, then the drawer; only what is drawn takes clicks */
@@ -897,7 +914,7 @@ button:not(:disabled, .tool):active,
   height: 100%;
   padding: var(--pad);
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 252px minmax(0, 1fr);
   grid-template-rows: calc(var(--tabs-top) + var(--tab-height) - var(--pad)) minmax(0, 1fr);
   grid-template-areas:
     "title main"
@@ -1047,14 +1064,25 @@ button:not(:disabled, .tool):active,
 #export-dialog .colors-head > span {
   flex: 1;
 }
+/* the background, then strokes wrapping beside it */
 #export-dialog .colors > .swatches {
+  flex-wrap: nowrap;
+  align-items: flex-start;
   padding: 0;
 }
-#export-dialog .compute {
-  width: var(--control);
-  padding: 0;
+#export-dialog .colors > .swatches > .swatch {
+  flex: none;
+}
+#export-dialog .colors .strokes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#export-dialog .colors > .scheme {
+  color: var(--muted);
 }
 #export-dialog .divider {
+  align-self: stretch;
   width: 1px;
   margin: 4px 0;
   background: var(--track);

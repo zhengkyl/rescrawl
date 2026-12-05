@@ -2,14 +2,7 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useApp } from "../context";
 import { type ExportOverrides, NO_OVERRIDES, overrides } from "../exportOverrides";
-import {
-  type DarkColors,
-  type ExportOptions,
-  darkBackground,
-  darkStroke,
-  exportSvg,
-  inkBounds,
-} from "../exportSvg";
+import { type DarkColors, type ExportOptions, exportSvg, inkBounds } from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { download } from "../download";
 import { curveKnobs, fitStroke, outlineKnobs } from "../ink";
@@ -19,7 +12,7 @@ import { Segmented, Slider, Switch } from "./Controls";
 import { CopyButton, Row, Size } from "./ExportControls";
 import { Preview, highlight } from "./ExportPreview";
 import { Icon } from "./Icon";
-import { SplitSwatch } from "./Swatches";
+import { SwatchMenu } from "./Swatches";
 import { Timeline } from "./Timeline";
 
 // animation only
@@ -107,13 +100,6 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       colors: Object.fromEntries(drawnColors.map((c) => [c, dark[c] ?? lightColor(c)])),
     };
   }, [overrides.value, drawnColors]);
-  const computedDark = {
-    darkBackground: background === null ? null : darkBackground(background),
-    dark: Object.fromEntries(drawnColors.map((c) => [c, darkStroke(lightColor(c))])),
-  };
-  const computed =
-    dark?.background === computedDark.darkBackground &&
-    drawnColors.every((c) => dark.colors[c] === computedDark.dark[c]);
   // fitting is slow, so it happens once per open
   // a finished stroke needs no settle time, and
   // without one the fit makes fewer segments
@@ -301,54 +287,52 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       onChange={(v) => override({ darkMode: v })}
                     />
                   </div>
+                  {dark && <span class="scheme">Light</span>}
                   <div class="swatches">
-                    <SplitSwatch
+                    <SwatchMenu
                       label="Background"
-                      light={{
-                        value: background,
-                        onPick: (v) => override({ background: v }),
-                        onClear: () => override({ background: null }),
-                      }}
-                      dark={
-                        dark && {
-                          value: dark.background,
-                          onPick: (v) => override({ darkBackground: v }),
-                          onClear: () => override({ darkBackground: null }),
-                        }
-                      }
+                      value={background}
+                      onPick={(v) => override({ background: v })}
+                      onClear={() => override({ background: null })}
                     />
                     <span class="divider" />
-                    {drawnColors.map((c, i) => (
-                      <SplitSwatch
-                        key={c}
-                        label={`Stroke color ${i + 1}`}
-                        light={{
-                          value: lightColor(c),
-                          onPick: (v) => override({ light: { ...light, [c]: v } }),
-                        }}
-                        dark={
-                          dark && {
-                            value: dark.colors[c],
-                            onPick: (v) => override({ dark: { ...overrides.value.dark, [c]: v } }),
-                          }
-                        }
-                      />
-                    ))}
-                    {darkMode && (
-                      <button
-                        class="compute ghost"
-                        title="Compute dark colors: dark strokes turn light, a light background turns dark"
-                        aria-label="Compute dark colors"
-                        disabled={computed}
-                        onClick={() => override(computedDark)}
-                      >
-                        <Icon>
-                          <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
-                          <path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9" />
-                        </Icon>
-                      </button>
-                    )}
+                    <div class="strokes">
+                      {drawnColors.map((c, i) => (
+                        <SwatchMenu
+                          key={c}
+                          label={`Stroke color ${i + 1}`}
+                          value={lightColor(c)}
+                          onPick={(v) => override({ light: { ...light, [c]: v } })}
+                        />
+                      ))}
+                    </div>
                   </div>
+                  {dark && (
+                    <>
+                      <span class="scheme">Dark</span>
+                      <div class="swatches">
+                        <SwatchMenu
+                          label="Dark background"
+                          value={dark.background}
+                          onPick={(v) => override({ darkBackground: v })}
+                          onClear={() => override({ darkBackground: null })}
+                        />
+                        <span class="divider" />
+                        <div class="strokes">
+                          {drawnColors.map((c, i) => (
+                            <SwatchMenu
+                              key={c}
+                              label={`Dark stroke color ${i + 1}`}
+                              value={dark.colors[c]}
+                              onPick={(v) =>
+                                override({ dark: { ...overrides.value.dark, [c]: v } })
+                              }
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
                 <button class="reset" onClick={() => (overrides.value = NO_OVERRIDES)}>
                   Reset drawing settings

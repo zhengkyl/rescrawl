@@ -273,36 +273,6 @@ function darkRules(strokes: Stroke[], o: ExportOptions, dark: DarkColors): strin
   return rules;
 }
 
-// flips dark colors, so black turns white
-// above 50% lightness a flip would darken
-export function darkStroke(color: string): string {
-  const rgb = parseHex(color);
-  // darker than 40%, 1 - max - min is 1 - 2L
-  if (rgb === null || 1 - Math.max(...rgb) - Math.min(...rgb) <= 0.2) return color;
-  return flipLightness(rgb);
-}
-
-export function darkBackground(color: string): string {
-  const rgb = parseHex(color);
-  return rgb === null ? color : flipLightness(rgb);
-}
-
-// channels from 0 to 1
-function parseHex(color: string): number[] | null {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color);
-  if (m === null) return null;
-  const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
-  return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-}
-
-// HSL lightness L to 1 - L, same hue and saturation
-// shifts each channel by 1 - max - min
-function flipLightness(rgb: number[]): string {
-  const shift = 1 - Math.max(...rgb) - Math.min(...rgb);
-  const out = rgb.map((c) => Math.round(Math.max(0, Math.min(1, c + shift)) * 255));
-  return `#${out.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
-}
-
 const media = (query: string, rules: string[]) =>
   rules.length === 0 ? [] : [`@media (${query}) {`, ...rules.map((r) => `  ${r}`), "}"];
 
