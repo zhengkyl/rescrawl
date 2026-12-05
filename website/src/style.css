@@ -59,6 +59,11 @@ body {
   /* inherited by every range, checkbox and color control */
   accent-color: var(--accent);
 }
+/* a modal dialog starts over at user-select: text */
+dialog {
+  user-select: none;
+  -webkit-user-select: none;
+}
 
 #app {
   height: 100%;
@@ -772,6 +777,16 @@ button:not(:disabled, .tool):active,
 .timeline .scrub:disabled {
   cursor: default;
 }
+/* even digits, so the width holds while playing */
+.timeline .time {
+  flex: none;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.timeline .time > span {
+  color: var(--muted);
+}
 
 /* the toolbar takes the top-left corner of a phone; the panel starts below it */
 @media (max-width: 640px) {
@@ -1198,49 +1213,116 @@ button:not(:disabled, .tool):active,
   border-radius: var(--radius);
   background: var(--panel);
 }
+/* the stage fills the panel, the controls float over it */
 #export-dialog .export-preview {
+  position: relative;
+  overflow: hidden;
   border-top-left-radius: 0;
-  padding: var(--pad);
-  display: flex;
-  flex-direction: column;
-  gap: var(--pad);
 }
-/* zoom readout on the left, light and dark page on the right */
+/* zoom readout on the left, light and dark page on the right
+   only the buttons take clicks */
 #export-dialog .preview-bar {
+  position: absolute;
+  top: var(--pad);
+  left: var(--pad);
+  right: var(--pad);
+  z-index: 1;
   display: flex;
   justify-content: space-between;
+  pointer-events: none;
 }
-/* buttons on the white panel; the picked one contrasts with the panel */
+#export-dialog .preview-bar > * {
+  pointer-events: auto;
+}
+#export-dialog .export-preview .timeline {
+  position: absolute;
+  left: var(--pad);
+  right: var(--pad);
+  bottom: var(--pad);
+  z-index: 1;
+}
+/* buttons on the white panel */
 #export-dialog .preview-bar,
 #export-dialog .export-code {
   --fill: var(--surface);
   --fill-hover: #dedede;
-  --on: #333;
-  --on-ink: #fff;
 }
 #export-dialog .export-content.dark .preview-bar {
   --fill: #3a3a3a;
   --fill-hover: #484848;
   --ink: #ddd;
-  --line: #555;
-  --on: #fff;
-  --on-ink: #333;
+  --muted: #999;
+  --on: #5a5a5a;
+  --on-ink: #fff;
 }
 #export-dialog .preview-bar .zoom {
   min-width: 56px;
   font-variant-numeric: tabular-nums;
 }
-#export-dialog .preview-bar .pill button {
-  padding: 0 12px;
-}
-/* The stage fills the space above the timeline. Preview sizes and places the frame, and
-   the stage clips it when zoomed in. */
-#export-dialog .export-stage {
+/* a round track, and a raised knob under the
+   buttons that slides to the picked page */
+#export-dialog .preview-bar .pill {
   position: relative;
-  flex: 1;
-  min-height: 0;
+  padding: 2px;
+  border-radius: calc(var(--control) / 2);
+  background: var(--fill);
+}
+#export-dialog .preview-bar .pill::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--on);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease-in-out;
+}
+#export-dialog .preview-bar .pill:has(button:last-child.on)::before {
+  transform: translateX(28px);
+}
+#export-dialog .preview-bar .pill button {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  transition: color 0.15s ease-in-out;
+}
+#export-dialog .preview-bar .pill button.on {
+  color: var(--on-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  #export-dialog .preview-bar .pill::before,
+  #export-dialog .preview-bar .pill button {
+    transition: none;
+  }
+}
+/* blot.ts clips the new page itself */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+/* Preview sizes and places the frame, fitting it
+   in the fit area, clear of the bar and timeline */
+#export-dialog .export-stage {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   touch-action: none;
+}
+#export-dialog .fit-area {
+  position: absolute;
+  inset: calc(2 * var(--pad) + var(--control)) var(--pad) var(--pad);
+  pointer-events: none;
+}
+#export-dialog .export-preview:has(.timeline) .fit-area {
+  bottom: calc(2 * var(--pad) + 40px);
 }
 /* useGestures sets data-hand */
 #export-dialog .export-stage[data-hand="grab"] {

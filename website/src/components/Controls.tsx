@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useId } from "preact/hooks";
 
 // `decimals`: fixed decimals for the readout
@@ -58,7 +59,14 @@ export function Switch({
   );
 }
 
-type Option<T> = { value: T; label: string; disabled?: boolean; title?: string };
+// with an icon, the label names the button
+type Option<T> = {
+  value: T;
+  label: string;
+  icon?: ComponentChildren;
+  disabled?: boolean;
+  title?: string;
+};
 
 // `ariaLabel`: when there's no visible label
 export function Segmented<T extends string | number>({
@@ -73,7 +81,7 @@ export function Segmented<T extends string | number>({
   ariaLabel?: string;
   options: Option<T>[];
   value: T;
-  onPick: (value: T) => void;
+  onPick: (value: T, button: HTMLButtonElement) => void;
   hint?: string;
 }) {
   const id = useId();
@@ -92,10 +100,11 @@ export function Segmented<T extends string | number>({
             class={o.value === value ? "on" : ""}
             aria-pressed={o.value === value}
             disabled={o.disabled}
-            title={o.title}
-            onClick={() => onPick(o.value)}
+            title={o.title ?? (o.icon !== undefined ? o.label : undefined)}
+            aria-label={o.icon !== undefined ? o.label : undefined}
+            onClick={(e) => onPick(o.value, e.currentTarget)}
           >
-            {o.label}
+            {o.icon ?? o.label}
           </button>
         ))}
       </div>

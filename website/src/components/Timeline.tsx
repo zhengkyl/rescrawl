@@ -1,6 +1,6 @@
 import type { Playhead } from "../hooks/usePlayhead";
 
-const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+const seconds = (ms: number) => (ms / 1000).toFixed(1);
 
 // play/pause button and a draggable playhead
 export function Timeline({ clock }: { clock: Playhead }) {
@@ -8,6 +8,8 @@ export function Timeline({ clock }: { clock: Playhead }) {
 
   const elapsed = clock.elapsed.value;
   const duration = clock.duration.value;
+  const played = Math.min(elapsed, duration);
+  const total = seconds(duration);
 
   return (
     <div class="timeline">
@@ -28,16 +30,21 @@ export function Timeline({ clock }: { clock: Playhead }) {
         min={0}
         max={duration}
         step="any"
-        value={Math.min(elapsed, duration)}
+        value={played}
         disabled={duration <= 0}
         onInput={(e) => seek(+(e.target as HTMLInputElement).value)}
         aria-label="Playhead"
-        aria-valuetext={`${seconds(elapsed)} of ${seconds(duration)}`}
+        aria-valuetext={`${seconds(played)} of ${total} s`}
         // how much of the track is played, for style.css to fill
         style={{
-          "--played": `${duration > 0 ? (100 * Math.min(elapsed, duration)) / duration : 0}%`,
+          "--played": `${duration > 0 ? (100 * played) / duration : 0}%`,
         }}
       />
+      {/* figure spaces pad it to the total's width */}
+      <span class="time" aria-hidden="true">
+        {seconds(played).padStart(total.length, "\u2007")}
+        <span> / {total} s</span>
+      </span>
     </div>
   );
 }

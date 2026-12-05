@@ -1,11 +1,12 @@
 import { type Signal, useSignalEffect } from "@preact/signals";
 import { type ComponentChildren, type JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Exported } from "../exportSvg";
 import { useGestures } from "../hooks/useGestures";
 
-// `zoom`: 1 fits the stage
-// `x`, `y`: CSS px from stage center to frame center
+// `zoom`: 1 fits the fit area
+// `x`, `y`: CSS px from the fit area's center to
+// the frame's
 type View = { zoom: number; x: number; y: number };
 const FIT: View = { zoom: 1, x: 0, y: 0 };
 const ZOOM_MIN = 0.25;
@@ -30,16 +31,18 @@ export function Preview({
   children: ComponentChildren;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const animations = useRef<Animation[]>([]);
-  const [stage, setStage] = useState({ w: 0, h: 0 });
+  // stage px, clear of the controls over it
+  const [area, setArea] = useState({ x: 0, y: 0, w: 0, h: 0 });
   const [view, setView] = useState(FIT);
 
   useGestures(stageRef, {
     pan: (dx, dy) => setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy })),
     zoomAt: (clientX, clientY, factor) => {
-      const r = stageRef.current!.getBoundingClientRect();
+      const r = areaRef.current!.getBoundingClientRect();
       const px = clientX - r.left - r.width / 2;
       const py = clientY - r.top - r.height / 2;
       setView((v) => zoomAbout(v, factor, px, py));
@@ -47,9 +50,14 @@ export function Preview({
   });
 
   useEffect(() => {
-    const element = stageRef.current!;
-    const observer = new ResizeObserver(([e]) =>
-      setStage({ w: e.contentRect.width, h: e.contentRect.height }),
+    const element = areaRef.current!;
+    const observer = new ResizeObserver(() =>
+      setArea({
+        x: element.offsetLeft,
+        y: element.offsetTop,
+        w: element.offsetWidth,
+        h: element.offsetHeight,
+      }),
     );
     observer.observe(element);
     return () => observer.disconnect();
@@ -62,7 +70,8 @@ export function Preview({
     svgRef.current?.setCurrentTime(at / 1000);
   }
 
-  useEffect(() => {
+  // before paint, so a view transition captures the new SVG
+  useLayoutEffect(() => {
     const host = hostRef.current!;
     const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
     const svg = dark ? exported.previewDark : exported.preview;
@@ -78,7 +87,7 @@ export function Preview({
   useSignalEffect(() => seek(elapsed.value));
 
   // 1 px on each side for the outline
-  const fit = Math.min((stage.w - 2) / exported.width, (stage.h - 2) / exported.height);
+  const fit = Math.min((area.w - 2) / exported.width, (area.h - 2) / exported.height);
   const scale = Math.max(0, fit) * view.zoom;
   const w = exported.width * scale;
   const h = exported.height * scale;
@@ -96,14 +105,15 @@ export function Preview({
         {children}
       </div>
       <div class="export-stage" ref={stageRef} onDblClick={() => setView(FIT)}>
+        <div class="fit-area" ref={areaRef} />
         <div
           class="export-frame"
           ref={hostRef}
           style={{
             width: `${w}px`,
             height: `${h}px`,
-            left: `${stage.w / 2 + view.x - w / 2}px`,
-            top: `${stage.h / 2 + view.y - h / 2}px`,
+            left: `${area.x + area.w / 2 + view.x - w / 2}px`,
+            top: `${area.y + area.h / 2 + view.y - h / 2}px`,
           }}
         />
       </div>

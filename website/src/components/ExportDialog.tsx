@@ -1,5 +1,6 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { blotTransition } from "../blot";
 import { useApp } from "../context";
 import { type ExportOverrides, NO_OVERRIDES, overrides } from "../exportOverrides";
 import { type DarkColors, type ExportOptions, exportSvg, inkBounds } from "../exportSvg";
@@ -58,6 +59,21 @@ function TimeSlider({
     />
   );
 }
+
+const SUN = (
+  <Icon>
+    <circle cx="12" cy="12" r="4.5" fill="currentColor" />
+    <path
+      stroke-width="2"
+      d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"
+    />
+  </Icon>
+);
+const MOON = (
+  <Icon>
+    <path fill="currentColor" d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a8 8 0 0 0 11 11z" />
+  </Icon>
+);
 
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { selected } = useApp();
@@ -147,8 +163,10 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   }, [open]);
 
   useEffect(() => {
-    if (open) clock.startPlayback();
-    else clock.pause();
+    if (open) {
+      clock.seek(0);
+      clock.startPlayback();
+    } else clock.pause();
   }, [open]);
 
   // `v` is NaN while the field is empty
@@ -205,11 +223,13 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                   <Segmented
                     ariaLabel="Preview page"
                     options={[
-                      { value: "light" as const, label: "Light" },
-                      { value: "dark" as const, label: "Dark" },
+                      { value: "light" as const, label: "Light page", icon: SUN },
+                      { value: "dark" as const, label: "Dark page", icon: MOON },
                     ]}
                     value={scheme}
-                    onPick={setScheme}
+                    onPick={(next, button) => {
+                      if (next !== scheme) blotTransition(button, () => setScheme(next));
+                    }}
                   />
                 </Preview>
                 {play !== "off" && <Timeline clock={clock} />}
