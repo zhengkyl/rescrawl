@@ -312,7 +312,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       <span class="scheme">Dark</span>
                       <div class="swatches">
                         <SwatchMenu
-                          label="Dark background"
+                          label="Background in dark mode"
                           value={dark.background}
                           onPick={(v) => override({ darkBackground: v })}
                           onClear={() => override({ darkBackground: null })}
@@ -322,7 +322,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                           {drawnColors.map((c, i) => (
                             <SwatchMenu
                               key={c}
-                              label={`Dark stroke color ${i + 1}`}
+                              label={`Stroke color ${i + 1} in dark mode`}
                               value={dark.colors[c]}
                               onPick={(v) =>
                                 override({ dark: { ...overrides.value.dark, [c]: v } })

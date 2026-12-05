@@ -174,15 +174,9 @@ body {
 }
 /* below the palette, a line between */
 .swatches.custom-color {
-  align-items: center;
   margin: 4px 4px 0;
   padding: 8px 0 0;
   border-top: 1px solid var(--line);
-  color: var(--muted);
-}
-.swatches.custom-color code {
-  margin-left: auto;
-  color: var(--ink);
 }
 /* a gap the surface's gray, then a dark ring */
 .swatches .swatch.on {
