@@ -456,6 +456,8 @@ export function Canvas() {
       onPointerLeave={() => (hover.value = null)}
       // stylus long press
       onContextMenu={(e) => e.preventDefault()}
+      // a page selection would drag as an image
+      onDragStart={(e) => e.preventDefault()}
     >
       <g transform={view.transform}>
         {bands.map((band, i) => (

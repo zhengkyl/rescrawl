@@ -54,7 +54,11 @@ export function Workspace() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       // caps lock or shift makes it "Z"
       const key = e.key.toLowerCase();
-      if (key === "z" && !e.shiftKey) {
+      if (key === "a" && !e.shiftKey) {
+        e.preventDefault();
+        setToolState("select");
+        setSelected(store.strokes.value.map((_, i) => i));
+      } else if (key === "z" && !e.shiftKey) {
         e.preventDefault();
         undo();
       } else if (key === "y" || (key === "z" && e.shiftKey)) {
