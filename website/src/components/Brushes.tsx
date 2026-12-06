@@ -10,7 +10,7 @@ const PREVIEW_MS = 600; // after the slider stops
 export const brushes = savedSignal("rescrawl-brushes-1", BRUSH_DEFAULTS);
 
 export const SIZE_RANGE: Record<Brush, { min: number; max: number; step: number }> = {
-  pen: { min: 0.5, max: 20, step: 0.5 },
+  pen: { min: 1, max: 20, step: 1 },
   brush: { min: 1, max: 60, step: 1 },
 };
 
