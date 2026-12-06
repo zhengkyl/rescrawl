@@ -45,7 +45,15 @@ export function Workspace() {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as Element;
-      if (target.closest?.(TYPING) || target.closest?.("dialog")) return;
+      if (target.closest?.("dialog")) return;
+      // Escape blurs the focused control, else deselects.
+      // An open menu takes it to close
+      if (e.key === "Escape" && document.querySelector(":popover-open") === null) {
+        if (target === document.body) setSelected([]);
+        else (target as HTMLElement).blur();
+        return;
+      }
+      if (target.closest?.(TYPING)) return;
       if ((e.key === "Delete" || e.key === "Backspace") && !(e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         deleteRef.current();

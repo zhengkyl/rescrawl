@@ -58,6 +58,8 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
     // x, y, d: where it started
     let pinch: (Spread & { state: "unsure" | "panning" | "zooming" }) | null = null;
     let tap = { t0: 0, fingers: 0, moved: false };
+    // focus last moved with Tab, until a press
+    let tabbed = false;
 
     function handleWheel(e: WheelEvent) {
       e.preventDefault();
@@ -118,14 +120,18 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
               ? "grab"
               : "";
     }
-    // buttons focused by keyboard keep Space
+    // Controls reached with Tab keep Space to press them.
+    // :focus-visible can't tell: in Chrome a clicked button
+    // matches it once any key is pressed
     function takesSpace(e: KeyboardEvent): boolean {
-      if (!element.matches(":hover")) return false;
       const el = e.target as Element;
       if (el.closest?.(TYPING)) return false;
-      return el === document.body || !el.matches(":focus-visible");
+      if (pressId !== null || drag !== null) return true;
+      if (!element.matches(":hover")) return false;
+      return el === document.body || !tabbed;
     }
     function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Tab") tabbed = true;
       zoomKeyHeld = zoomKey(e);
       hand();
       if (e.code !== "Space" || !takesSpace(e)) return;
@@ -236,6 +242,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
     element.addEventListener("gesturestart", handleGestureStart, { signal });
     element.addEventListener("gesturechange", handleGestureChange, { signal });
     window.addEventListener("keydown", handleKeyDown, { signal });
+    window.addEventListener("pointerdown", () => (tabbed = false), { capture: true, signal });
     window.addEventListener("keyup", handleKeyUp, { signal });
     window.addEventListener("blur", handleBlur, { signal });
     return () => controller.abort();
