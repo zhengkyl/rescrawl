@@ -295,6 +295,8 @@ export function Canvas() {
       zoom: Math.round(view.zoom.peek() * 100) / 100, // round for easier serializing
       brush: tool,
       ...brushes.value[tool],
+      pointer: e.pointerType,
+      dpr: window.devicePixelRatio,
     };
     action.current = {
       ...press,

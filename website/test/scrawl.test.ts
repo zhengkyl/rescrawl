@@ -9,6 +9,8 @@ const pen: Stroke = {
   size: 8,
   color: "#000000",
   zoom: 1.25,
+  pointer: "pen",
+  dpr: 1.3636363636363635,
   points: [
     { x: 12.5, y: -40.25, t: START },
     { x: 14.25, y: -37.5, t: START + 16.7 },
@@ -55,6 +57,7 @@ function close(got: Stroke[], want: Stroke[]) {
 }
 
 describe("a saved drawing", () => {
+  // the brush strokes' input is unknown
   const drawing = [pen, brush, brush, long, pen];
   test("reads back", () => close(fromScrawl(toScrawl(drawing)), drawing));
   test("saved again is the same text", () => {
@@ -67,10 +70,20 @@ describe("a saved drawing", () => {
   });
 });
 
+test("the input holds until the next directive line", () => {
+  const text = "# pointer=pen dpr=2\n1,2,3\n# a comment\n1,2,3\n# size=4\n1,2,3";
+  const [a, b, c] = fromScrawl(text);
+  assert.equal(a.pointer, "pen");
+  assert.equal(b.dpr, 2);
+  assert.equal(c.pointer, undefined);
+  assert.equal(c.dpr, undefined);
+});
+
 test("a file that isn't a drawing is refused, with the line", () => {
   assert.throws(() => fromScrawl("# scrawl 1\nhello"), /line 2/);
   assert.throws(() => fromScrawl("1,2"), /line 1/);
   assert.throws(() => fromScrawl("# size=0"), /size/);
+  assert.throws(() => fromScrawl("# dpr=0"), /dpr/);
   assert.throws(() => fromScrawl("# brush=crayon"), /brush/);
   assert.throws(() => fromScrawl('# color="><script>'), /color/);
 });

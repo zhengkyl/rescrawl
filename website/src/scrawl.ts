@@ -4,9 +4,12 @@ import { BRUSH_DEFAULTS, type Point, type Stroke } from "./stroke.ts";
 // a point is x,y,t followed by optional fields (pressure, tiltX, tiltY)
 // first point of stroke is absolute, rest are relative
 // "#" starts a comment/directive line like "# brush=… size=… color=… zoom=…"
+// pointer and dpr say what input drew the strokes.
+// they hold until the next directive line,
+// so a directive line without them means unknown
 //
 //   # scrawl 1
-//   # brush=brush size=16 color=#000000 zoom=1
+//   # brush=brush size=16 color=#000000 zoom=1 pointer=mouse dpr=1.25
 //   12.5,40.25,1764301234567.8;2.5,1.75,16.7;3,1.5,16.6
 
 // 1 / precision
@@ -14,14 +17,18 @@ const XY = 100;
 const T = 10;
 const P = 1000;
 
-type Style = Pick<Stroke, "brush" | "size" | "color" | "zoom">;
+type Style = Pick<Stroke, "brush" | "size" | "color" | "zoom" | "pointer" | "dpr">;
 
 // TODO: cache in a WeakMap for perf
 export function toScrawl(strokes: Stroke[]): string {
   let out = "# scrawl 1\n";
   let style = "";
   for (const s of strokes) {
-    const next = `# brush=${s.brush} size=${s.size} color=${s.color} zoom=${s.zoom}\n`;
+    let next = `# brush=${s.brush} size=${s.size} color=${s.color} zoom=${s.zoom}`;
+    // pointerType is "" when the browser can't tell
+    if (s.pointer) next += ` pointer=${s.pointer}`;
+    if (s.dpr !== undefined) next += ` dpr=${s.dpr}`;
+    next += "\n";
     if (next !== style) out += next;
     style = next;
     const withP = s.points.every((p) => p.p !== undefined);
@@ -62,14 +69,23 @@ export function fromScrawl(text: string): Stroke[] {
       throw new Error(`line ${i + 1}: ${why}`);
     };
     if (line.startsWith("#")) {
-      for (const token of line.slice(1).trim().split(/\s+/)) {
-        const [key, value] = token.split("=");
+      const tokens = line
+        .slice(1)
+        .trim()
+        .split(/\s+/)
+        .map((token) => token.split("="));
+      // a directive line restates the input
+      if (tokens.some(([, value]) => value !== undefined)) {
+        delete style.pointer;
+        delete style.dpr;
+      }
+      for (const [key, value] of tokens) {
         if (value === undefined) continue;
 
         if (key === "brush") {
           if (value !== "pen" && value !== "brush") fail(`unknown brush "${value}"`);
           style.brush = value as Style["brush"];
-        } else if (key === "size" || key === "zoom") {
+        } else if (key === "size" || key === "zoom" || key === "dpr") {
           const n = Number(value);
           if (!(Number.isFinite(n) && n > 0)) fail(`${key} must be a positive number`);
           style[key] = n;
@@ -77,6 +93,8 @@ export function fromScrawl(text: string): Stroke[] {
           // exports write color unescaped
           if (!/^#[0-9a-f]{6}$/i.test(value)) fail(`color "${value}" isn't #rrggbb`);
           style.color = value;
+        } else if (key === "pointer" && value !== "") {
+          style.pointer = value;
         }
       }
       continue;

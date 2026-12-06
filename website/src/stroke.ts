@@ -6,6 +6,9 @@ export type Stroke = {
   brush: Brush;
   size: number;
   color: string;
+  // the input, missing when unknown
+  pointer?: string; // PointerEvent.pointerType
+  dpr?: number; // window.devicePixelRatio
 };
 
 export type BrushSettings = { size: number; color: string };
