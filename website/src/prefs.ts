@@ -1,7 +1,7 @@
 import { savedSignal } from "./storage";
 
 // for the pen, brush and eraser
-// circle is the tool's outline
+// circle is the tool's outline, always on for the eraser
 export type CursorStyle = "crosshair" | "both" | "circle";
 
 export type Texture = "none" | "dots" | "lines";

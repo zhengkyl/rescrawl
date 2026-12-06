@@ -346,6 +346,12 @@ export function Canvas() {
     style.backgroundPosition = positions.join(", ");
   });
 
+  // the eraser's ring shows with any cursor setting
+  // and under a finger, since nothing else shows its reach
+  function ringed(e: PointerEvent): boolean {
+    return e.pointerType !== "touch" || tool === "eraser";
+  }
+
   function canvasPoint(e: PointerEvent): { x: number; y: number } {
     const rect = view.svgRef.current!.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -539,9 +545,9 @@ export function Canvas() {
       ref={view.svgRef}
       id="canvas-svg"
       class={tool === "select" ? "select" : prefs.value.cursor === "circle" ? "no-crosshair" : ""}
-      onPointerDown={(e) => (hover.value = e.pointerType === "touch" ? null : canvasPoint(e))}
+      onPointerDown={(e) => (hover.value = ringed(e) ? canvasPoint(e) : null)}
       onPointerMove={(e) => {
-        if (e.pointerType !== "touch") hover.value = canvasPoint(e);
+        if (ringed(e)) hover.value = canvasPoint(e);
       }}
       onPointerLeave={() => (hover.value = null)}
       // stylus long press
@@ -569,7 +575,7 @@ export function Canvas() {
       {(tool === "pen" || tool === "brush") && prefs.value.cursor !== "crosshair" && (
         <BrushCursor at={hover} size={brushes.value[tool].size} zoom={view.zoom} />
       )}
-      {tool === "eraser" && prefs.value.cursor !== "crosshair" && <EraserCursor at={hover} />}
+      {tool === "eraser" && <EraserCursor at={hover} />}
       <SizePreview brush={sizePreview} zoom={view.zoom} />
     </svg>
   );
