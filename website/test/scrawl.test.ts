@@ -84,6 +84,7 @@ test("a file that isn't a drawing is refused, with the line", () => {
   assert.throws(() => fromScrawl("1,2"), /line 1/);
   assert.throws(() => fromScrawl("# size=0"), /size/);
   assert.throws(() => fromScrawl("# dpr=0"), /dpr/);
+  assert.throws(() => fromScrawl("1,2,3,0.5;0,0,16,4096"), /pressure/);
   assert.throws(() => fromScrawl("# brush=crayon"), /brush/);
   assert.throws(() => fromScrawl('# color="><script>'), /color/);
 });

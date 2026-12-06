@@ -124,6 +124,9 @@ export function fromScrawl(text: string): Stroke[] {
       y += dy;
       t += dt;
       p += dp;
+      // PointerEvent.pressure, where the old app stored
+      // 0 to 8192 and outlines came out thousands wide
+      if (withP && (p < -0.001 || p > 1.001)) fail(`pressure ${p} isn't from 0 to 1`);
       points.push(withP ? { x, y, t, p } : { x, y, t });
     }
     strokes.push({ points, ...style });
