@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "preact/hooks";
 import { type Curve, writeCurve } from "rescrawl";
 import { useApp } from "../context";
 import { LAYERS, scrub } from "../debug";
-import { type Box, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
+import { type Box, inkBounds, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
 import {
   buildStrokeOutline,
   type CurveKnobs,
@@ -28,6 +28,7 @@ const ERASE_PX = 10; // radius, screen px
 const ERASING_OPACITY = 0.3; // touched, not yet erased
 const GHOST_OPACITY = 0.15; // scrubbed, under the part drawn so far
 const DRAG_PX = 6; // screen px before a click is a drag
+const BOX_PAD_PX = 6; // around the selected ink
 const MARQUEE_COLOR = "#4f8ef7";
 // each layer's spacing is TEXTURE_STEP times the last
 const TEXTURE_LAYERS = 3;
@@ -60,7 +61,13 @@ type Action = {
       curve?: Curve;
     }
   | { kind: "erase"; last: { x: number; y: number } }
-  | { kind: "select"; from: { x: number; y: number }; add: boolean }
+  | {
+      kind: "select";
+      from: { x: number; y: number };
+      add: boolean;
+      // in the selection box, so a drag moves the selection
+      grab: boolean;
+    }
 );
 
 function sameStrokes(a: Stroke[], b: Stroke[]): boolean {
@@ -156,6 +163,26 @@ function Marquee({ box }: { box: Signal<Box | null> }) {
       height={Math.abs(b.y1 - b.y0)}
       fill={MARQUEE_COLOR}
       fill-opacity="0.1"
+      stroke={MARQUEE_COLOR}
+      stroke-width="1"
+      vector-effect="non-scaling-stroke"
+    />
+  );
+}
+
+// it takes presses, for its move cursor and so a drag
+// inside moves the selection
+function SelectionBox({ box, zoom }: { box: Box; zoom: Signal<number> }) {
+  const pad = BOX_PAD_PX / zoom.value;
+  return (
+    <rect
+      class="selection-box"
+      x={box.x0 - pad}
+      y={box.y0 - pad}
+      width={box.x1 - box.x0 + 2 * pad}
+      height={box.y1 - box.y0 + 2 * pad}
+      fill="none"
+      pointer-events="all"
       stroke={MARQUEE_COLOR}
       stroke-width="1"
       vector-effect="non-scaling-stroke"
@@ -306,6 +333,8 @@ export function Canvas() {
   const marquee = useSignal<Box | null>(null);
   const erasing = useSignal<Set<Stroke>>(new Set());
   const hover = useSignal<{ x: number; y: number } | null>(null);
+  // how far the selection is being dragged, content px
+  const moving = useSignal<{ x: number; y: number } | null>(null);
   useEffect(
     () => () => {
       if (drawLoopRef.current !== null) cancelAnimationFrame(drawLoopRef.current);
@@ -374,7 +403,8 @@ export function Canvas() {
       return;
     }
     if (tool === "select") {
-      action.current = { ...press, kind: "select", from: pt, add: e.shiftKey };
+      const grab = !e.shiftKey && (e.target as Element).classList.contains("selection-box");
+      action.current = { ...press, kind: "select", from: pt, add: e.shiftKey, grab };
       return;
     }
     const stroke: Stroke = {
@@ -410,6 +440,7 @@ export function Canvas() {
     action.current = null;
     live.value = null;
     marquee.value = null;
+    moving.value = null;
     if (erasing.peek().size > 0) erasing.value = new Set();
   }
 
@@ -423,12 +454,17 @@ export function Canvas() {
     },
   });
 
+  // capture, so the Escape doesn't also deselect
   useEffect(() => {
     const cancel = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && action.current?.kind === "erase") endAction();
+      if (e.key !== "Escape") return;
+      if (action.current?.kind === "erase" || moving.peek() !== null) {
+        endAction();
+        e.stopImmediatePropagation();
+      }
     };
-    window.addEventListener("keydown", cancel);
-    return () => window.removeEventListener("keydown", cancel);
+    window.addEventListener("keydown", cancel, { capture: true });
+    return () => window.removeEventListener("keydown", cancel, { capture: true });
   }, []);
 
   function drawFrame() {
@@ -454,6 +490,10 @@ export function Canvas() {
     if (a.kind === "erase") eraseAlong(a, pt);
     else if (a.kind === "draw") {
       a.stroke.points.push({ x: pt.x, y: pt.y, t: eventTime(e), ...pressure(e) });
+    } else if (a.grab) {
+      if (moving.value !== null || travel > DRAG_PX) {
+        moving.value = { x: pt.x - a.from.x, y: pt.y - a.from.y };
+      }
     } else if (marquee.value !== null || travel > DRAG_PX) {
       marquee.value = { x0: a.from.x, y0: a.from.y, x1: pt.x, y1: pt.y };
     }
@@ -464,6 +504,7 @@ export function Canvas() {
     if (a === null) return;
     const box = marquee.peek();
     const marked = erasing.peek();
+    const offset = moving.peek();
     endAction();
     if (a.closing && !a.moved && e.timeStamp - a.t0 < TAP_MS) return;
     if (a.kind === "draw") {
@@ -482,6 +523,18 @@ export function Canvas() {
       if (marked.size === 0) return;
       store.replace(store.strokes.peek().filter((s) => !marked.has(s)));
       setSelected([]);
+      return;
+    }
+    if (offset !== null) {
+      const { x: dx, y: dy } = offset;
+      const moved = new Set(selected);
+      store.replace(
+        strokes.map((s, i) =>
+          moved.has(i)
+            ? { ...s, points: s.points.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })) }
+            : s,
+        ),
+      );
       return;
     }
     if (box !== null) {
@@ -504,11 +557,22 @@ export function Canvas() {
   const strokes = store.strokes.value;
   // debug mode's scrubber fades the selected strokes
   const scrubbing = useComputed(() => prefs.value.debug && scrub.value !== null).value;
-  const ghosted = useMemo(
-    () => new Map(scrubbing ? selected.map((i) => [strokes[i], GHOST_OPACITY]) : []),
-    [scrubbing, selected, strokes],
-  );
+  const dragging = useComputed(() => moving.value !== null).value;
+  // a drag moves the selected strokes' ink
+  // into the group over the bands
+  const ghosted = useMemo(() => {
+    const opacity = dragging ? 0 : GHOST_OPACITY;
+    return new Map(scrubbing || dragging ? selected.map((i) => [strokes[i], opacity]) : []);
+  }, [scrubbing, dragging, selected, strokes]);
+  const shift = useComputed(() => {
+    const m = moving.value;
+    return m === null ? undefined : `translate(${m.x} ${m.y})`;
+  });
   const start = Math.min(...selected.map((i) => strokeStart(strokes[i])));
+  const bounds = useMemo(
+    () => (selected.length === 0 ? null : inkBounds(selected.map((i) => strokes[i]))),
+    [selected, strokes],
+  );
   // an outline knob keeps the curves
   const curveOptions = curveKnobs.value;
   const outlineOptions = outlineKnobs.value;
@@ -540,11 +604,16 @@ export function Canvas() {
     return next;
   }, [strokes]);
 
+  let cursor = "";
+  // the drag captures the pointer, so it's off the box
+  if (tool === "select") cursor = dragging ? "select moving" : "select";
+  else if (prefs.value.cursor === "circle") cursor = "no-crosshair";
+
   return (
     <svg
       ref={view.svgRef}
       id="canvas-svg"
-      class={tool === "select" ? "select" : prefs.value.cursor === "circle" ? "no-crosshair" : ""}
+      class={cursor}
       onPointerDown={(e) => (hover.value = ringed(e) ? canvasPoint(e) : null)}
       onPointerMove={(e) => {
         if (ringed(e)) hover.value = canvasPoint(e);
@@ -567,9 +636,17 @@ export function Canvas() {
           <InkBand key={i} strokes={band} pathOf={pathOf} erasing={erasing} ghosted={ghosted} />
         ))}
         <LiveStroke live={live} />
-        {selected.map((i) => (
-          <Inspect key={i} stroke={strokes[i]} d={pathOf(strokes[i])} start={start} />
-        ))}
+        <g transform={shift}>
+          {bounds !== null && <SelectionBox box={bounds} zoom={view.zoom} />}
+          {dragging && (
+            <g opacity={scrubbing ? GHOST_OPACITY : undefined}>
+              {selected.map((i) => drawInk(strokes[i], pathOf(strokes[i]), i))}
+            </g>
+          )}
+          {selected.map((i) => (
+            <Inspect key={i} stroke={strokes[i]} d={pathOf(strokes[i])} start={start} />
+          ))}
+        </g>
         <Marquee box={marquee} />
       </g>
       {(tool === "pen" || tool === "brush") && prefs.value.cursor !== "crosshair" && (

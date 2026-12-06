@@ -117,6 +117,14 @@ dialog {
 #canvas-svg.no-crosshair {
   cursor: none;
 }
+/* over the selection box, and dragging it */
+#canvas-svg .selection-box,
+#canvas-svg.moving {
+  cursor: move;
+}
+#canvas-svg:is([data-hand="grab"], [data-hand="grabbing"], [data-hand="zoom"]) .selection-box {
+  cursor: inherit;
+}
 /* useGestures sets data-hand */
 #canvas-svg[data-hand="grab"] {
   cursor: grab;

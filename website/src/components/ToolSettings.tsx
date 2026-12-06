@@ -38,7 +38,7 @@ export function ToolSettings({ tool }: { tool: Tool }) {
   }
   return (
     <>
-      <p class="hint">Click or drag to select strokes; Shift adds to the selection.</p>
+      <p class="hint">Click or drag to select strokes. Drag inside the box to move them.</p>
       <Knobs />
     </>
   );

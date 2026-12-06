@@ -93,3 +93,18 @@ export function strokesInBox(strokes: Stroke[], box: Box): number[] {
   });
   return hits;
 }
+
+// the points' box, out by half the width
+export function inkBounds(strokes: Stroke[]): Box {
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const s of strokes) {
+    const half = s.size / 2;
+    for (const p of s.points) {
+      box.x0 = Math.min(box.x0, p.x - half);
+      box.y0 = Math.min(box.y0, p.y - half);
+      box.x1 = Math.max(box.x1, p.x + half);
+      box.y1 = Math.max(box.y1, p.y + half);
+    }
+  }
+  return box;
+}
