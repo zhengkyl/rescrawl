@@ -138,17 +138,6 @@ dialog {
 .swatch.custom {
   background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
 }
-.swatch.mixed {
-  box-shadow:
-    inset 0 0 0 2px #222,
-    inset 0 0 0 4px var(--accent);
-}
-.swatch.small {
-  width: 12px;
-  height: 12px;
-  vertical-align: middle;
-  cursor: default;
-}
 .swatch.transparent {
   background: var(--checker);
 }
@@ -627,14 +616,8 @@ button:not(:disabled, .tool):active,
   transform: translateY(34px);
 }
 
+/* the select tool's panel: style, stats and delete */
 #selection {
-  --fill: #3a3a3a;
-  --fill-hover: #484848;
-  --ink: #ddd;
-  --muted: #999;
-  --line: #4a4a4a;
-  --on: var(--accent);
-  --on-ink: #fff;
   position: absolute;
   top: var(--inset-top);
   right: var(--inset-right);
@@ -643,69 +626,135 @@ button:not(:disabled, .tool):active,
   max-height: calc(100% - 64px);
   overflow: auto;
   padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   border-radius: var(--radius);
-  background: rgba(34, 34, 34, 0.92);
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
-  color: var(--muted);
+  background: var(--surface);
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
   touch-action: pan-x pan-y;
   scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
+  scrollbar-color: var(--track) transparent;
 }
-#selection table {
-  border-collapse: collapse;
-  white-space: nowrap;
+/* brush, size and color in a row */
+#selection .edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-#selection th,
-#selection td {
-  padding: 2px 6px;
-  text-align: right;
+#selection .segmented {
+  flex: 1;
 }
-#selection th:first-child,
-#selection td:first-child {
-  text-align: left;
+/* a white field, a gray label inside before the value */
+#selection .field {
+  height: var(--control);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--muted);
+  font-size: var(--font-md);
+  cursor: text;
 }
-#selection .overview th {
-  padding-bottom: 4px;
-  color: var(--ink);
-  font-weight: 600;
+#selection .field:focus-within {
+  outline: 2px solid var(--accent);
 }
-#selection .labels th {
-  font-weight: normal;
-  border-bottom: 1px solid var(--line);
-}
-#selection tbody tr:first-child td {
-  padding-top: 4px;
-}
-#selection table button {
-  height: var(--control-sm);
-  font-size: var(--font-sm);
-}
-#selection .pill {
-  display: inline-flex;
-}
-/* under the table, red text since it removes strokes */
-#selection .delete {
-  margin-top: 8px;
-  color: #ff8a8e;
-}
-#selection button.some {
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-#selection .size-input {
-  width: 52px;
-  height: var(--control-sm);
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: #2a2a2a;
+#selection .field input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  width: 48px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
   color: var(--ink);
   font: inherit;
   text-align: right;
 }
-#selection button.index {
+/* no spinner arrows; the numbers are typed */
+#selection .field input::-webkit-inner-spin-button,
+#selection .field input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+#selection .swatch {
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+/* debug mode's scrubber, flush with the panel's edges */
+#selection .timeline {
+  height: auto;
   padding: 0;
-  background: none;
+}
+/* debug mode: a toggle for each overlay layer,
+   with a dot in the layer's color */
+#selection .layers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#selection .layers [role="group"] {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+#selection .layers h3 {
+  grid-column: 1 / -1;
+  font-size: var(--font-sm);
+  font-weight: normal;
+  color: var(--muted);
+}
+#selection .layers button {
+  padding: 0 8px;
+  justify-content: flex-start;
+  gap: 6px;
+  font-size: var(--font-sm);
+}
+#selection .layers button.on {
+  background: var(--on);
+  color: var(--on-ink);
+}
+#selection .layers .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+#selection .layers button:not(.on) .dot {
+  opacity: 0.35;
+}
+/* the panel's width comes from the controls,
+   so long text wraps */
+#selection .stats,
+#selection .sample-status {
+  contain: inline-size;
+  color: var(--muted);
+}
+/* red text since it removes strokes */
+#selection .delete {
+  color: var(--danger-text);
+}
+/* dev server only */
+#selection .sample {
+  display: flex;
+  gap: 8px;
+}
+#selection .sample .field {
+  flex: 1;
+  min-width: 0;
+}
+#selection .sample .field input {
+  flex: 1;
+  width: 0;
+  text-align: left;
+}
+#selection .sample-status {
+  overflow-wrap: anywhere;
 }
 
 .timeline {
@@ -798,7 +847,7 @@ button:not(:disabled, .tool):active,
 
 /* iOS zooms the page into a focused field set smaller than 16px */
 @media (pointer: coarse) {
-  #selection .size-input {
+  #selection .field input {
     font-size: 16px;
   }
 }
@@ -815,6 +864,7 @@ button:not(:disabled, .tool):active,
 /* headings of a group of settings */
 #drawer h2,
 #settings-menu h2,
+#selection h2,
 #export-dialog .rows summary .label {
   color: var(--ink);
   font-size: var(--font-md);

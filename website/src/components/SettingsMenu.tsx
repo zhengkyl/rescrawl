@@ -7,7 +7,7 @@ import { type CursorStyle, type Prefs, prefs, type ScrollDevice, type Texture } 
 import { fromScrawl, toScrawl } from "../scrawl";
 import { useStrokes } from "../strokeStore";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
-import { Segmented, Slider } from "./Controls";
+import { Segmented, Slider, Switch } from "./Controls";
 import { Icon } from "./Icon";
 import { PreviewPicker } from "./PreviewPicker";
 
@@ -184,6 +184,9 @@ export function SettingsMenu() {
             value={prefs.value.scroll}
             onPick={(v) => set({ scroll: v })}
           />
+        </section>
+        <section>
+          <Switch label="Debug mode" on={prefs.value.debug} onChange={(on) => set({ debug: on })} />
         </section>
       </div>
       <dialog

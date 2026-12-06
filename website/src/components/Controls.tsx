@@ -69,6 +69,7 @@ type Option<T> = {
 };
 
 // `ariaLabel`: when there's no visible label
+// `value` undefined picks none, as for mixed values
 export function Segmented<T extends string | number>({
   label,
   ariaLabel,
@@ -80,7 +81,7 @@ export function Segmented<T extends string | number>({
   label?: string;
   ariaLabel?: string;
   options: Option<T>[];
-  value: T;
+  value: T | undefined;
   onPick: (value: T, button: HTMLButtonElement) => void;
   hint?: string;
 }) {

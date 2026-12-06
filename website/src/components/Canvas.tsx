@@ -1,10 +1,12 @@
 import type { Signal } from "@preact/signals";
-import { useSignal, useSignalEffect } from "@preact/signals";
+import { useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { type Curve, writeCurve } from "rescrawl";
 import { useApp } from "../context";
+import { LAYERS, scrub } from "../debug";
 import { type Box, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
 import {
+  buildStrokeOutline,
   type CurveKnobs,
   curveKnobs,
   fitStroke,
@@ -12,9 +14,9 @@ import {
   outlineKnobs,
   writeStroke,
 } from "../ink";
-import { prefs } from "../prefs";
+import { type Layer, prefs } from "../prefs";
 import type { Brush, Stroke } from "../stroke";
-import { eventTime, timeNow } from "../stroke";
+import { eventTime, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
 import { brushes } from "./Brushes";
@@ -24,9 +26,8 @@ const INK_CHUNK = 128; // strokes per band
 const PICK_PX = 8; // screen px from a stroke's edge
 const ERASE_PX = 10; // radius, screen px
 const ERASING_OPACITY = 0.3; // touched, not yet erased
+const GHOST_OPACITY = 0.15; // scrubbed, under the part drawn so far
 const DRAG_PX = 6; // screen px before a click is a drag
-const CURVE_COLOR = "#06b6d4";
-const HANDLE_COLOR = "#ec4899";
 const MARQUEE_COLOR = "#4f8ef7";
 // each layer's spacing is TEXTURE_STEP times the last
 const TEXTURE_LAYERS = 3;
@@ -72,22 +73,25 @@ function InkBand({
   strokes,
   pathOf,
   erasing,
+  ghosted,
 }: {
   strokes: Stroke[];
   pathOf: (s: Stroke) => string;
   erasing: Signal<Set<Stroke>>;
+  ghosted: Map<Stroke, number>;
 }) {
   const faded = erasing.value;
   return (
     <g>
       {strokes.map((s, j) => {
         const d = pathOf(s);
-        return faded.has(s) ? (
-          <g key={j} opacity={ERASING_OPACITY}>
+        const opacity = faded.has(s) ? ERASING_OPACITY : (ghosted.get(s) ?? 1);
+        return opacity === 1 ? (
+          drawInk(s, d, j)
+        ) : (
+          <g key={j} opacity={opacity}>
             {drawInk(s, d, j)}
           </g>
-        ) : (
-          drawInk(s, d, j)
         );
       })}
     </g>
@@ -159,58 +163,135 @@ function Marquee({ box }: { box: Signal<Box | null> }) {
   );
 }
 
-function Inspect({ stroke }: { stroke: Stroke }) {
-  const options = curveKnobs.value;
-  const curve = useMemo(() => fitStroke(stroke, options), [stroke, options]);
-  const ns = curve.nodes;
-  const mark = (
-    x: number,
-    y: number,
-    color: string,
-    width: number,
-    cap: "round" | "square" = "round",
-  ) => (
+// a subpath for each point, its cap draws the dot
+function dots(points: { x: number; y: number }[]): string {
+  return points.map((p) => `M${p.x} ${p.y}h0`).join("");
+}
+
+// width in screen px
+function Mark({
+  d,
+  layer,
+  width,
+  cap,
+}: {
+  d: string;
+  layer: Layer;
+  width: number;
+  cap?: "round" | "square";
+}) {
+  return (
     <path
-      d={`M${x} ${y}h0`}
-      stroke={color}
+      d={d}
+      fill="none"
+      stroke={LAYERS[layer].color}
       stroke-width={width}
       stroke-linecap={cap}
       vector-effect="non-scaling-stroke"
     />
   );
-  const handle = (x1: number, y1: number, x2: number, y2: number) => (
-    <path
-      d={`M${x1} ${y1}L${x2} ${y2}`}
-      stroke={HANDLE_COLOR}
-      stroke-width="1"
-      vector-effect="non-scaling-stroke"
-    />
+}
+
+type Bezier = { x: number; y: number; c1x: number; c1y: number; c2x: number; c2y: number };
+
+// each segment goes from a to b, shaped by a's handles
+function Handles({ segments, layer }: { segments: [Bezier, Bezier][]; layer: Layer }) {
+  return (
+    <>
+      <Mark
+        d={segments
+          .map(([a, b]) => `M${a.x} ${a.y}L${a.c1x} ${a.c1y}M${b.x} ${b.y}L${a.c2x} ${a.c2y}`)
+          .join("")}
+        layer={layer}
+        width={1}
+      />
+      <Mark
+        d={dots(
+          segments.flatMap(([a]) => [
+            { x: a.c1x, y: a.c1y },
+            { x: a.c2x, y: a.c2y },
+          ]),
+        )}
+        layer={layer}
+        width={4.5}
+        cap="round"
+      />
+    </>
   );
+}
+
+function NodeDots({ nodes }: { nodes: Curve["nodes"] }) {
+  return (
+    <>
+      <Mark d={dots(nodes.filter((n) => !n.corner))} layer="nodes" width={5} cap="round" />
+      <Mark d={dots(nodes.filter((n) => n.corner))} layer="nodes" width={8} cap="square" />
+    </>
+  );
+}
+
+// the fitted curve and its nodes over a selected stroke
+// debug mode draws the layers picked in the panel,
+// as they were at the scrubbed time
+// `start`: when the first selected stroke began
+function Inspect({ stroke, d, start }: { stroke: Stroke; d: string; start: number }) {
+  const options = curveKnobs.value;
+  const final = useMemo(() => fitStroke(stroke, options), [stroke, options]);
+  const { debug, layers } = prefs.value;
+  const at = debug && scrub.value !== null ? start + scrub.value : null;
+  let drawn = stroke;
+  let curve = final;
+  let ink = d;
+  if (at !== null && at < strokeEnd(stroke)) {
+    // the points so far, fitted with the pen still down
+    drawn = { ...stroke, points: stroke.points.filter((p) => p.t <= at) };
+    if (drawn.points.length === 0) return null;
+    curve = fitStroke(drawn, options, undefined, at);
+    ink = writeStroke(drawn, curve, outlineKnobs.value);
+  }
+  const shown = (layer: Layer) =>
+    debug ? layers.includes(layer) : layer === "curve" || layer === "nodes";
+  const ns = curve.nodes;
+  // none for the pen
+  const shapes =
+    shown("outlineNodes") || shown("outlineHandles")
+      ? buildStrokeOutline(drawn, curve, outlineKnobs.value).shapes.map((shape) => shape.nodes)
+      : [];
   return (
     <g>
-      <path
-        d={writeCurve(curve)}
-        fill="none"
-        stroke={CURVE_COLOR}
-        stroke-width="1.5"
-        vector-effect="non-scaling-stroke"
-      />
-      {ns.slice(1).map((b, i) => {
-        const a = ns[i];
-        return (
-          <g key={`h${i}`}>
-            {handle(a.x, a.y, a.c1x, a.c1y)}
-            {handle(b.x, b.y, a.c2x, a.c2y)}
-            {mark(a.c1x, a.c1y, HANDLE_COLOR, 4.5)}
-            {mark(a.c2x, a.c2y, HANDLE_COLOR, 4.5)}
+      {/* over the stroke's faded ink */}
+      {at !== null && drawInk(stroke, ink, "ink")}
+      {/* a pen's ink is the curve */}
+      {shown("outline") && stroke.brush === "brush" && <Mark d={ink} layer="outline" width={1} />}
+      {shown("curve") && <Mark d={writeCurve(curve)} layer="curve" width={1.5} />}
+      {shown("outlineHandles") && (
+        <Handles
+          segments={shapes.flatMap((cs) =>
+            cs
+              .map((a, i): [Bezier, Bezier] => [a, cs[(i + 1) % cs.length]])
+              // a handle on its node: a straight segment
+              .filter(([a]) => a.c1x !== a.x || a.c1y !== a.y),
+          )}
+          layer="outlineHandles"
+        />
+      )}
+      {shown("outlineNodes") && (
+        <Mark d={dots(shapes.flat())} layer="outlineNodes" width={5} cap="round" />
+      )}
+      {shown("handles") && (
+        <Handles segments={ns.slice(0, -1).map((a, i) => [a, ns[i + 1]])} layer="handles" />
+      )}
+      {/* wider, so a point on a sample shows a ring */}
+      {shown("samples") && <Mark d={dots(curve.samples)} layer="samples" width={5} cap="round" />}
+      {shown("points") && <Mark d={dots(drawn.points)} layer="points" width={3} cap="round" />}
+      {shown("nodes") && (
+        <>
+          <NodeDots nodes={ns.slice(0, curve.settled)} />
+          {/* not settled, so they can still move */}
+          <g opacity="0.4">
+            <NodeDots nodes={ns.slice(curve.settled)} />
           </g>
-        );
-      })}
-      {ns.map((n, i) => (
-        <g key={`n${i}`}>
-          {mark(n.x, n.y, CURVE_COLOR, n.corner ? 8 : 5, n.corner ? "square" : "round")}
-        </g>
-      ))}
+        </>
+      )}
     </g>
   );
 }
@@ -415,6 +496,13 @@ export function Canvas() {
   }
 
   const strokes = store.strokes.value;
+  // debug mode's scrubber fades the selected strokes
+  const scrubbing = useComputed(() => prefs.value.debug && scrub.value !== null).value;
+  const ghosted = useMemo(
+    () => new Map(scrubbing ? selected.map((i) => [strokes[i], GHOST_OPACITY]) : []),
+    [scrubbing, selected, strokes],
+  );
+  const start = Math.min(...selected.map((i) => strokeStart(strokes[i])));
   // an outline knob keeps the curves
   const curveOptions = curveKnobs.value;
   const outlineOptions = outlineKnobs.value;
@@ -470,11 +558,11 @@ export function Canvas() {
     >
       <g transform={view.transform}>
         {bands.map((band, i) => (
-          <InkBand key={i} strokes={band} pathOf={pathOf} erasing={erasing} />
+          <InkBand key={i} strokes={band} pathOf={pathOf} erasing={erasing} ghosted={ghosted} />
         ))}
         <LiveStroke live={live} />
         {selected.map((i) => (
-          <Inspect key={i} stroke={strokes[i]} />
+          <Inspect key={i} stroke={strokes[i]} d={pathOf(strokes[i])} start={start} />
         ))}
         <Marquee box={marquee} />
       </g>

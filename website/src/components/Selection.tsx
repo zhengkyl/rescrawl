@@ -1,16 +1,23 @@
-import { useMemo } from "preact/hooks";
+import { useSignal, useSignalEffect } from "@preact/signals";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { useApp } from "../context";
-import { curveKnobs, fitStroke } from "../ink";
+import { LAYER_GROUPS, LAYERS, scrub } from "../debug";
+import { usePlayhead } from "../hooks/usePlayhead";
+import { curveKnobs, fitStroke, outlineKnobs } from "../ink";
+import { prefs } from "../prefs";
+import { toScrawl } from "../scrawl";
 import type { Brush, Stroke } from "../stroke";
 import { strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
+import { Segmented } from "./Controls";
+import { Timeline } from "./Timeline";
 
-const BRUSHES: { id: Brush; label: string }[] = [
-  { id: "pen", label: "Pen" },
-  { id: "brush", label: "Brush" },
+const BRUSHES: { value: Brush; label: string }[] = [
+  { value: "pen", label: "Pen" },
+  { value: "brush", label: "Brush" },
 ];
 
-type Info = { nodes: number; corners: number };
+type Stats = { points: number; samples: number; nodes: number; corners: number; ms: number };
 
 // undefined where they differ
 function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {
@@ -18,147 +25,204 @@ function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {
   return strokes.every((s) => f(s) === v) ? v : undefined;
 }
 
-function Brushes({ strokes, onPick }: { strokes: Stroke[]; onPick: (s: Brush) => void }) {
+// dev server only, see vite.config.ts
+function SaveSample({ strokes }: { strokes: Stroke[] }) {
+  const [label, setLabel] = useState("");
+  const [status, setStatus] = useState("");
+
+  async function save(e: Event) {
+    e.preventDefault();
+    // the knobs the canvas renders them with
+    const knobs = JSON.stringify({ ...curveKnobs.value, ...outlineKnobs.value });
+    // comments after the format line
+    // an "=" would read as a directive
+    const notes = [label, navigator.userAgent, `knobs ${knobs}`]
+      .filter((note) => note !== "")
+      .map((note) => `# ${note.replaceAll("=", " ")}\n`)
+      .join("");
+    const text = toScrawl(strokes).replace("\n", `\n${notes}`);
+    try {
+      const res = await fetch(`/__samples?label=${encodeURIComponent(label)}`, {
+        method: "POST",
+        body: text,
+      });
+      const reply = await res.text();
+      if (!res.ok) throw new Error(reply);
+      setStatus(`saved ${reply}`);
+      setLabel("");
+    } catch (err) {
+      setStatus(`not saved: ${err}`);
+    }
+  }
+
   return (
-    <span class="pill">
-      {BRUSHES.map(({ id, label }) => {
-        const n = strokes.filter((s) => s.brush === id).length;
-        const on = n === strokes.length ? " on" : n > 0 ? " some" : "";
-        return (
-          <button
-            key={id}
-            class={on}
-            aria-pressed={n === strokes.length ? true : n > 0 ? "mixed" : false}
-            onClick={() => onPick(id)}
-          >
-            {label}
-          </button>
-        );
-      })}
-    </span>
+    <>
+      <form class="sample" onSubmit={save}>
+        <label class="field">
+          <input
+            type="text"
+            value={label}
+            placeholder="name or issue"
+            aria-label="Sample label"
+            onInput={(e) => setLabel((e.target as HTMLInputElement).value)}
+          />
+        </label>
+        <button type="submit" title="Write the selected strokes to rescrawl/test/samples">
+          Save sample
+        </button>
+      </form>
+      {status !== "" && <p class="sample-status">{status}</p>}
+    </>
   );
 }
 
-const ms = (s: Stroke) => Math.round(strokeEnd(s) - strokeStart(s));
+// what debug mode draws over the selected strokes
+function LayerToggles() {
+  const { layers } = prefs.value;
+  return (
+    <div class="layers">
+      {LAYER_GROUPS.map((group) => (
+        <div key={group.label} role="group" aria-label={`${group.label} layers`}>
+          <h3>{group.label}</h3>
+          {group.layers.map((layer) => {
+            const on = layers.includes(layer);
+            return (
+              <button
+                key={layer}
+                class={on ? "on" : ""}
+                aria-pressed={on}
+                onClick={() => {
+                  const next = on ? layers.filter((l) => l !== layer) : [...layers, layer];
+                  prefs.value = { ...prefs.value, layers: next };
+                }}
+              >
+                <span class="dot" style={{ background: LAYERS[layer].color }} />
+                {LAYERS[layer].label}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function Selection() {
-  const { selected, setSelected, deleteSelected } = useApp();
+  const { selected, deleteSelected } = useApp();
   const options = curveKnobs.value;
   const store = useStrokes();
   const all = store.strokes.value;
-  const fits = useMemo(() => new WeakMap<Stroke, Info>(), [options]);
+  const fits = useMemo(() => new WeakMap<Stroke, Stats>(), [options]);
+  const strokes = selected.map((i) => all[i]);
+
+  // debug mode scrubs the selection from its first start
+  // to its last end, where the strokes are finished
+  const start = Math.min(...strokes.map(strokeStart));
+  const span = strokes.length === 0 ? 0 : Math.max(...strokes.map(strokeEnd)) - start;
+  const duration = useSignal(0);
+  const clock = usePlayhead(duration, false);
+  useEffect(() => {
+    duration.value = span;
+    clock.seek(span);
+  }, [start, span]);
+  useSignalEffect(() => {
+    const t = clock.elapsed.value;
+    scrub.value = prefs.value.debug && t < duration.value ? t : null;
+  });
 
   if (selected.length === 0) return null;
-  const strokes = selected.map((i) => all[i]);
-  const infos = strokes.map((s) => {
-    let info = fits.get(s);
-    if (info === undefined) {
-      const { nodes } = fitStroke(s, options);
-      info = { nodes: nodes.length, corners: nodes.filter((n) => n.corner).length };
-      fits.set(s, info);
+  function statsOf(s: Stroke): Stats {
+    let stats = fits.get(s);
+    if (stats === undefined) {
+      const { samples, nodes } = fitStroke(s, options);
+      stats = {
+        points: s.points.length,
+        samples: samples.length,
+        nodes: nodes.length,
+        corners: nodes.filter((n) => n.corner).length,
+        ms: Math.round(strokeEnd(s) - strokeStart(s)),
+      };
+      fits.set(s, stats);
     }
-    return info;
-  });
-  const sum = (f: (k: number) => number) => strokes.reduce((a, _, k) => a + f(k), 0);
+    return stats;
+  }
+  const debug = prefs.value.debug;
+  let summary = "";
+  if (debug) {
+    const sum = (key: keyof Stats) => strokes.reduce((n, s) => n + statsOf(s)[key], 0);
+    const pressure = strokes.some((s) => s.points.some((p) => p.p !== undefined));
+    summary = [
+      `${sum("points")} points${pressure ? " with pressure" : ""}`,
+      `${sum("samples")} samples`,
+      `${sum("nodes")} nodes`,
+      `${sum("corners")} corners`,
+      `${sum("ms")} ms`,
+    ].join(", ");
+  }
 
-  function change(indices: number[], patch: Partial<Stroke>) {
-    const changing = indices.filter((i) =>
+  function change(patch: Partial<Stroke>) {
+    const changing = selected.filter((i) =>
       Object.entries(patch).some(([k, v]) => all[i][k as keyof Stroke] !== v),
     );
     if (changing.length === 0) return;
     store.replace(all.map((s, i) => (changing.includes(i) ? { ...s, ...patch } : s)));
   }
-  const color = common(strokes, (s) => s.color);
   const size = common(strokes, (s) => s.size);
+  // one slice of the swatch for each color
+  const colors = [...new Set(strokes.map((s) => s.color))];
+  const slices = colors.map((c, k) => `${c} 0 ${((k + 1) * 360) / colors.length}deg`);
 
   return (
     <div id="selection">
-      <table>
-        <thead>
-          <tr class="overview">
-            <th>{strokes.length === 1 ? "1 stroke" : `${strokes.length} strokes`}</th>
-            <th>
-              <Brushes strokes={strokes} onPick={(style) => change(selected, { brush: style })} />
-            </th>
-            <th>
-              <input
-                class="size-input"
-                type="number"
-                min="0.5"
-                max="60"
-                step="0.5"
-                value={size ?? ""}
-                placeholder="mixed"
-                inputMode="decimal"
-                title="Size of every selected stroke"
-                aria-label="Size of every selected stroke"
-                onChange={(e) => {
-                  const v = +(e.target as HTMLInputElement).value;
-                  if (v > 0) change(selected, { size: v });
-                }}
-              />
-            </th>
-            <th>
-              <label
-                class={`swatch${color === undefined ? " mixed" : ""}`}
-                style={{ background: color ?? strokes[0].color }}
-                title="Color of every selected stroke"
-              >
-                <input
-                  type="color"
-                  aria-label="Color of every selected stroke"
-                  value={color ?? strokes[0].color}
-                  onChange={(e) =>
-                    change(selected, { color: (e.target as HTMLInputElement).value })
-                  }
-                />
-              </label>
-            </th>
-            <th>{sum((k) => strokes[k].points.length)}</th>
-            <th>{sum((k) => infos[k].nodes)}</th>
-            <th>{sum((k) => infos[k].corners)}</th>
-            <th>{sum((k) => ms(strokes[k]))}</th>
-          </tr>
-          <tr class="labels">
-            <th />
-            <th />
-            <th>size</th>
-            <th />
-            <th>points</th>
-            <th>nodes</th>
-            <th>corners</th>
-            <th>ms</th>
-          </tr>
-        </thead>
-        <tbody>
-          {selected.map((i, k) => (
-            <tr key={i}>
-              <td>
-                <button class="index" title="Select only this" onClick={() => setSelected([i])}>
-                  #{i + 1}
-                  {strokes[k].points.some((p) => p.p !== undefined) && (
-                    <span title="pen pressure"> p</span>
-                  )}
-                </button>
-              </td>
-              <td>
-                <Brushes strokes={[strokes[k]]} onPick={(style) => change([i], { brush: style })} />
-              </td>
-              <td>{strokes[k].size}</td>
-              <td>
-                <span class="swatch small" style={{ background: strokes[k].color }} />
-              </td>
-              <td>{strokes[k].points.length}</td>
-              <td>{infos[k].nodes}</td>
-              <td>{infos[k].corners}</td>
-              <td>{ms(strokes[k])}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <h2>{strokes.length === 1 ? "1 stroke" : `${strokes.length} strokes`}</h2>
+      <div class="edit">
+        <Segmented
+          ariaLabel="Brush"
+          options={BRUSHES}
+          value={common(strokes, (s) => s.brush)}
+          onPick={(brush) => change({ brush })}
+        />
+        <label class="field" title="Size of the selected strokes">
+          Size
+          <input
+            type="number"
+            min="1"
+            max="60"
+            step="1"
+            value={size ?? ""}
+            placeholder="mixed"
+            inputMode="numeric"
+            onChange={(e) => {
+              // whole sizes, typed ones too
+              const v = Math.round(+(e.target as HTMLInputElement).value);
+              if (v >= 1) change({ size: v });
+            }}
+          />
+        </label>
+        <label
+          class="swatch"
+          style={{ background: `conic-gradient(${slices.join(", ")})` }}
+          title="Color of the selected strokes"
+        >
+          <input
+            type="color"
+            aria-label="Color of the selected strokes"
+            value={colors[0]}
+            onChange={(e) => change({ color: (e.target as HTMLInputElement).value })}
+          />
+        </label>
+      </div>
+      {debug && (
+        <>
+          <Timeline clock={clock} />
+          <LayerToggles />
+          <p class="stats">{summary}</p>
+        </>
+      )}
       <button class="delete" title="Delete (Del or Backspace)" onClick={deleteSelected}>
-        Delete {strokes.length === 1 ? "stroke" : `${strokes.length} strokes`}
+        Delete
       </button>
+      {import.meta.env.DEV && <SaveSample key={selected.join(",")} strokes={strokes} />}
     </div>
   );
 }
