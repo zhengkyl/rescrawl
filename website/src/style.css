@@ -72,6 +72,9 @@ dialog {
 #canvas-wrapper {
   position: relative;
   height: 100%;
+  /* the tools sink below the bottom edge. hidden would
+     let focus scroll the page to a tool reached with Tab */
+  overflow: clip;
   /* on an HTML element too: Safari has not always honoured it on <svg> */
   touch-action: none;
   --inset-bottom: env(safe-area-inset-bottom, 0px);
