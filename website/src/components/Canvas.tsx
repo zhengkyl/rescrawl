@@ -458,6 +458,13 @@ export function Canvas() {
       onContextMenu={(e) => e.preventDefault()}
       // a page selection would drag as an image
       onDragStart={(e) => e.preventDefault()}
+      // iOS ignores user-select: none for the text loupe
+      // on a tap then a held press, WebKit bug 296492
+      onTouchStart={(e) => {
+        e.preventDefault();
+        // the prevented touch doesn't blur a focused input
+        (document.activeElement as HTMLElement | null)?.blur();
+      }}
     >
       <g transform={view.transform}>
         {bands.map((band, i) => (
