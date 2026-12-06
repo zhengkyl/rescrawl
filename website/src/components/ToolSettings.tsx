@@ -1,7 +1,7 @@
 import { OUTLINE_DEFAULTS } from "rescrawl";
 import type { Tool } from "../context";
 import { type OutlineKnobs, outlineKnobs } from "../ink";
-import { BrushControls } from "./Brushes";
+import { BrushControls, eraser, SizeSlider } from "./Brushes";
 import { Switch } from "./Controls";
 import { type Knob, Knobs, KnobSliders, ResetKnobs } from "./Knobs";
 
@@ -34,7 +34,16 @@ export function ToolSettings({ tool }: { tool: Tool }) {
   }
   if (tool === "pen") return <BrushControls brush="pen" />;
   if (tool === "eraser") {
-    return <p class="hint">Drag over strokes to erase them.</p>;
+    return (
+      <>
+        <p class="hint">Drag over strokes to erase them.</p>
+        <SizeSlider
+          tool="eraser"
+          value={eraser.value.size}
+          onInput={(size) => (eraser.value = { size })}
+        />
+      </>
+    );
   }
   return (
     <>

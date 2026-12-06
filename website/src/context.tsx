@@ -9,7 +9,7 @@ export type Tool = Brush | "select" | "eraser";
 
 type AppContextValue = {
   view: ReturnType<typeof useCanvasView>;
-  sizePreview: Signal<Brush | null>;
+  sizePreview: Signal<Brush | "eraser" | null>;
   tool: Tool;
   setTool: (tool: Tool) => void;
   // indices into strokes

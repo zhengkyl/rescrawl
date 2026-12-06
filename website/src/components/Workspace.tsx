@@ -14,7 +14,7 @@ import { Tools } from "./Tools";
 export function Workspace() {
   const store = useStrokes();
   const view = useCanvasView();
-  const sizePreview = useSignal<Brush | null>(null);
+  const sizePreview = useSignal<Brush | "eraser" | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [tool, setToolState] = useState<Tool>("brush");
   const [selected, setSelected] = useState<number[]>([]);

@@ -19,12 +19,11 @@ import type { Brush, Stroke } from "../stroke";
 import { eventTime, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
-import { brushes } from "./Brushes";
+import { brushes, eraser } from "./Brushes";
 import { drawInk } from "./drawInk";
 
 const INK_CHUNK = 128; // strokes per band
 const PICK_PX = 8; // screen px from a stroke's edge
-const ERASE_PX = 10; // radius, screen px
 const ERASING_OPACITY = 0.3; // touched, not yet erased
 const GHOST_OPACITY = 0.15; // scrubbed, under the part drawn so far
 const DRAG_PX = 6; // screen px before a click is a drag
@@ -139,12 +138,20 @@ function BrushCursor({
 function EraserCursor({ at }: { at: Signal<{ x: number; y: number } | null> }) {
   const p = at.value;
   if (p === null) return null;
-  return <Ring cx={p.x} cy={p.y} r={ERASE_PX} />;
+  return <Ring cx={p.x} cy={p.y} r={eraser.value.size / 2} />;
 }
 
-function SizePreview({ brush, zoom }: { brush: Signal<Brush | null>; zoom: Signal<number> }) {
-  if (brush.value === null) return null;
-  return <Ring cx="50%" cy="50%" r={(brushes.value[brush.value].size * zoom.value) / 2} />;
+function SizePreview({
+  tool,
+  zoom,
+}: {
+  tool: Signal<Brush | "eraser" | null>;
+  zoom: Signal<number>;
+}) {
+  const t = tool.value;
+  if (t === null) return null;
+  const px = t === "eraser" ? eraser.value.size : brushes.value[t].size * zoom.value;
+  return <Ring cx="50%" cy="50%" r={px / 2} />;
 }
 
 // a mouse reports a fixed 0.5
@@ -427,7 +434,8 @@ export function Canvas() {
 
   function eraseAlong(erase: { last: { x: number; y: number } }, to: { x: number; y: number }) {
     const all = store.strokes.peek();
-    const hits = strokesTouched(all, erase.last, to, ERASE_PX / view.zoom.peek());
+    const reach = eraser.peek().size / 2 / view.zoom.peek();
+    const hits = strokesTouched(all, erase.last, to, reach);
     erase.last = to;
     const marked = erasing.peek();
     const added = [...hits].map((i) => all[i]).filter((s) => !marked.has(s));
@@ -653,7 +661,7 @@ export function Canvas() {
         <BrushCursor at={hover} size={brushes.value[tool].size} zoom={view.zoom} />
       )}
       {tool === "eraser" && <EraserCursor at={hover} />}
-      <SizePreview brush={sizePreview} zoom={view.zoom} />
+      <SizePreview tool={sizePreview} zoom={view.zoom} />
     </svg>
   );
 }
