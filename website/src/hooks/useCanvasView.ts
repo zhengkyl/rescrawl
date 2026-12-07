@@ -1,7 +1,8 @@
 import { batch, useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useStrokes } from "../strokeStore";
-import { type Stroke, strokesBounds } from "../stroke";
+import { inkBounds } from "../hitTest";
+import type { Stroke } from "../stroke";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 10;
@@ -132,13 +133,13 @@ export function useCanvasView() {
     const rect = viewportRect();
     if (rect.width === 0 || rect.height === 0) return null;
 
-    const b = strokesBounds(list);
-    if (!b) return { panX: rect.width / 2, panY: rect.height / 2, zoom: 1 };
-    const w = b.maxX - b.minX + 2 * FIT_PAD;
-    const h = b.maxY - b.minY + 2 * FIT_PAD;
+    if (list.length === 0) return { panX: rect.width / 2, panY: rect.height / 2, zoom: 1 };
+    const b = inkBounds(list);
+    const w = b.x1 - b.x0 + 2 * FIT_PAD;
+    const h = b.y1 - b.y0 + 2 * FIT_PAD;
     const z = clampZoom(Math.min(rect.width / w, rect.height / h));
-    const cx = (b.minX + b.maxX) / 2;
-    const cy = (b.minY + b.maxY) / 2;
+    const cx = (b.x0 + b.x1) / 2;
+    const cy = (b.y0 + b.y1) / 2;
     return { panX: rect.width / 2 - cx * z, panY: rect.height / 2 - cy * z, zoom: z };
   }
 

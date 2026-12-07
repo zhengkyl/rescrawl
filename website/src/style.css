@@ -113,17 +113,22 @@ dialog {
 #canvas-svg.select {
   cursor: default;
 }
+/* dragging the selection */
+#canvas-svg.moving {
+  cursor: move;
+}
 /* outline cursor: no hardware cursor, except the grab hand while panning */
 #canvas-svg.no-crosshair {
   cursor: none;
 }
-/* over the selection box, and dragging it */
-#canvas-svg .selection-box,
-#canvas-svg.moving {
-  cursor: move;
-}
-#canvas-svg:is([data-hand="grab"], [data-hand="grabbing"], [data-hand="zoom"]) .selection-box {
-  cursor: inherit;
+/* the ring or line after a node's, handle's or segment's
+   target shows where a press lands, in EditOverlay's color */
+@media (hover: hover) {
+  #canvas-svg:not([data-hand="grab"], [data-hand="grabbing"], [data-hand="zoom"])
+    :is(.edit-point, .edit-segment):hover
+    + .hover {
+    stroke: currentColor;
+  }
 }
 /* useGestures sets data-hand */
 #canvas-svg[data-hand="grab"] {
@@ -739,8 +744,16 @@ button:not(:disabled, .tool):active,
 #selection .layers button:not(.on) .dot {
   opacity: 0.35;
 }
+/* node editing, the picked nodes' or segment's buttons,
+   and reset */
+#selection .curve {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 /* the panel's width comes from the controls,
    so long text wraps */
+#selection .curve .hint,
 #selection .stats,
 #selection .sample-status {
   contain: inline-size;

@@ -1,6 +1,6 @@
 import type { CubicNode } from "../fit/cubics.ts";
 import type { Curve } from "../fit/curve.ts";
-import { chordRule, clamp11, dist } from "../math.ts";
+import { chordRule, clamp11, dist, lerp } from "../math.ts";
 import { type OutlineOptions, OUTLINE_DEFAULTS, withDefaults } from "../options.ts";
 import { sampleRadii } from "./width.ts";
 
@@ -124,15 +124,22 @@ function piece(ns: CubicNode[], r: number[], lo: number, hi: number): OutlineNod
   return out;
 }
 
-// a node's radius is its first sample's
+// a node's radius is the first sample's at its time,
+// or between the samples either side, so nodes
+// edited by hand get one too
 export function nodeRadii(curve: Curve, options: Partial<OutlineOptions>): number[] {
   const o = withDefaults(OUTLINE_DEFAULTS, options);
   o.thinSpeed /= curve.zoom;
-  const radii = sampleRadii(curve.samples, o);
+  const ss = curve.samples;
+  const radii = sampleRadii(ss, o);
   const r: number[] = [];
-  curve.samples.forEach((s, i) => {
-    if (s.at === r.length) r.push(radii[i]);
-  });
+  let i = 0;
+  for (const { tStart: t } of curve.nodes) {
+    while (i + 1 < ss.length && ss[i].t < t) i++;
+    // at it, past the end, or before the start
+    if (ss[i].t <= t || i === 0) r.push(radii[i]);
+    else r.push(lerp(radii[i - 1], radii[i], (t - ss[i - 1].t) / (ss[i].t - ss[i - 1].t)));
+  }
   return r;
 }
 

@@ -6,7 +6,7 @@ import { type ExportOverrides, NO_OVERRIDES, overrides } from "../exportOverride
 import { type DarkColors, type ExportOptions, exportSvg, inkBounds } from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { download } from "../download";
-import { curveKnobs, fitStroke, outlineKnobs } from "../ink";
+import { curveKnobs, outlineKnobs, strokeCurve } from "../ink";
 import { savedSignal } from "../storage";
 import { useStrokes } from "../strokeStore";
 import { Segmented, Slider, Switch } from "./Controls";
@@ -121,7 +121,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   // without one the fit makes fewer segments
   const curves = useMemo(
     () =>
-      open ? strokes.map((s) => fitStroke(s, { ...curveOptions, settleTime: Infinity })) : null,
+      open ? strokes.map((s) => strokeCurve(s, { ...curveOptions, settleTime: Infinity })) : null,
     [open, strokes, curveOptions],
   );
   const ink = useMemo(() => (curves ? inkBounds(strokes, curves) : null), [curves]);

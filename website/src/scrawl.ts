@@ -1,4 +1,4 @@
-import { BRUSH_DEFAULTS, type Point, type Stroke } from "./stroke.ts";
+import { BRUSH_DEFAULTS, type EditNode, type Point, type Stroke } from "./stroke.ts";
 
 // .scrawl files: one stroke per line, made of points separated by ";".
 // a point is x,y,t followed by optional fields (pressure, tiltX, tiltY)
@@ -7,10 +7,17 @@ import { BRUSH_DEFAULTS, type Point, type Stroke } from "./stroke.ts";
 // pointer and dpr say what input drew the strokes.
 // they hold until the next directive line,
 // so a directive line without them means unknown
+// "~" starts the curve of the stroke above, edited by
+// hand: nodes separated by ";", each x,y,t, then the
+// handles in and out relative to it, then flags,
+// "c" for a corner and "e" for edited.
+// x,y,t are relative to the last node's,
+// the first t to the stroke's first point
 //
 //   # scrawl 1
 //   # brush=brush size=16 color=#000000 zoom=1 pointer=mouse dpr=1.25
 //   12.5,40.25,1764301234567.8;2.5,1.75,16.7;3,1.5,16.6
+//   ~12.5,40.25,0,0,0,1.5,0.5;5.5,3.5,33.3,-1,-1,0,0,ce
 
 // 1 / precision
 const XY = 100;
@@ -54,8 +61,69 @@ export function toScrawl(strokes: Stroke[]): string {
     }
     out += line;
     out += "\n";
+    if (s.nodes !== undefined) out += `~${writeNodes(s.nodes, s.points[0].t)}\n`;
   }
   return out;
+}
+
+function writeNodes(nodes: EditNode[], start: number): string {
+  let prevX = 0;
+  let prevY = 0;
+  let prevT = Math.round(start * T);
+  return nodes
+    .map((n) => {
+      const x = Math.round(n.x * XY);
+      const y = Math.round(n.y * XY);
+      const t = Math.round(n.t * T);
+      const values = [
+        (x - prevX) / XY,
+        (y - prevY) / XY,
+        (t - prevT) / T,
+        (Math.round(n.ix * XY) - x) / XY,
+        (Math.round(n.iy * XY) - y) / XY,
+        (Math.round(n.ox * XY) - x) / XY,
+        (Math.round(n.oy * XY) - y) / XY,
+      ];
+      prevX = x;
+      prevY = y;
+      prevT = t;
+      const flags = (n.corner ? "c" : "") + (n.edited ? "e" : "");
+      return values.join(",") + (flags === "" ? "" : `,${flags}`);
+    })
+    .join(";");
+}
+
+function readNodes(line: string, start: number, fail: (why: string) => never): EditNode[] {
+  const nodes: EditNode[] = [];
+  let x = 0;
+  let y = 0;
+  let t = start;
+  for (const token of line.split(";")) {
+    const values = token.split(",");
+    const flags = values.length === 8 ? values.pop()! : "";
+    const [dx, dy, dt, ix, iy, ox, oy] = values.map(Number);
+    if (values.length !== 7 || !values.every((v) => v !== "" && Number.isFinite(Number(v)))) {
+      fail(`node "${token}" isn't x,y,t and 4 handle numbers`);
+    }
+    if (!/^c?e?$/.test(flags)) fail(`node flags "${flags}" aren't "c", "e" or "ce"`);
+    // widths are looked up in time order
+    if (dt < 0) fail(`node "${token}" goes back in time`);
+    x += dx;
+    y += dy;
+    t += dt;
+    nodes.push({
+      x,
+      y,
+      t,
+      ix: x + ix,
+      iy: y + iy,
+      ox: x + ox,
+      oy: y + oy,
+      corner: flags.includes("c"),
+      edited: flags.includes("e"),
+    });
+  }
+  return nodes;
 }
 
 export function fromScrawl(text: string): Stroke[] {
@@ -65,7 +133,7 @@ export function fromScrawl(text: string): Stroke[] {
     const line = raw.trim();
     if (line === "") continue;
 
-    const fail = (why: string) => {
+    const fail = (why: string): never => {
       throw new Error(`line ${i + 1}: ${why}`);
     };
     if (line.startsWith("#")) {
@@ -97,6 +165,14 @@ export function fromScrawl(text: string): Stroke[] {
           style.pointer = value;
         }
       }
+      continue;
+    }
+    if (line.startsWith("~")) {
+      const above = strokes[strokes.length - 1];
+      if (above === undefined || above.nodes !== undefined) {
+        fail("a curve line needs a stroke above");
+      }
+      above.nodes = readNodes(line.slice(1), above.points[0].t, fail);
       continue;
     }
 

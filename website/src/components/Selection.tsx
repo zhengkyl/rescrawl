@@ -1,9 +1,10 @@
 import { useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { useApp } from "../context";
-import { LAYER_GROUPS, LAYERS, scrub } from "../debug";
+import { debugShows, EDIT_LAYERS, LAYER_GROUPS, LAYERS, scrub } from "../debug";
+import { remove, setCorner, split, straighten } from "../edit";
 import { usePlayhead } from "../hooks/usePlayhead";
-import { curveKnobs, fitStroke, outlineKnobs } from "../ink";
+import { curveKnobs, fitStroke, nodesOf, outlineKnobs } from "../ink";
 import { prefs } from "../prefs";
 import { toScrawl } from "../scrawl";
 import type { Brush, Stroke } from "../stroke";
@@ -76,8 +77,104 @@ function SaveSample({ strokes }: { strokes: Stroke[] }) {
   );
 }
 
+// node editing for the one selected stroke, and the
+// picked nodes' or segment's buttons
+function CurveEdit({ stroke }: { stroke: Stroke }) {
+  const { nodeEdit, editNodes, editCurve } = useApp();
+  const edit = nodeEdit.value;
+  const reset = stroke.nodes != null && (
+    <button
+      title="Back to the fitted curve"
+      onClick={() => {
+        // the fit's nodes can differ
+        editCurve(() => undefined);
+        if (edit !== null) editNodes([]);
+      }}
+    >
+      Reset curve
+    </button>
+  );
+  if (edit === null) {
+    return (
+      <div class="curve">
+        <button title="Double-click the stroke, or press Enter" onClick={() => editNodes([])}>
+          Edit nodes
+        </button>
+        {reset}
+      </div>
+    );
+  }
+  const ns = nodesOf(stroke, curveKnobs.value);
+  const picks = edit.nodes.filter((k) => k < ns.length);
+  // the ends can't be corners
+  const inner = picks.filter((k) => k > 0 && k < ns.length - 1);
+  const corner = inner.length > 0 && inner.every((k) => ns[k].corner);
+  let buttons = null;
+  if (picks.length > 0) {
+    buttons = (
+      <>
+        <button
+          class={corner ? "on" : ""}
+          aria-pressed={corner}
+          disabled={inner.length === 0}
+          title="Double-click a node"
+          onClick={() => editCurve((ns) => inner.reduce((m, k) => setCorner(m, k, !corner), ns))}
+        >
+          Corner
+        </button>
+        <button
+          disabled={ns.length - picks.length < 2}
+          title="Del or Backspace"
+          onClick={() => {
+            editCurve((ns) => remove(ns, picks));
+            editNodes([]);
+          }}
+        >
+          {picks.length === 1 ? "Delete node" : "Delete nodes"}
+        </button>
+      </>
+    );
+  } else if (edit.segment !== null && edit.segment.k + 1 < ns.length) {
+    const { k, u } = edit.segment;
+    buttons = (
+      <>
+        <button onClick={() => editCurve((ns) => straighten(ns, k))}>Straighten</button>
+        <button
+          title="Double-click the curve"
+          onClick={() => {
+            editCurve((ns) => split(ns, k, u));
+            editNodes([k + 1]);
+          }}
+        >
+          Add node
+        </button>
+      </>
+    );
+  }
+  return (
+    <div class="curve">
+      <button title="Escape or Enter" onClick={() => editNodes(null)}>
+        Done
+      </button>
+      {buttons !== null ? (
+        <div class="pill" role="group" aria-label="Nodes">
+          {buttons}
+        </div>
+      ) : (
+        <p class="hint">
+          Drag a node or the curve to reshape it. Shift-click or drag a box to pick more nodes.
+          Double-click a node to switch it to a corner, or the curve to add a node.
+        </p>
+      )}
+      {reset}
+    </div>
+  );
+}
+
 // what debug mode draws over the selected strokes
-function LayerToggles() {
+// `editing`: node editing draws the nodes and handles
+// itself
+function LayerToggles({ editing }: { editing: boolean }) {
   const { layers } = prefs.value;
   return (
     <div class="layers">
@@ -85,6 +182,7 @@ function LayerToggles() {
         <div key={group.label} role="group" aria-label={`${group.label} layers`}>
           <h3>{group.label}</h3>
           {group.layers.map((layer) => {
+            if (editing && EDIT_LAYERS.includes(layer)) return null;
             const on = layers.includes(layer);
             return (
               <button
@@ -107,8 +205,13 @@ function LayerToggles() {
   );
 }
 
+const VIEWS: { value: "original" | "edited"; label: string; title: string }[] = [
+  { value: "original", label: "Original", title: "The library's fit, under the edits" },
+  { value: "edited", label: "Edited", title: "The curve edited by hand" },
+];
+
 export function Selection() {
-  const { selected, deleteSelected } = useApp();
+  const { selected, deleteSelected, nodeEdit, editNodes } = useApp();
   const options = curveKnobs.value;
   const store = useStrokes();
   const all = store.strokes.value;
@@ -125,9 +228,11 @@ export function Selection() {
     duration.value = span;
     clock.seek(span);
   }, [start, span]);
+  // node editing edits the finished stroke
   useSignalEffect(() => {
     const t = clock.elapsed.value;
-    scrub.value = prefs.value.debug && t < duration.value ? t : null;
+    const on = prefs.value.debug && nodeEdit.value === null;
+    scrub.value = on && t < duration.value ? t : null;
   });
 
   if (selected.length === 0) return null;
@@ -147,6 +252,7 @@ export function Selection() {
     return stats;
   }
   const debug = prefs.value.debug;
+  const editing = nodeEdit.value !== null;
   let summary = "";
   if (debug) {
     const sum = (key: keyof Stats) => strokes.reduce((n, s) => n + statsOf(s)[key], 0);
@@ -212,10 +318,24 @@ export function Selection() {
           />
         </label>
       </div>
+      {strokes.length === 1 && <CurveEdit stroke={strokes[0]} />}
       {debug && (
         <>
-          <Timeline clock={clock} />
-          <LayerToggles />
+          {strokes.some((s) => s.nodes !== undefined) && (
+            <Segmented
+              ariaLabel="Debug view"
+              options={VIEWS}
+              value={editing ? "edited" : debugShows.value}
+              onPick={(view) => {
+                // the original is read only
+                if (view === "original") editNodes(null);
+                debugShows.value = view;
+              }}
+            />
+          )}
+          {/* the edits are of the finished strokes */}
+          {!editing && <Timeline clock={clock} />}
+          <LayerToggles editing={editing} />
           <p class="stats">{summary}</p>
         </>
       )}

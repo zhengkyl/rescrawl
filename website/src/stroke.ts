@@ -9,6 +9,24 @@ export type Stroke = {
   // the input, missing when unknown
   pointer?: string; // PointerEvent.pointerType
   dpr?: number; // window.devicePixelRatio
+  // the curve edited by hand, drawn in place of the fit
+  nodes?: EditNode[];
+};
+
+// `t`: the input's time at the node, for its width
+// `ix, iy`, `ox, oy`: the handles in and out,
+// on the node at the ends
+// `edited`: changed by hand, where tests compare the fit
+export type EditNode = {
+  x: number;
+  y: number;
+  t: number;
+  ix: number;
+  iy: number;
+  ox: number;
+  oy: number;
+  corner: boolean;
+  edited: boolean;
 };
 
 export type BrushSettings = { size: number; color: string };
@@ -34,22 +52,4 @@ export function pauseOffsets(strokes: Stroke[], maxPause: number): number[] {
     offsets.push(offset);
   }
   return offsets;
-}
-
-type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
-
-export function strokesBounds(strokes: Stroke[]): Bounds | null {
-  if (strokes.length === 0) return null;
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-  for (const stroke of strokes)
-    for (const pt of stroke.points) {
-      if (pt.x < minX) minX = pt.x;
-      if (pt.y < minY) minY = pt.y;
-      if (pt.x > maxX) maxX = pt.x;
-      if (pt.y > maxY) maxY = pt.y;
-    }
-  return { minX, minY, maxX, maxY };
 }

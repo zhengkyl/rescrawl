@@ -11,15 +11,7 @@ export type Texture = "none" | "dots" | "lines";
 export type ScrollDevice = "trackpad" | "mouse";
 
 // what debug mode draws over selected strokes
-export type Layer =
-  | "points"
-  | "samples"
-  | "nodes"
-  | "handles"
-  | "curve"
-  | "outline"
-  | "outlineNodes"
-  | "outlineHandles";
+export type Layer = "points" | "samples" | "nodes" | "handles" | "outlineNodes" | "outlineHandles";
 
 export type Prefs = {
   cursor: CursorStyle;
@@ -35,5 +27,5 @@ export const prefs = savedSignal<Prefs>("rescrawl-prefs-1", {
   spacing: 48,
   scroll: "trackpad",
   debug: false,
-  layers: ["points", "nodes", "handles", "curve"],
+  layers: ["points", "samples"],
 });
