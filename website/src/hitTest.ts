@@ -1,20 +1,21 @@
 import { flatten, type XY } from "./edit";
+import { type CurveKnobs, curveKnobs, nodesOf } from "./ink";
 import type { Stroke } from "./stroke";
 
 // x0 <= x1, y0 <= y1
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 
-const lines = new WeakMap<Stroke, XY[]>();
+const lines = new WeakMap<Stroke, { options: CurveKnobs; line: XY[] }>();
 
-// the points, or the curve once edited,
-// since edits can move it off them
+// the curve as drawn, since smoothing and edits move it
+// off the points
 function lineOf(s: Stroke): XY[] {
-  if (s.nodes === undefined) return s.points;
-  let line = lines.get(s);
-  if (line === undefined) {
-    line = flatten(s.nodes, 0, s.nodes.length - 1, 1);
-    lines.set(s, line);
-  }
+  const options = curveKnobs.value;
+  const kept = lines.get(s);
+  if (kept !== undefined && kept.options === options) return kept.line;
+  const ns = nodesOf(s, options);
+  const line = flatten(ns, 0, ns.length - 1, 1);
+  lines.set(s, { options, line });
   return line;
 }
 
