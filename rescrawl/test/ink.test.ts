@@ -45,7 +45,8 @@ function watcher(options: Options) {
 const wave = (points: Point[]) => points.map((p, i) => ({ ...p, p: 0.5 + 0.4 * Math.sin(i / 7) }));
 const VARIANTS: Record<string, { points: (ps: Point[]) => Point[]; options: Options }> = {
   app: { points: (ps) => ps, options: {} },
-  unsmoothed: { points: (ps) => ps, options: { smoothWindow: 0 } },
+  unsmoothed: { points: (ps) => ps, options: { smoothWindow: 0, smoothing: 0 } },
+  "full smoothing": { points: (ps) => ps, options: { smoothing: 1 } },
   "pen pressure": { points: wave, options: {} },
 };
 

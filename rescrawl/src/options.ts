@@ -2,7 +2,8 @@
 export type CurveOptions = {
   zoom: number; // screen px per drawing px
 
-  smoothWindow: number; // use an arc length window to only smooth dense sections
+  smoothWindow: number; // arc length window, smooths dense stretches
+  smoothing: number; // 0 to 1, how far samples trail the pen
   minMove: number;
   framePeriod: number; // ms between input frames
   lookahead: number; // a corner's arms take half each
@@ -24,6 +25,7 @@ export type OutlineOptions = {
 export const CURVE_DEFAULTS: CurveOptions = {
   zoom: 1,
   smoothWindow: 4,
+  smoothing: 0.25,
   minMove: 1,
   framePeriod: 1000 / 60,
   lookahead: 8,
@@ -51,6 +53,9 @@ export function resolveCurveOptions(options: Partial<CurveOptions>): CurveOption
   const o = withDefaults(CURVE_DEFAULTS, options);
   if (o.zoom <= 0) throw new RangeError(`zoom must be positive, got ${o.zoom}`);
   if (o.tolerance <= 0) throw new RangeError(`tolerance must be positive, got ${o.tolerance}`);
+  if (Number.isNaN(o.smoothing) || o.smoothing < 0 || o.smoothing > 1) {
+    throw new RangeError(`smoothing must be 0 to 1, got ${o.smoothing}`);
+  }
   const px = 1 / o.zoom;
   o.smoothWindow *= px;
   o.minMove *= px;

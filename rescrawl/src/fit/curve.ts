@@ -21,7 +21,7 @@ export function fitCurve(
   const o = resolveCurveOptions(given);
   let fit: CubicFit = prev ?? { samples: [], nodes: [], settled: 0 };
   if (points.length > 0) {
-    const { samples, fixedIndex } = toSmoothSamples(points, o);
+    const { samples, fixedIndex } = toSmoothSamples(points, o, now === undefined);
     retimeDuplicateTimestamps(samples, o);
     markCorners(samples, o);
 

@@ -8,12 +8,19 @@ import { RECORDINGS } from "./recordings.ts";
 
 // nothing smoothed, only exact repeats folded
 // and every frame's end in reach
-const O = { ...CURVE_DEFAULTS, smoothWindow: 0, framePeriod: 16, minMove: 0, lookahead: Infinity };
+const O = {
+  ...CURVE_DEFAULTS,
+  smoothWindow: 0,
+  smoothing: 0,
+  framePeriod: 16,
+  minMove: 0,
+  lookahead: Infinity,
+};
 
 const line = (ts: number[]): Point[] => ts.map((t, i) => ({ x: i * 10, y: 0, t }));
 const xt = (pts: Sample[]) => pts.map((p) => [p.x, +p.t.toFixed(1), +p.tOut.toFixed(1)]);
 const run = (pts: Point[], o: typeof O = O) => {
-  const { samples } = toSmoothSamples(pts, o);
+  const { samples } = toSmoothSamples(pts, o, true);
   retimeDuplicateTimestamps(samples, o);
   return samples;
 };
@@ -138,7 +145,7 @@ describe("retime", () => {
   // and by one of a stamp that ran backwards
   test("recorded strokes", () => {
     for (const { name, zoom, strokes } of RECORDINGS) {
-      const o = resolveCurveOptions({ zoom, smoothWindow: 0 });
+      const o = resolveCurveOptions({ zoom, smoothWindow: 0, smoothing: 0 });
       for (const raw of strokes) {
         const out = run(raw, o);
         out.forEach((s, i) => {

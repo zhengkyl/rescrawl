@@ -15,12 +15,19 @@ export type Knob<T> = {
 
 const KNOB_SECTIONS: { label: string; knobs: Knob<CurveKnobs>[] }[] = [
   {
+    label: "Smoothing",
+    knobs: [
+      // how far samples trail the pen
+      { key: "smoothing", label: "Strength", min: 0, max: 1, step: 0.05 },
+      // smooths dense stretches before the trail
+      { key: "smoothWindow", label: "Window (screen px)", min: 0, max: 16, step: 0.5 },
+    ],
+  },
+  {
     label: "Centerline",
     knobs: [
       // closer samples are the pen not moving
       { key: "minMove", label: "Min move (screen px)", min: 0, max: 6, step: 0.1 },
-      // dense stretches pulled, sparse ones barely touched
-      { key: "smoothWindow", label: "Smooth window (screen px)", min: 0, max: 16, step: 0.5 },
       { key: "lookahead", label: "Lookahead (screen px)", min: 0, max: 32, step: 0.5 },
     ],
   },
