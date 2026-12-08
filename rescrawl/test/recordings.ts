@@ -1,33 +1,59 @@
 import { readdirSync, readFileSync } from "node:fs";
 import type { Point } from "../src/math.ts";
 
-export type Recording = { name: string; zoom: number; strokes: Point[][] };
+// a node of a curve edited by hand,
+// see website/src/stroke.ts
+export type EditNode = {
+  x: number;
+  y: number;
+  t: number;
+  ix: number;
+  iy: number;
+  ox: number;
+  oy: number;
+  corner: boolean;
+  edited: boolean;
+};
+
+// `pointer`: PointerEvent.pointerType, when known
+// `edits`: hand-edited curves by stroke index
+export type Recording = {
+  name: string;
+  zoom: number;
+  pointer?: string;
+  strokes: Point[][];
+  edits: Map<number, EditNode[]>;
+};
 
 const SAMPLES = new URL("./samples/", import.meta.url);
 const DATED = "2026-10-01T17-26-38-".length;
 
-// the label after the date, or the date without one
-function nameOf(file: string): string {
-  const base = file.slice(0, file.lastIndexOf("."));
-  return base.length > DATED ? base.slice(DATED) : base;
-}
-
-function readSample(file: string): Recording {
-  const { zoom, points } = JSON.parse(readFileSync(new URL(file, SAMPLES), "utf8"));
-  return { name: nameOf(file), zoom, strokes: [points] };
-}
-
 // the app's format, see website/src/scrawl.ts
-// strokes in a row at one zoom make one recording
-function readScrawl(url: URL, name: string): Recording[] {
+// strokes in a row at one zoom and pointer make one recording
+function readScrawl(file: string): Recording[] {
   const out: Recording[] = [];
+  // the label after the date, or the date without one
+  const base = file.slice(0, file.lastIndexOf("."));
+  const name = base.length > DATED ? base.slice(DATED) : base;
+  const text = readFileSync(new URL(file, SAMPLES), "utf8");
   let zoom = 1;
-  for (const raw of readFileSync(url, "utf8").split("\n")) {
+  let pointer: string | undefined;
+  for (const raw of text.split("\n")) {
     const line = raw.trim();
     if (line === "") continue;
     if (line.startsWith("#")) {
-      const directive = /\bzoom=(\S+)/.exec(line);
-      if (directive !== null) zoom = Number(directive[1]);
+      // a directive line restates the pointer
+      if (!line.includes("=")) continue;
+      const z = /\bzoom=(\S+)/.exec(line);
+      if (z !== null) zoom = Number(z[1]);
+      pointer = /\bpointer=(\S+)/.exec(line)?.[1];
+      continue;
+    }
+    // the curve of the stroke above
+    if (line.startsWith("~")) {
+      const rec = out[out.length - 1];
+      const stroke = rec.strokes[rec.strokes.length - 1];
+      rec.edits.set(rec.strokes.length - 1, readNodes(line.slice(1), stroke[0].t));
       continue;
     }
     const at = { x: 0, y: 0, t: 0, p: 0 };
@@ -41,26 +67,44 @@ function readScrawl(url: URL, name: string): Recording[] {
       return { x: at.x, y: at.y, t: at.t, p: at.p };
     });
     const last = out[out.length - 1];
-    if (last?.zoom === zoom) last.strokes.push(points);
+    if (last?.zoom === zoom && last.pointer === pointer) last.strokes.push(points);
     else
       out.push({
         name: out.length === 0 ? name : `${name} ${out.length + 1}`,
         zoom,
+        pointer,
         strokes: [points],
+        edits: new Map(),
       });
   }
   return out;
 }
 
-export const RECORDINGS: Recording[] = [
-  ...readScrawl(new URL("./page.scrawl", import.meta.url), "page.scrawl"),
-  ...readScrawl(new URL("./short.scrawl", import.meta.url), "short.scrawl"),
-  ...readdirSync(SAMPLES).flatMap((file) => {
-    if (file.endsWith(".json")) return [readSample(file)];
-    if (file.endsWith(".scrawl")) return readScrawl(new URL(file, SAMPLES), nameOf(file));
-    return [];
-  }),
-];
+function readNodes(line: string, start: number): EditNode[] {
+  const at = { x: 0, y: 0, t: start };
+  return line.split(";").map((token) => {
+    const [dx, dy, dt, ix, iy, ox, oy, flags = ""] = token.split(",");
+    at.x += Number(dx);
+    at.y += Number(dy);
+    at.t += Number(dt);
+    const { x, y, t } = at;
+    return {
+      x,
+      y,
+      t,
+      ix: x + Number(ix),
+      iy: y + Number(iy),
+      ox: x + Number(ox),
+      oy: y + Number(oy),
+      corner: flags.includes("c"),
+      edited: flags.includes("e"),
+    };
+  });
+}
+
+export const RECORDINGS: Recording[] = readdirSync(SAMPLES)
+  .filter((file) => file.endsWith(".scrawl"))
+  .flatMap(readScrawl);
 
 // points that arrived together
 export function frames(points: Point[]): Point[][] {
