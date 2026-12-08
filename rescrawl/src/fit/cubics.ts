@@ -22,8 +22,10 @@ export type CubicFit = {
 
 const SPARSE = 20; // multiple of tolerance
 
-// In o.tolerance. A tangent leans on the samples before it, not the one after,
-// in proportion to the span it ends, wholly from LEAN.
+// In o.tolerance. A tangent leans toward the chord into
+// it, which later samples can't move, in proportion to
+// the chord's length, wholly from LEAN. A circle through
+// the two samples before overshoots where turns end.
 const LEAN = 50;
 
 // ratio between slowest and fastest speed
@@ -101,40 +103,21 @@ export function fitCubics(
       continue;
     }
 
-    tin.push({ x: tx / tMagn, y: ty / tMagn });
+    let cx = tx / tMagn;
+    let cy = ty / tMagn;
+    const ux = ax / aMagn;
+    const uy = ay / aMagn;
+    // opposed ones could sum to a zero vector
+    if (ux * cx + uy * cy > 0) {
+      const w = Math.min(1, aMagn / (LEAN * o.tolerance));
+      const lx = (1 - w) * cx + w * ux;
+      const ly = (1 - w) * cy + w * uy;
+      const lMagn = Math.sqrt(lx * lx + ly * ly);
+      cx = lx / lMagn;
+      cy = ly / lMagn;
+    }
+    tin.push({ x: cx, y: cy });
     tout.push(tin[i]);
-  }
-
-  // back[i]: the tangent at i of the circle through i and the two samples
-  // before it, which is known as soon as i is
-  const back: ({ x: number; y: number } | undefined)[] = [];
-  for (let i = 0; i < n; i++) {
-    back.push(undefined);
-    if (i < 2 || samples[i - 1].corner) continue;
-    const c = tin[i - 1];
-    const bx = x[i] - x[i - 1];
-    const by = y[i] - y[i - 1];
-    const L = Math.sqrt(bx * bx + by * by);
-    const along = (c.x * bx + c.y * by) / L;
-    if (along > 0) back[i] = { x: (2 * along * bx) / L - c.x, y: (2 * along * by) / L - c.y };
-  }
-  for (let i = n - 2; i >= 1; i--) {
-    const b = back[i];
-    if (b === undefined || samples[i].corner) continue;
-    const c = tin[i];
-    if (b.x * c.x + b.y * c.y <= 0) continue;
-    const L = samples[i].s - samples[i - 1].s;
-    const w = Math.min(1, L / (LEAN * o.tolerance));
-    const tx = (1 - w) * c.x + w * b.x;
-    const ty = (1 - w) * c.y + w * b.y;
-    const tMagn = Math.sqrt(tx * tx + ty * ty);
-    tin[i] = { x: tx / tMagn, y: ty / tMagn };
-    tout[i] = tin[i];
-  }
-  if (!done) {
-    // the tip's tangent, were the pen to keep the turn it has
-    const guess = back[n - 1];
-    if (guess !== undefined) tin[n - 1] = guess;
   }
 
   // What the fit is held to: the samples, and where two are sparse, points
