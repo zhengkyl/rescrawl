@@ -1,7 +1,7 @@
 # scrawl 1
 # pen writing 1
 # Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0
-# knobs {"smoothWindow":4,"smoothing":0,"minMove":1,"framePeriod":16.666666666666668,"lookahead":8,"tolerance":0.5,"refitRounds":2,"settleTime":100,"pressure":"auto","thinSpeed":0.5,"thinnest":0.05,"widthLag":80}
+# knobs {"smoothWindow":4,"smoothing":0,"minMove":1,"framePeriod":16.666666666666668,"tolerance":0.5,"settleTime":100,"pressure":"auto","thinSpeed":0.5,"thinnest":0.05,"widthLag":80}
 # brush=brush size=16 color=#000000 zoom=1 pointer=pen dpr=1.25
 -514,-281.2,1796527927247,0.021;0,-0.8,0,-0.021;-9.6,3.2,47,0.394;0,0,31,0.031;2.4,0.8,16,0.029;7.2,0,16,0.02;10.4,-1.6,15,0.008;11.2,-2.4,16,0.009;9.6,-2.4,15,0;7.2,-2.4,16,-0.061;5.6,-3.2,16,-0.149;2.4,-2.4,15,-0.214;0,0,16,-0.061;0,0,0,0
 -481.2,-286.8,1796527927513,0.022;0.8,0,0,-0.022;-6.4,8,47,0.329;0,3.2,0,0.015;-0.8,7.2,31,0.017;-0.8,7.2,0,0.005;-0.8,5.6,31,-0.042;-0.8,3.2,16,-0.196;0,0.8,15,-0.111;0,0,0,0

@@ -6,10 +6,8 @@ export type CurveOptions = {
   smoothing: number; // 0 to 1, how far samples trail the pen
   minMove: number;
   framePeriod: number; // ms between input frames
-  lookahead: number; // a corner's arms take half each
 
   tolerance: number;
-  refitRounds: number; // rounds of resolving sample's u
   settleTime: number; // most ms of drawing one segment may span
 };
 
@@ -28,9 +26,7 @@ export const CURVE_DEFAULTS: CurveOptions = {
   smoothing: 0.25,
   minMove: 1,
   framePeriod: 1000 / 60,
-  lookahead: 8,
   tolerance: 0.5,
-  refitRounds: 2,
   settleTime: 100,
 };
 
@@ -59,7 +55,6 @@ export function resolveCurveOptions(options: Partial<CurveOptions>): CurveOption
   const px = 1 / o.zoom;
   o.smoothWindow *= px;
   o.minMove *= px;
-  o.lookahead *= px;
   o.tolerance *= px;
   return o;
 }

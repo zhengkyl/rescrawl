@@ -31,6 +31,11 @@ const LEAN = 50;
 // ratio between slowest and fastest speed
 const ALPHA = 0.6;
 
+// Up to this many solves for a span's handle lengths.
+// After each, the samples' u step toward their nearest
+// points. More save under 1% of segments.
+const FIT_ITERATIONS = 3;
+
 // all 0 movement points must be filtered out before
 //
 // keeps prev's settled nodes and fits on from where the first unsettled one
@@ -40,7 +45,7 @@ const ALPHA = 0.6;
 // writes `at` on every sample, those before the resume point as prev placed them
 export function fitCubics(
   samples: Sample[],
-  o: { tolerance: number; refitRounds: number; settleTime: number },
+  o: { tolerance: number; settleTime: number },
   stableIndex: number,
   prev: CubicFit,
 ): CubicFit {
@@ -150,8 +155,8 @@ export function fitCubics(
 
   let a = resume;
   while (a < n - 1) {
-    let mo = 0;
-    let mi = 0;
+    let fitMa = 0;
+    let fitMb = 0;
     let fitUs: number[] = [];
     const da = di[a];
 
@@ -169,8 +174,8 @@ export function fitCubics(
 
       const twoPoints = b === a + 1;
       if (twoPoints) {
-        mo = mc;
-        mi = mc;
+        fitMa = mc;
+        fitMb = mc;
         fitUs = [];
         b++;
         continue;
@@ -195,7 +200,7 @@ export function fitCubics(
           ALPHA * ALPHA;
 
       let fits = true;
-      for (let i = 0; i <= o.refitRounds; i++) {
+      for (let i = 0; i < FIT_ITERATIONS; i++) {
         let A = 0;
         let B = 0;
         let C = 0;
@@ -307,8 +312,8 @@ export function fitCubics(
       }
 
       if (!fits) break;
-      mo = ma;
-      mi = mb;
+      fitMa = ma;
+      fitMb = mb;
       fitUs = us;
       b++;
     }
@@ -328,10 +333,10 @@ export function fitCubics(
     nodes.push(
       node(
         samples[a],
-        samples[a].x + (mo / 3) * tout[a].x,
-        samples[a].y + (mo / 3) * tout[a].y,
-        samples[b].x - (mi / 3) * tin[b].x,
-        samples[b].y - (mi / 3) * tin[b].y,
+        samples[a].x + (fitMa / 3) * tout[a].x,
+        samples[a].y + (fitMa / 3) * tout[a].y,
+        samples[b].x - (fitMb / 3) * tin[b].x,
+        samples[b].y - (fitMb / 3) * tin[b].y,
       ),
     );
     // tin[b] reads samples[b + 1]

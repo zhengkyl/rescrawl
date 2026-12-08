@@ -1,6 +1,6 @@
 import type { Point } from "../math.ts";
 import { type CurveOptions, resolveCurveOptions } from "../options.ts";
-import { markCorners } from "./corners.ts";
+import { CORNER_ARM, markCorners } from "./corners.ts";
 import { type CubicFit, fitCubics } from "./cubics.ts";
 import { retimeDuplicateTimestamps } from "./retime.ts";
 import { toSmoothSamples } from "./smooth.ts";
@@ -22,17 +22,21 @@ export function fitCurve(
   let fit: CubicFit = prev ?? { samples: [], nodes: [], settled: 0 };
   if (points.length > 0) {
     const { samples, fixedIndex } = toSmoothSamples(points, o, now === undefined);
-    retimeDuplicateTimestamps(samples, o);
-    markCorners(samples, o);
+    const arm = CORNER_ARM / o.zoom;
+    // a corner reads its arm, then the arm of a sharper
+    // corner after it
+    const reach = 2 * arm;
+    retimeDuplicateTimestamps(samples, o.framePeriod, reach);
+    markCorners(samples, arm);
 
     let stableIndex = samples.length - 1;
     if (now !== undefined) {
       const tip = samples[samples.length - 1];
       tip.tOut = Math.max(tip.tOut, now);
 
-      // nothing reads more than lookahead past a sample
+      // nothing reads more than reach past a sample
       stableIndex = fixedIndex - 1;
-      while (stableIndex >= 0 && samples[fixedIndex].s - samples[stableIndex].s <= o.lookahead) {
+      while (stableIndex >= 0 && samples[fixedIndex].s - samples[stableIndex].s <= reach) {
         stableIndex--;
       }
     }

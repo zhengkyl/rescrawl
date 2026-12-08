@@ -1,13 +1,14 @@
 import { clamp11, dist } from "../math.ts";
-import type { CurveOptions } from "../options.ts";
 import type { Sample } from "./smooth.ts";
 
 // corner threshold angle between in chord and out chord
 const CORNER_TURN = Math.PI / 2;
 
-export function markCorners(samples: Sample[], o: CurveOptions) {
+// symmetric screen px window for detecting corners
+export const CORNER_ARM = 4;
+
+export function markCorners(samples: Sample[], arm: number) {
   const n = samples.length;
-  const arm = o.lookahead / 2;
   const scores = new Float64Array(n);
 
   for (let i = 1; i < n - 1; i++) {

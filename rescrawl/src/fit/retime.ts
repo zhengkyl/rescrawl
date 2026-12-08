@@ -1,11 +1,11 @@
 import { lerp } from "../math.ts";
-import type { CurveOptions } from "../options.ts";
 import type { Sample } from "./smooth.ts";
 
 // Firefox on Windows uses coarse system clock 64Hz(15.6ms)
 // "sometimes" we get multiple samples from one clock frame
 // Chrome uses sub-millisecond clock, so not an issue there
-export function retimeDuplicateTimestamps(samples: Sample[], o: CurveOptions) {
+// `reach`: how far past a sample its time may read
+export function retimeDuplicateTimestamps(samples: Sample[], framePeriod: number, reach: number) {
   let start = 0;
   while (start < samples.length) {
     const tEnd = samples[start].t;
@@ -13,7 +13,7 @@ export function retimeDuplicateTimestamps(samples: Sample[], o: CurveOptions) {
     while (end + 1 < samples.length && samples[end + 1].t === tEnd) end++;
 
     // best guess timestamp for leaving prev
-    let prevTOut = tEnd - o.framePeriod;
+    let prevTOut = tEnd - framePeriod;
     if (start > 0) {
       const prev = samples[start - 1];
       // if prev folded sample shares this timestamp, discard tOut
@@ -30,10 +30,10 @@ export function retimeDuplicateTimestamps(samples: Sample[], o: CurveOptions) {
       const step = s - from;
       if (j === end) {
         t = tEnd;
-      } else if (last - s <= o.lookahead) {
+      } else if (last - s <= reach) {
         t = lerp(t, tEnd, step / (last - from));
       } else {
-        t = lerp(t, tEnd, 1 - Math.exp(-step / o.lookahead));
+        t = lerp(t, tEnd, 1 - Math.exp(-step / reach));
       }
       samples[j].t = t;
       samples[j].tOut = j === end ? Math.max(t, samples[j].tOut) : t;

@@ -28,7 +28,6 @@ const KNOB_SECTIONS: { label: string; knobs: Knob<CurveKnobs>[] }[] = [
     knobs: [
       // closer samples are the pen not moving
       { key: "minMove", label: "Min move (screen px)", min: 0, max: 6, step: 0.1 },
-      { key: "lookahead", label: "Lookahead (screen px)", min: 0, max: 32, step: 0.5 },
     ],
   },
   {
@@ -36,7 +35,6 @@ const KNOB_SECTIONS: { label: string; knobs: Knob<CurveKnobs>[] }[] = [
     knobs: [
       // a segment stops refitting this long after its start
       { key: "settleTime", label: "Settle time (ms)", min: 20, max: 1000, step: 10 },
-      { key: "refitRounds", label: "Refit rounds", min: 0, max: 10, step: 1 },
       // how far a skipped sample may lie off its segment
       { key: "tolerance", label: "Tolerance (screen px)", min: 0.05, max: 8, step: 0.05 },
     ],

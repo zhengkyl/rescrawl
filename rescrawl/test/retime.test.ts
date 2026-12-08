@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { CORNER_ARM } from "../src/fit/corners.ts";
 import { retimeDuplicateTimestamps } from "../src/fit/retime.ts";
 import { type Sample, toSmoothSamples } from "../src/fit/smooth.ts";
 import { dist, type Point } from "../src/math.ts";
@@ -7,21 +8,14 @@ import { CURVE_DEFAULTS, resolveCurveOptions } from "../src/options.ts";
 import { RECORDINGS } from "./recordings.ts";
 
 // nothing smoothed, only exact repeats folded
-// and every frame's end in reach
-const O = {
-  ...CURVE_DEFAULTS,
-  smoothWindow: 0,
-  smoothing: 0,
-  framePeriod: 16,
-  minMove: 0,
-  lookahead: Infinity,
-};
+const O = { ...CURVE_DEFAULTS, smoothWindow: 0, smoothing: 0, framePeriod: 16, minMove: 0 };
 
 const line = (ts: number[]): Point[] => ts.map((t, i) => ({ x: i * 10, y: 0, t }));
 const xt = (pts: Sample[]) => pts.map((p) => [p.x, +p.t.toFixed(1), +p.tOut.toFixed(1)]);
-const run = (pts: Point[], o: typeof O = O) => {
+// every frame's end in reach by default
+const run = (pts: Point[], o: typeof O = O, reach = Infinity) => {
   const { samples } = toSmoothSamples(pts, o, true);
-  retimeDuplicateTimestamps(samples, o);
+  retimeDuplicateTimestamps(samples, o.framePeriod, reach);
   return samples;
 };
 
@@ -110,9 +104,8 @@ describe("retime", () => {
     ]);
   });
 
-  test("a frame longer than the lookahead: each lookahead takes 1 - 1/e of the time left", () => {
-    const o = { ...O, lookahead: 10 };
-    assert.deepEqual(xt(run(line([0, 16, 16, 16, 16, 16]), o)), [
+  test("a frame longer than the reach: each reach takes 1 - 1/e of the time left", () => {
+    assert.deepEqual(xt(run(line([0, 16, 16, 16, 16, 16]), O, 10)), [
       [0, 0, 0],
       [10, 10.1, 10.1],
       [20, 13.8, 13.8],
@@ -122,8 +115,11 @@ describe("retime", () => {
       [50, 16, 16],
     ]);
     // its end out of reach changes nothing before it
-    const longer = run(line([0, 16, 16, 16, 16, 16, 16, 16, 16]), o);
-    assert.deepEqual(xt(longer).slice(0, 4), xt(run(line([0, 16, 16, 16, 16, 16]), o)).slice(0, 4));
+    const longer = run(line([0, 16, 16, 16, 16, 16, 16, 16, 16]), O, 10);
+    assert.deepEqual(
+      xt(longer).slice(0, 4),
+      xt(run(line([0, 16, 16, 16, 16, 16]), O, 10)).slice(0, 4),
+    );
   });
 
   test("a sample within minMove of the last kept is folded in: first kept", () => {
@@ -147,7 +143,7 @@ describe("retime", () => {
     for (const { name, zoom, strokes } of RECORDINGS) {
       const o = resolveCurveOptions({ zoom, smoothWindow: 0, smoothing: 0 });
       for (const raw of strokes) {
-        const out = run(raw, o);
+        const out = run(raw, o, (2 * CORNER_ARM) / zoom);
         out.forEach((s, i) => {
           assert.ok(s.tOut >= s.t, `${name}: left before arriving at ${i}`);
           if (i === 0) return;

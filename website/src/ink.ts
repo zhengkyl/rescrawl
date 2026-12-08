@@ -21,7 +21,7 @@ const { zoom: _zoom, ...curveDefaults } = CURVE_DEFAULTS;
 const { width: _width, ...outlineDefaults } = OUTLINE_DEFAULTS;
 
 // bump when a knob's meaning changes
-export const curveKnobs = savedSignal<CurveKnobs>("rescrawl-curve-2", curveDefaults);
+export const curveKnobs = savedSignal<CurveKnobs>("rescrawl-curve-3", curveDefaults);
 export const outlineKnobs = savedSignal<OutlineKnobs>("rescrawl-outline-1", outlineDefaults);
 
 // finished strokes' fits, by their points, which an

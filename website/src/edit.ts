@@ -262,9 +262,9 @@ function unit(dx: number, dy: number): XY | null {
   return len > 0 ? { x: dx / len, y: dy / len } : null;
 }
 
-// rounds of moving each point's u to the nearest on
-// the curve so far, then fitting again
-const REFITS = 8;
+// Up to this many solves in fitHandles. After each,
+// the points' u step toward their nearest on the curve.
+const FIT_ITERATIONS = 9;
 
 // least squares for the handle lengths along ta and tb,
 // the points spaced by chord length at first
@@ -285,7 +285,7 @@ function fitHandles(
   const total = s[s.length - 1];
   if (total === 0) return fit;
   const us = s.map((v) => v / total);
-  for (let round = 0; round <= REFITS; round++) {
+  for (let round = 0; round < FIT_ITERATIONS; round++) {
     let c00 = 0;
     let c01 = 0;
     let c11 = 0;

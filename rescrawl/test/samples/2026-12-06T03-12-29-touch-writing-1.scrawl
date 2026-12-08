@@ -1,7 +1,7 @@
 # scrawl 1
 # touch writing 1
 # Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1
-# knobs {"smoothWindow":4,"smoothing":0,"minMove":1,"framePeriod":16.666666666666668,"lookahead":8,"tolerance":0.5,"refitRounds":2,"settleTime":100,"pressure":"auto","thinSpeed":0.5,"thinnest":0.05,"widthLag":80}
+# knobs {"smoothWindow":4,"smoothing":0,"minMove":1,"framePeriod":16.666666666666668,"tolerance":0.5,"settleTime":100,"pressure":"auto","thinSpeed":0.5,"thinnest":0.05,"widthLag":80}
 # brush=brush size=16 color=#1a1a1a zoom=1 pointer=touch dpr=2
 -154,-187.5,1796526686482;0.5,3.5,50;0,8,16;0,9,16;1,11.5,17;1.5,10,17;1.5,7,17;1,5.5,16;0.5,2.5,17;0.5,0.5,17;0,-2,33;0,-9,17;0,-11,16;0,-9,17;0,-10,17;0.5,-6.5,16;2.5,-6,17;4,-4,17;5.5,-0.5,16;4,0,17;5,5,17;4,8,16;3,8.5,17;0.5,8.5,17;0,11,17;-8,9.5,16;-10.5,8.5,17;-8.5,5,17;-5.5,1.5,16;-5,0.5,17;-3.5,0,17;0,-0.5,16;0,0,17
 -77,-164,1796526687249;-10.5,-7.5,66;-3,0,16;-4.5,2,17;-7,10.5,17;-4,9,17;-2,9,16;0,6,17;0.5,5,17;3.5,2.5,16;5.5,0,17;6,-2.5,17;4,-7.5,16;1.5,-8.5,17;0,-5.5,17;0,-5.5,16;0,-3,17;-1,-1.5,17;0,-0.5,16;0,0,17
