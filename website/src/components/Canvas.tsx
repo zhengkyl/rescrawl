@@ -46,6 +46,7 @@ const HIT_PX = 10; // screen px from a node or handle
 const SEGMENT_PX = 12; // screen px wide, to pick a segment
 const DOUBLE_MS = 400; // between the taps of a double tap
 const RING_PX = 7; // the hover ring around a node or handle
+const TIP_PX = 4; // a handle tip's center to its points
 // centerlines, screen px: a selected stroke's, a hovered
 // stroke's, and the segments being edited
 const CENTERLINE_PX = 1.5;
@@ -342,10 +343,11 @@ function armsOf(a: Bezier, b: Bezier): [XY, XY][] {
 }
 
 // lines from the nodes to the tips, in the layer's tint,
-// and the tips hollow, smaller and thinner than nodes
-function Handles({ arms, layer }: { arms: [XY, XY][]; layer: Layer }) {
+// and the tips as filled diamonds, so they don't read
+// as nodes
+function Handles({ arms, layer, zoom }: { arms: [XY, XY][]; layer: Layer; zoom: Signal<number> }) {
   const { color, line = color } = LAYERS[layer];
-  const tips = dots(arms.map(([, tip]) => tip));
+  const r = TIP_PX / zoom.value;
   return (
     <>
       <Mark
@@ -353,8 +355,10 @@ function Handles({ arms, layer }: { arms: [XY, XY][]; layer: Layer }) {
         color={line}
         width={1}
       />
-      <Mark d={tips} color={color} width={7} cap="round" />
-      <Mark d={tips} color={HOLE_COLOR} width={4} cap="round" />
+      <path
+        d={arms.map(([, t]) => `M${t.x} ${t.y - r}l${r} ${r}l${-r} ${r}l${-r} ${-r}z`).join("")}
+        fill={color}
+      />
     </>
   );
 }
@@ -466,6 +470,7 @@ function DebugLayers({
             ),
           )}
           layer="outlineHandles"
+          zoom={zoom}
         />
       )}
       {shown("outlineNodes") && (
@@ -520,7 +525,11 @@ function Inspect({
       <Line d={writeCurve(curve)} color={ACCENT} width={CENTERLINE_PX} />
       <DebugLayers stroke={drawn} curve={curve} zoom={zoom} />
       {shown("handles") && (
-        <Handles arms={ns.slice(0, -1).flatMap((a, i) => armsOf(a, ns[i + 1]))} layer="handles" />
+        <Handles
+          arms={ns.slice(0, -1).flatMap((a, i) => armsOf(a, ns[i + 1]))}
+          layer="handles"
+          zoom={zoom}
+        />
       )}
       {shown("nodes") && (
         <>
@@ -710,7 +719,7 @@ function EditOverlay({
         width={SEGMENT_LINE_PX}
       />
       {seg !== null && <Line d={segmentPath(ns, seg)} color={ACCENT} width={HOVER_PX} />}
-      <Handles arms={handles.map((h) => [ns[h.k], tipOf(ns, h)])} layer="handles" />
+      <Handles arms={handles.map((h) => [ns[h.k], tipOf(ns, h)])} layer="handles" zoom={zoom} />
       <NodeDots nodes={ns.filter((_, k) => !picked.has(k))} />
       <NodeDots nodes={picks.map((k) => ns[k])} picked />
       {prefs.value.debug && <EditedDots nodes={ns} />}
