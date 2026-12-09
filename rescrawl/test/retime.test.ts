@@ -14,7 +14,7 @@ const line = (ts: number[]): Point[] => ts.map((t, i) => ({ x: i * 10, y: 0, t }
 const xt = (pts: Sample[]) => pts.map((p) => [p.x, +p.t.toFixed(1), +p.tOut.toFixed(1)]);
 // every frame's end in reach by default
 const run = (pts: Point[], o: typeof O = O, reach = Infinity) => {
-  const { samples } = toSmoothSamples(pts, o, true);
+  const { samples } = toSmoothSamples(pts, o);
   retimeDuplicateTimestamps(samples, o.framePeriod, reach);
   return samples;
 };

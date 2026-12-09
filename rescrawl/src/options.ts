@@ -8,7 +8,9 @@ export type CurveOptions = {
   framePeriod: number; // ms between input frames
 
   tolerance: number;
-  settleTime: number; // most ms of drawing one segment may span
+  // most ms of input a sample reads, or of drawing one
+  // segment spans; a longer pause is a corner
+  settleTime: number;
 };
 
 export type OutlineOptions = {

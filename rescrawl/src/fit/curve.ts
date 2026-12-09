@@ -21,13 +21,13 @@ export function fitCurve(
   const o = resolveCurveOptions(given);
   let fit: CubicFit = prev ?? { samples: [], nodes: [], settled: 0 };
   if (points.length > 0) {
-    const { samples: smoothed, fixedIndex } = toSmoothSamples(points, o, now === undefined);
+    const { samples: smoothed, fixedS, timedS } = toSmoothSamples(points, o, now);
     const arm = CORNER_ARM / o.zoom;
     // a corner reads its arm, then the arm of a sharper
     // corner after it
     const reach = 2 * arm;
+    markCorners(smoothed, arm, o.settleTime);
     retimeDuplicateTimestamps(smoothed, o.framePeriod, reach);
-    markCorners(smoothed, arm);
 
     // The hand rounds a corner, so the steps out of it
     // within its arm point across the turn. Those samples
@@ -46,11 +46,17 @@ export function fitCurve(
       const tip = samples[samples.length - 1];
       tip.tOut = Math.max(tip.tOut, now);
 
-      // nothing reads more than reach past a sample
-      const fixedS = smoothed[fixedIndex].s;
-      while (stableIndex >= 0 && fixedS - samples[stableIndex].s <= reach) stableIndex--;
+      // nothing reads more than reach past a sample, or
+      // what came after settleTime
+      while (
+        stableIndex >= 0 &&
+        fixedS - samples[stableIndex].s <= reach &&
+        samples[stableIndex].s > timedS
+      ) {
+        stableIndex--;
+      }
     }
-    fit = fitCubics(samples, o, stableIndex, fit);
+    fit = fitCubics(samples, o, stableIndex, fit, now === undefined);
   }
   return { ...fit, zoom: o.zoom, tolerance: o.tolerance };
 }

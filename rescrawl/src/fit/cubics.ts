@@ -41,7 +41,7 @@ const FIT_ITERATIONS = 3;
 //
 // keeps prev's settled nodes and fits on from where the first unsettled one
 // starts; nodes decided by samples[0..stableIndex] settle
-// stableIndex === samples.length - 1 means the stroke is done, so all nodes settle
+// `done`: the pen is up, so all nodes settle
 //
 // writes `at` on every sample, those before the resume point as prev placed them
 export function fitCubics(
@@ -49,6 +49,7 @@ export function fitCubics(
   o: { tolerance: number; settleTime: number },
   stableIndex: number,
   prev: CubicFit,
+  done: boolean,
 ): CubicFit {
   // the first unsettled node starts at the first sample placed at it
   let resume = 0;
@@ -59,7 +60,6 @@ export function fitCubics(
   let settled = nodes.length;
 
   const n = samples.length;
-  const done = stableIndex === n - 1;
 
   const x = [0];
   const y = [0];
@@ -122,15 +122,16 @@ export function fitCubics(
       tout.push(tin[i]);
       continue;
     }
-    if (i === n - 1) {
-      // the circle at the tip waits on the next sample
-      tin.push(done ? { x: ax / aMagn, y: ay / aMagn } : guessAt(i));
-      tout.push(tin[i]);
-      continue;
-    }
     if (samples[i].corner) {
       tin.push({ x: ax / aMagn, y: ay / aMagn });
       tout.push({ x: bx / bMagn, y: by / bMagn });
+      continue;
+    }
+    if (i === n - 1) {
+      // the circle at the tip waits on the next sample,
+      // unless none can come in time
+      tin.push(i === stableIndex ? { x: ax / aMagn, y: ay / aMagn } : guessAt(i));
+      tout.push(tin[i]);
       continue;
     }
 
@@ -353,8 +354,11 @@ export function fitCubics(
         samples[b].y - (fitMb / 3) * tin[b].y,
       ),
     );
-    // tin[b] reads samples[b + 1]
-    if (done || b < stableIndex) settled = nodes.length;
+    // tin[b] reads samples[b + 1], except at a corner or
+    // the tip
+    if (b < stableIndex || (b === stableIndex && (samples[b].corner || b === n - 1))) {
+      settled = nodes.length;
+    }
     a = b;
   }
 

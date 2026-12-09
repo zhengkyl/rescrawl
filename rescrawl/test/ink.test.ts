@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { CubicNode } from "../src/fit/cubics.ts";
 import { type Curve, fitCurve } from "../src/fit/curve.ts";
 import { dist, type Point } from "../src/math.ts";
-import type { CurveOptions, OutlineOptions } from "../src/options.ts";
+import { CURVE_DEFAULTS, type CurveOptions, type OutlineOptions } from "../src/options.ts";
 import { buildOutline, nodeRadii, type OutlineNode } from "../src/outline/outline.ts";
 import { writeCurve, writeOutline } from "../src/write.ts";
 import { frames, RECORDINGS } from "./recordings.ts";
@@ -29,7 +29,7 @@ function watcher(options: Options) {
     // a piece ends at a corner, once its node settles
     const done = curve.settled === ns.length;
     for (const p of now.slice(pieces.length)) {
-      if (p.to > curve.settled || !(ns[p.to].corner || done)) break;
+      if (p.to >= curve.settled || !(ns[p.to].corner || done)) break;
       pieces.push(structuredClone(p.nodes));
     }
 
@@ -102,6 +102,18 @@ test("untimed ink settles too", () => {
       watch(curve);
       assert.deepEqual(curve, fitCurve(points, { zoom }), name);
       if (curve.nodes.length > 10) assert.ok(early > 0, `${name}: nothing settled`);
+    }
+  }
+});
+
+// the line waits on no input that comes later
+test("a pause settles every segment", () => {
+  const wait = CURVE_DEFAULTS.settleTime + CURVE_DEFAULTS.framePeriod + 1;
+  for (const { name, zoom, strokes } of RECORDINGS) {
+    for (const stroke of strokes) {
+      const now = Math.max(...stroke.map((p) => p.t)) + wait;
+      const curve = fitCurve(stroke, { zoom, now });
+      assert.equal(curve.settled, curve.nodes.length - 1, name);
     }
   }
 });

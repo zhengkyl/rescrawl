@@ -33,7 +33,9 @@ const KNOB_SECTIONS: { label: string; knobs: Knob<CurveKnobs>[] }[] = [
   {
     label: "Fit",
     knobs: [
-      // a segment stops refitting this long after its start
+      // a sample reads input this long after it, a
+      // segment spans at most this, and a longer pause
+      // is a corner
       { key: "settleTime", label: "Settle time (ms)", min: 20, max: 1000, step: 10 },
       // how far a skipped sample may lie off its segment
       { key: "tolerance", label: "Tolerance (screen px)", min: 0.05, max: 8, step: 0.05 },
