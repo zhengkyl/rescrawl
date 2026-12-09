@@ -22,11 +22,12 @@ export type CubicFit = {
 
 const SPARSE = 20; // multiple of tolerance
 
-// In o.tolerance. A tangent leans toward the chord into
-// it, which later samples can't move, in proportion to
-// the chord's length, wholly from LEAN. A circle through
-// the two samples before overshoots where turns end.
-const LEAN = 50;
+// While drawing, the tip's tangent keeps this share of
+// the last turn: the chord into it, turned that far
+// toward the circle through it and the two samples
+// before. The chord lags each arc by half its turn, and
+// the circle overshoots where turns end.
+const TURN_KEPT = 0.5;
 
 // ratio between slowest and fastest speed
 const ALPHA = 0.6;
@@ -67,20 +68,54 @@ export function fitCubics(
     y.push(y[i - 1] + (samples[i].y - samples[i - 1].y));
   }
 
+  // the tangent at i of the circle through i and the
+  // samples beside it
+  const circleAt = (i: number) => {
+    const ax = x[i] - x[i - 1];
+    const ay = y[i] - y[i - 1];
+    const aMagn = samples[i].s - samples[i - 1].s;
+    const bx = x[i + 1] - x[i];
+    const by = y[i + 1] - y[i];
+    const bMagn = samples[i + 1].s - samples[i].s;
+    const tx = (bMagn / aMagn) * ax + (aMagn / bMagn) * bx;
+    const ty = (bMagn / aMagn) * ay + (aMagn / bMagn) * by;
+    const tMagn = Math.sqrt(tx * tx + ty * ty);
+    return tMagn === 0 ? undefined : { x: tx / tMagn, y: ty / tMagn };
+  };
+
+  // the TURN_KEPT guess at i, from samples up to i
+  const guessAt = (i: number) => {
+    const aMagn = samples[i].s - samples[i - 1].s;
+    const ux = (x[i] - x[i - 1]) / aMagn;
+    const uy = (y[i] - y[i - 1]) / aMagn;
+    // a circle through a corner reads the corner's turn,
+    // and the first step out of one is part of it
+    const c =
+      i > 1 && !samples[i - 1].corner && !samples[i - 2].corner ? circleAt(i - 1) : undefined;
+    if (c === undefined) return { x: ux, y: uy };
+    // the circle's tangent at i - 1, mirrored across the
+    // chord into i, is its tangent at i
+    const along = c.x * ux + c.y * uy;
+    if (along <= 0) return { x: ux, y: uy };
+    const gx = (1 - TURN_KEPT) * ux + TURN_KEPT * (2 * along * ux - c.x);
+    const gy = (1 - TURN_KEPT) * uy + TURN_KEPT * (2 * along * uy - c.y);
+    const gMagn = Math.sqrt(gx * gx + gy * gy);
+    return { x: gx / gMagn, y: gy / gMagn };
+  };
+
   const tin: { x: number; y: number }[] = [];
   const tout: { x: number; y: number }[] = [];
   for (let i = 0; i < n; i++) {
-    const curr = i;
-    const prev = i > 0 ? i - 1 : 0;
-    const next = i < n - 1 ? i + 1 : n - 1;
+    const before = i > 0 ? i - 1 : 0;
+    const after = i < n - 1 ? i + 1 : n - 1;
 
-    const ax = x[curr] - x[prev];
-    const ay = y[curr] - y[prev];
-    const aMagn = samples[curr].s - samples[prev].s;
+    const ax = x[i] - x[before];
+    const ay = y[i] - y[before];
+    const aMagn = samples[i].s - samples[before].s;
 
-    const bx = x[next] - x[curr];
-    const by = y[next] - y[curr];
-    const bMagn = samples[next].s - samples[curr].s;
+    const bx = x[after] - x[i];
+    const by = y[after] - y[i];
+    const bMagn = samples[after].s - samples[i].s;
 
     if (i === 0) {
       tin.push({ x: bx / bMagn, y: by / bMagn });
@@ -88,7 +123,8 @@ export function fitCubics(
       continue;
     }
     if (i === n - 1) {
-      tin.push({ x: ax / aMagn, y: ay / aMagn });
+      // the circle at the tip waits on the next sample
+      tin.push(done ? { x: ax / aMagn, y: ay / aMagn } : guessAt(i));
       tout.push(tin[i]);
       continue;
     }
@@ -98,31 +134,9 @@ export function fitCubics(
       continue;
     }
 
-    const tx = (bMagn / aMagn) * ax + (aMagn / bMagn) * bx;
-    const ty = (bMagn / aMagn) * ay + (aMagn / bMagn) * by;
-    const tMagn = Math.sqrt(tx * tx + ty * ty);
-
-    if (tMagn === 0) {
-      tin.push({ x: bx / bMagn, y: by / bMagn });
-      tout.push(tin[i]);
-      continue;
-    }
-
-    let cx = tx / tMagn;
-    let cy = ty / tMagn;
-    const ux = ax / aMagn;
-    const uy = ay / aMagn;
-    // opposed ones could sum to a zero vector
-    if (ux * cx + uy * cy > 0) {
-      const w = Math.min(1, aMagn / (LEAN * o.tolerance));
-      const lx = (1 - w) * cx + w * ux;
-      const ly = (1 - w) * cy + w * uy;
-      const lMagn = Math.sqrt(lx * lx + ly * ly);
-      cx = lx / lMagn;
-      cy = ly / lMagn;
-    }
-    tin.push({ x: cx, y: cy });
-    tout.push(tin[i]);
+    const t = circleAt(i) ?? { x: bx / bMagn, y: by / bMagn };
+    tin.push(t);
+    tout.push(t);
   }
 
   // What the fit is held to: the samples, and where two are sparse, points

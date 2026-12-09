@@ -24,7 +24,7 @@ export const CURVE_DEFAULTS: CurveOptions = {
   zoom: 1,
   smoothWindow: 4,
   smoothing: 0.25,
-  minMove: 1,
+  minMove: 1.5,
   framePeriod: 1000 / 60,
   tolerance: 0.5,
   settleTime: 100,
