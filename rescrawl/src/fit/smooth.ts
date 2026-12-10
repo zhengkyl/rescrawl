@@ -8,7 +8,7 @@ export type Sample = {
   p?: number; // missing when the first point has none
   t: number;
   tOut: number;
-  corner: boolean;
+  blend: number; // 0 to 1 toward the chords, 1 at a corner
   s: number; // running length along the samples
   at: number; // place on the fitted curve: node index + u, a whole number at a node
 };
@@ -107,7 +107,7 @@ export function toSmoothSamples(
       t: t[0],
       tOut: t[0],
       s: 0,
-      corner: false,
+      blend: 0,
       at: 0,
     },
   ];
@@ -125,7 +125,7 @@ export function toSmoothSamples(
       p: hasPressure ? p : undefined,
       t: t[i],
       tOut: t[i],
-      corner: false,
+      blend: 0,
       s: 0,
       at: 0,
     };

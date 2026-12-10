@@ -27,8 +27,8 @@ export function markCorners(samples: Sample[], windowMs: number) {
   for (let i = 1, last = 1; i < n - 1; i++) {
     while (last + 1 < n && samples[last + 1].t <= samples[i].t + windowMs) last++;
     // the pen stopped, and can start off in any direction
-    if (last === i) samples[i].corner = true;
-    else samples[i].corner = cornerBlend(samples[i - 1], samples[i], samples[i + 1]) === 1;
+    if (last === i) samples[i].blend = 1;
+    else samples[i].blend = cornerBlend(samples[i - 1], samples[i], samples[i + 1]);
   }
 }
 

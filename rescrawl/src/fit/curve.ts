@@ -36,7 +36,7 @@ export function fitCurve(
     let cornerS = -Infinity;
     for (let i = 0; i < smoothed.length; i++) {
       const sample = smoothed[i];
-      if (sample.corner) cornerS = sample.s;
+      if (sample.blend === 1) cornerS = sample.s;
       else if (sample.s - cornerS < arm && i < smoothed.length - 1) continue;
       samples.push(sample);
     }

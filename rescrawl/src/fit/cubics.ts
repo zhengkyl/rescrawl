@@ -1,5 +1,4 @@
 import { chordRule, type XY } from "../math.ts";
-import { cornerBlend } from "./corners.ts";
 import type { Sample } from "./smooth.ts";
 
 export type CubicNode = {
@@ -92,7 +91,7 @@ export function fitCubics(
     // a circle through a corner reads the corner's turn,
     // and the first step out of one is part of it
     const c =
-      i > 1 && !samples[i - 1].corner && !samples[i - 2].corner ? circleAt(i - 1) : undefined;
+      i > 1 && samples[i - 1].blend < 1 && samples[i - 2].blend < 1 ? circleAt(i - 1) : undefined;
     if (c === undefined) return { x: ux, y: uy };
     // the circle's tangent at i - 1, mirrored across the
     // chord into i, is its tangent at i
@@ -107,7 +106,7 @@ export function fitCubics(
   const tin: XY[] = [];
   const tout: XY[] = [];
   // the tangents break here, so a node goes here
-  const cut = samples.map((s) => s.corner);
+  const cut = samples.map((s) => s.blend > 0);
   for (let i = 0; i < n; i++) {
     const before = i > 0 ? i - 1 : 0;
     const after = i < n - 1 ? i + 1 : n - 1;
@@ -125,7 +124,7 @@ export function fitCubics(
       tout.push(tin[i]);
       continue;
     }
-    if (samples[i].corner) {
+    if (samples[i].blend === 1) {
       tin.push({ x: ax / aMagn, y: ay / aMagn });
       tout.push({ x: bx / bMagn, y: by / bMagn });
       continue;
@@ -140,8 +139,7 @@ export function fitCubics(
 
     const t = circleAt(i) ?? { x: bx / bMagn, y: by / bMagn };
     // a sharp turn breaks them partway to the chords
-    const blend = cornerBlend(samples[i - 1], samples[i], samples[i + 1]);
-    cut[i] = blend > 0;
+    const blend = samples[i].blend;
     tin.push(cut[i] ? toward(t, ax, ay, blend) : t);
     tout.push(cut[i] ? toward(t, bx, by, blend) : t);
   }
@@ -363,7 +361,7 @@ export function fitCubics(
     );
     // tin[b] reads samples[b + 1], except at a corner or
     // the tip
-    if (b < stableIndex || (b === stableIndex && (samples[b].corner || b === n - 1))) {
+    if (b < stableIndex || (b === stableIndex && (samples[b].blend === 1 || b === n - 1))) {
       settled = nodes.length;
     }
     a = b;
@@ -371,7 +369,7 @@ export function fitCubics(
 
   const last = samples[n - 1];
   last.at = nodes.length;
-  nodes.push(node(last, last.corner, last.x, last.y, last.x, last.y));
+  nodes.push(node(last, cut[n - 1], last.x, last.y, last.x, last.y));
   if (done) settled = nodes.length;
 
   return { samples, nodes, settled };
