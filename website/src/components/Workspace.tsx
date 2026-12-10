@@ -1,16 +1,18 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppContext, type NodeEdit, type Tool } from "../context";
-import { moveNodes, remove } from "../edit";
+import { moveNodes, moveStrokes, remove } from "../edit";
 import { useCanvasView } from "../hooks/useCanvasView";
 import { curveKnobs, nodesOf } from "../ink";
-import { TYPING } from "../keys";
+import { letterOf, TYPING } from "../keys";
 import type { Brush, EditNode } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { Actions } from "./Actions";
+import { previewSize, setSizeOf, sizeOf, stepSize } from "./Brushes";
 import { Canvas } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
 import { Selection } from "./Selection";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 import { Tools } from "./Tools";
 
 // screen px an arrow key moves the picked nodes,
@@ -23,12 +25,22 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
+// picked by their letter, without modifiers
+const TOOL_KEYS: Record<string, Tool> = { v: "select", p: "pen", b: "brush", e: "eraser" };
+// each zoom in or out key press
+const ZOOM_STEP = 1.5;
+
+// a tool key held down while the canvas is pressed
+// goes back to the tool before it on release
+type Spring = { key: string; back: Tool; used: boolean };
 
 export function Workspace() {
   const store = useStrokes();
   const view = useCanvasView();
   const sizePreview = useSignal<Brush | "eraser" | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const spring = useRef<Spring | null>(null);
   const [tool, setToolState] = useState<Tool>("brush");
   const [selected, setSelectedState] = useState<number[]>([]);
   const nodeEdit = useSignal<NodeEdit | null>(null);
@@ -87,6 +99,18 @@ export function Workspace() {
     store.replace(all.map((s, j) => (j === i ? { ...s, nodes } : s)));
   }
 
+  // [ and ] size the pen, brush or eraser in hand
+  function sizeKey(dir: 1 | -1) {
+    if (tool === "select") return;
+    setSizeOf(tool, stepSize(tool, sizeOf(tool), dir));
+    previewSize(sizePreview, tool);
+  }
+  // about the middle of the canvas
+  function zoomBy(factor: number) {
+    const r = view.svgRef.current!.getBoundingClientRect();
+    view.zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
+  }
+
   function onKeyDown(e: KeyboardEvent) {
     const target = e.target as Element;
     if (target.closest?.("dialog")) return;
@@ -126,6 +150,42 @@ export function Workspace() {
       editCurve((ns) => moveNodes(ns, picks, arrow[0] * step, arrow[1] * step));
       return;
     }
+    // with no nodes being edited, the selected strokes move
+    if (arrow !== undefined && edit === null && selected.length > 0 && !taken) {
+      e.preventDefault();
+      const step = (e.shiftKey ? NUDGE_SHIFT_PX : NUDGE_PX) / view.zoom.peek();
+      store.replace(moveStrokes(store.strokes.value, selected, arrow[0] * step, arrow[1] * step));
+      return;
+    }
+    const plain = !(e.ctrlKey || e.metaKey || e.altKey);
+    if (plain && e.key === "?") {
+      e.preventDefault();
+      setShortcutsOpen(true);
+      return;
+    }
+    const next = plain && !e.shiftKey ? TOOL_KEYS[letterOf(e)] : undefined;
+    if (next !== undefined) {
+      if (!e.repeat && next !== tool) {
+        spring.current = { key: letterOf(e), back: tool, used: false };
+        setTool(next);
+      }
+      return;
+    }
+    // AltGr, which some layouts need for brackets, is Ctrl+Alt on Windows
+    if ((e.key === "[" || e.key === "]") && !e.metaKey && (!e.ctrlKey || e.altKey)) {
+      e.preventDefault();
+      sizeKey(e.key === "]" ? 1 : -1);
+      return;
+    }
+    // as in Figma: Shift+0 100%, Shift+1 fit, Shift+2 selection
+    if (plain && e.shiftKey && /^Digit[012]$/.test(e.code)) {
+      e.preventDefault();
+      const strokes = store.strokes.value;
+      if (e.code === "Digit0") view.zoomTo(1);
+      else if (e.code === "Digit1") view.fitToView();
+      else if (selected.length > 0) view.fitStrokes(selected.map((i) => strokes[i]));
+      return;
+    }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     // caps lock or shift makes it "Z"
     const key = e.key.toLowerCase();
@@ -144,15 +204,45 @@ export function Workspace() {
     } else if (key === "y" || (key === "z" && e.shiftKey)) {
       e.preventDefault();
       redo();
+    } else if (key === "=" || key === "+") {
+      e.preventDefault();
+      zoomBy(ZOOM_STEP);
+    } else if (key === "-" || key === "_") {
+      e.preventDefault();
+      zoomBy(1 / ZOOM_STEP);
+    } else if (key === "0") {
+      e.preventDefault();
+      view.zoomTo(1);
     }
   }
+  function onKeyUp(e: KeyboardEvent) {
+    const s = spring.current;
+    if (s === null || letterOf(e) !== s.key) return;
+    spring.current = null;
+    if (s.used) setTool(s.back);
+  }
   // registered once, calling this render's
-  const keyRef = useRef(onKeyDown);
-  keyRef.current = onKeyDown;
+  const keyRef = useRef({ down: onKeyDown, up: onKeyUp });
+  keyRef.current = { down: onKeyDown, up: onKeyUp };
   useEffect(() => {
-    const listener = (e: KeyboardEvent) => keyRef.current(e);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
+    const down = (e: KeyboardEvent) => keyRef.current.down(e);
+    const up = (e: KeyboardEvent) => keyRef.current.up(e);
+    const press = (e: PointerEvent) => {
+      const s = spring.current;
+      if (s !== null && (e.target as Element).closest?.("#canvas-svg")) s.used = true;
+    };
+    // its keyup may never come
+    const blur = () => (spring.current = null);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("pointerdown", press, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("blur", blur);
+    };
   }, []);
 
   return (
@@ -174,11 +264,12 @@ export function Workspace() {
       }}
     >
       <div id="canvas-wrapper">
-        <Actions onExport={() => setExportOpen(true)} />
+        <Actions onExport={() => setExportOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
         <Canvas />
         <Tools />
         <Selection />
         <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
+        <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       </div>
     </AppContext.Provider>
   );

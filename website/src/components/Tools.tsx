@@ -149,10 +149,14 @@ function EraserArt() {
 }
 
 const TOOLS: { id: Tool; title: string; Art: (p: ArtProps) => JSX.Element; width?: number }[] = [
-  { id: "pen", title: "Pen: draws centerlines", Art: PenArt },
-  { id: "brush", title: "Brush: draws smooth outlines", Art: BrushArt },
-  { id: "eraser", title: "Eraser: drag over strokes to erase them", Art: EraserArt, width: 56 },
-  { id: "select", title: "Select: click or drag to select strokes, shift to add", Art: HandArt },
+  { id: "pen", title: "Pen (P): draws centerlines", Art: PenArt },
+  { id: "brush", title: "Brush (B): draws smooth outlines", Art: BrushArt },
+  { id: "eraser", title: "Eraser (E): drag over strokes to erase them", Art: EraserArt, width: 56 },
+  {
+    id: "select",
+    title: "Select (V): click or drag to select strokes, shift to add",
+    Art: HandArt,
+  },
 ];
 
 function DrawerToggle({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
@@ -275,7 +279,8 @@ export function Tools() {
   const paged = pages > 1;
   const toolPage = () => pageList.findIndex((p) => p.some((i) => TOOLS[i].id === tool));
   const [page, setPage] = useState(toolPage);
-  useEffect(() => setPage(toolPage()), [pageList.map((p) => p.length).join()]);
+  // a key can pick a tool on another page
+  useEffect(() => setPage(toolPage()), [pageList.map((p) => p.length).join(), tool]);
   const shownPage = Math.min(page, pages - 1);
   const shownTools = pageList[shownPage].map((i) => TOOLS[i]);
   const pageSize = Math.max(...pageList.map((p) => p.length));

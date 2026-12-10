@@ -6,6 +6,7 @@ import {
   fromCubics,
   moveHandle,
   moveNodes,
+  moveStrokes,
   pointAt,
   remove,
   setCorner,
@@ -13,7 +14,7 @@ import {
   straighten,
   toCubics,
 } from "../src/edit.ts";
-import type { EditNode } from "../src/stroke.ts";
+import type { EditNode, Stroke } from "../src/stroke.ts";
 
 type XY = { x: number; y: number };
 
@@ -121,4 +122,33 @@ test("a smooth node's handles on it reach a third of the way to its neighbors", 
   const flat = S.map((n) => ({ ...n, ix: n.x, iy: n.y, ox: n.x, oy: n.y, corner: true }));
   const n = setCorner(flat, 1, false)[1];
   assert.deepEqual([n.ix, n.iy, n.ox, n.oy], [100 - 100 / 3, 0, 100 + 100 / 3, 0]);
+});
+
+test("moved strokes take their points and edited nodes, the rest stay as they are", () => {
+  const line = (x: number): Stroke => ({
+    points: [
+      { x, y: 0, t: 0 },
+      { x: x + 10, y: 5, t: 16 },
+    ],
+    zoom: 1,
+    brush: "pen",
+    size: 4,
+    color: "#000000",
+  });
+  const kept = line(0);
+  const [a, b, c] = moveStrokes([kept, { ...line(50), nodes: S }, line(100)], [1, 2], 3, -2);
+  assert.equal(a, kept);
+  assert.deepEqual(
+    b.points.map((p) => [p.x, p.y, p.t]),
+    [
+      [53, -2, 0],
+      [63, 3, 16],
+    ],
+  );
+  assert.deepEqual(
+    b.nodes!.map((n) => [n.x, n.y, n.ix, n.iy, n.ox, n.oy]),
+    S.map((n) => [n.x + 3, n.y - 2, n.ix + 3, n.iy - 2, n.ox + 3, n.oy - 2]),
+  );
+  assert.equal(c.nodes, undefined);
+  assert.equal(c.points[0].x, 103);
 });

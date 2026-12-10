@@ -58,7 +58,7 @@ const CURSORS: { value: CursorStyle; label: string; crosshair: boolean; circle: 
   { value: "both", label: "Both", crosshair: true, circle: true },
 ];
 
-export function SettingsMenu() {
+export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const store = useStrokes();
   const confirmRef = useRef<HTMLDialogElement>(null);
   const { view, setSelected } = useApp();
@@ -128,6 +128,15 @@ export function SettingsMenu() {
             }}
           >
             Save drawing<span class="hint">.scrawl</span>
+          </button>
+          <button
+            class="ghost"
+            onClick={() => {
+              menuRef.current?.hidePopover();
+              onShortcuts();
+            }}
+          >
+            Shortcuts<span class="hint">?</span>
           </button>
           <hr />
           <button

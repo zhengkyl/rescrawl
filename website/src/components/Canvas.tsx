@@ -9,10 +9,10 @@ import {
   fromCubics,
   moveHandle,
   moveNodes,
+  moveStrokes,
   nearestU,
   setCorner,
   split,
-  translate,
   type XY,
 } from "../edit";
 import { type Box, inkBounds, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
@@ -1054,19 +1054,7 @@ export function Canvas() {
       return;
     }
     if (offset !== null) {
-      const { x: dx, y: dy } = offset;
-      const moved = new Set(selected);
-      store.replace(
-        strokes.map((s, i) =>
-          moved.has(i)
-            ? {
-                ...s,
-                points: s.points.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })),
-                nodes: s.nodes && translate(s.nodes, dx, dy),
-              }
-            : s,
-        ),
-      );
+      store.replace(moveStrokes(strokes, selected, offset.x, offset.y));
       return;
     }
     const edit = nodeEdit.peek();

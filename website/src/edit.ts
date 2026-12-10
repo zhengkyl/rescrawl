@@ -1,5 +1,5 @@
 import type { CubicNode, Sample } from "rescrawl";
-import type { EditNode } from "./stroke";
+import type { EditNode, Stroke } from "./stroke";
 
 export type XY = { x: number; y: number };
 
@@ -104,6 +104,25 @@ const shift = (n: EditNode, dx: number, dy: number): EditNode => ({
 
 export function translate(ns: EditNode[], dx: number, dy: number): EditNode[] {
   return ns.map((n) => shift(n, dx, dy));
+}
+
+// the strokes at `indices`, their edited curves too
+export function moveStrokes(
+  strokes: Stroke[],
+  indices: number[],
+  dx: number,
+  dy: number,
+): Stroke[] {
+  const moved = new Set(indices);
+  return strokes.map((s, i) =>
+    moved.has(i)
+      ? {
+          ...s,
+          points: s.points.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })),
+          nodes: s.nodes && translate(s.nodes, dx, dy),
+        }
+      : s,
+  );
 }
 
 // the nodes' handles go with them
