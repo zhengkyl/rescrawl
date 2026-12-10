@@ -22,12 +22,11 @@ export function fitCurve(
   let fit: CubicFit = prev ?? { samples: [], nodes: [], settled: 0 };
   if (points.length > 0) {
     const { samples: smoothed, fixedS, timedS } = toSmoothSamples(points, o, now);
-    // a corner reads the window each side
+    // the window rounds a corner this far each side
     const arm = o.windowPx;
-    // a corner reads its arm, then the arm of a sharper
-    // corner after it
-    const reach = 2 * arm;
-    markCorners(smoothed, arm, o.windowMs);
+    // how far past a sample its retimed time may read
+    const reach = arm;
+    markCorners(smoothed, o.windowMs);
     retimeDuplicateTimestamps(smoothed, o.frameMs, reach);
 
     // The hand rounds a corner, so the steps out of it

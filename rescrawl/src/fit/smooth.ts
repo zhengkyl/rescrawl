@@ -1,6 +1,6 @@
 import { dist, type Point } from "../math.ts";
 import type { CurveOptions } from "../options.ts";
-import { cornerShare } from "./corners.ts";
+import { cornerBlend } from "./corners.ts";
 
 export type Sample = {
   x: number;
@@ -160,8 +160,8 @@ export function toSmoothSamples(
   let trailY = p0.y;
   for (let i = 1; i < n; i++) {
     const gap = (i < n - 1 ? t[i + 1] : (now ?? Infinity)) - t[i];
-    const share = i < n - 1 ? cornerShare(windowAt(i - 1), windowAt(i), windowAt(i + 1)) : 0;
-    const c = 1 - (1 - step) * (1 - catchUp(gap)) * (1 - share);
+    const blend = i < n - 1 ? cornerBlend(windowAt(i - 1), windowAt(i), windowAt(i + 1)) : 0;
+    const c = 1 - (1 - step) * (1 - catchUp(gap)) * (1 - blend);
     trailX += (wx[i] - trailX) * c;
     trailY += (wy[i] - trailY) * c;
     add(trailX, trailY, wp[i], i);

@@ -12,7 +12,7 @@ function bernstein(u: number): [number, number, number, number] {
 }
 
 // the segment from a to b at u
-function pointAt(a: EditNode, b: EditNode, u: number): XY {
+export function pointAt(a: EditNode, b: EditNode, u: number): XY {
   const [w0, w1, w2, w3] = bernstein(u);
   return {
     x: w0 * a.x + w1 * a.ox + w2 * b.ix + w3 * b.x,

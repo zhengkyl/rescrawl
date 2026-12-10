@@ -1,5 +1,5 @@
 import { chordRule, type XY } from "../math.ts";
-import { cornerShare } from "./corners.ts";
+import { cornerBlend } from "./corners.ts";
 import type { Sample } from "./smooth.ts";
 
 export type CubicNode = {
@@ -140,10 +140,10 @@ export function fitCubics(
 
     const t = circleAt(i) ?? { x: bx / bMagn, y: by / bMagn };
     // a sharp turn breaks them partway to the chords
-    const share = cornerShare(samples[i - 1], samples[i], samples[i + 1]);
-    cut[i] = share > 0;
-    tin.push(cut[i] ? toward(t, ax, ay, share) : t);
-    tout.push(cut[i] ? toward(t, bx, by, share) : t);
+    const blend = cornerBlend(samples[i - 1], samples[i], samples[i + 1]);
+    cut[i] = blend > 0;
+    tin.push(cut[i] ? toward(t, ax, ay, blend) : t);
+    tout.push(cut[i] ? toward(t, bx, by, blend) : t);
   }
 
   // What the fit is held to: the samples, and where two are sparse, points

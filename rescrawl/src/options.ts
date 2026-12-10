@@ -4,7 +4,7 @@ export type CurveOptions = {
 
   // How much input a step reads, along the line and
   // ahead in time. The window smooths dense stretches,
-  // a corner reads it each side, a pause longer than
+  // steps out of a corner within it go, a pause longer than
   // windowMs is a stop, and a segment spans at most
   // windowMs. Ink settles within a few windows.
   // windowPx works best from 4 to 8: below, the hook a
