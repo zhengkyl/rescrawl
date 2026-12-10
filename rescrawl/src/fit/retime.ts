@@ -5,7 +5,7 @@ import type { Sample } from "./smooth.ts";
 // "sometimes" we get multiple samples from one clock frame
 // Chrome uses sub-millisecond clock, so not an issue there
 // `reach`: how far past a sample its time may read
-export function retimeDuplicateTimestamps(samples: Sample[], framePeriod: number, reach: number) {
+export function retimeDuplicateTimestamps(samples: Sample[], frameMs: number, reach: number) {
   let start = 0;
   while (start < samples.length) {
     const tEnd = samples[start].t;
@@ -13,7 +13,7 @@ export function retimeDuplicateTimestamps(samples: Sample[], framePeriod: number
     while (end + 1 < samples.length && samples[end + 1].t === tEnd) end++;
 
     // best guess timestamp for leaving prev
-    let prevTOut = tEnd - framePeriod;
+    let prevTOut = tEnd - frameMs;
     if (start > 0) {
       const prev = samples[start - 1];
       // if prev folded sample shares this timestamp, discard tOut

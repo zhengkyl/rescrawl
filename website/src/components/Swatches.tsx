@@ -20,7 +20,7 @@ const COLORS = [
 const ROW = 5;
 
 // the palette's name, else the hex
-export function colorName(color: string | null): string {
+function colorName(color: string | null): string {
   if (color === null) return "Transparent";
   return COLORS.find((c) => c.hex === color)?.name ?? color;
 }

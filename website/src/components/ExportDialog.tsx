@@ -116,12 +116,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       colors: Object.fromEntries(drawnColors.map((c) => [c, dark[c] ?? lightColor(c)])),
     };
   }, [overrides.value, drawnColors]);
-  // fitting is slow, so it happens once per open
-  // a finished stroke needs no settle time, and
-  // without one the fit makes fewer segments
+  // the curves as drawn on the canvas
   const curves = useMemo(
-    () =>
-      open ? strokes.map((s) => strokeCurve(s, { ...curveOptions, settleTime: Infinity })) : null,
+    () => (open ? strokes.map((s) => strokeCurve(s, curveOptions)) : null),
     [open, strokes, curveOptions],
   );
   const ink = useMemo(() => (curves ? inkBounds(strokes, curves) : null), [curves]);

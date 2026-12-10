@@ -2,15 +2,23 @@
 export type CurveOptions = {
   zoom: number; // screen px per drawing px
 
-  smoothWindow: number; // arc length window, smooths dense stretches
-  smoothing: number; // 0 to 1, how far samples trail the pen
-  minMove: number;
-  framePeriod: number; // ms between input frames
-
-  tolerance: number;
-  // most ms of input a sample reads, or of drawing one
-  // segment spans; a longer pause is a corner
-  settleTime: number;
+  // How much input a step reads, along the line and
+  // ahead in time. The window smooths dense stretches,
+  // a corner reads it each side, a pause longer than
+  // windowMs is a stop, and a segment spans at most
+  // windowMs. Ink settles within a few windows.
+  // windowPx works best from 4 to 8: below, the hook a
+  // hand makes leaving a corner shows, and above, ink
+  // moves more while drawing.
+  windowPx: number;
+  windowMs: number;
+  // a sample this near the last one kept is folded into
+  // it, so a turn is read over at least this much line
+  clearancePx: number;
+  tolerancePx: number; // how far a skipped sample may lie off its segment
+  streamline: number; // 0 to 1, how far samples trail the pen
+  // the input device's frame period
+  frameMs: number;
 };
 
 export type OutlineOptions = {
@@ -23,13 +31,13 @@ export type OutlineOptions = {
 };
 
 export const CURVE_DEFAULTS: CurveOptions = {
+  windowPx: 4,
+  windowMs: 100,
+  clearancePx: 1.5,
+  tolerancePx: 0.5,
+  streamline: 0.25,
+  frameMs: 1000 / 60,
   zoom: 1,
-  smoothWindow: 4,
-  smoothing: 0.25,
-  minMove: 1.5,
-  framePeriod: 1000 / 60,
-  tolerance: 0.5,
-  settleTime: 100,
 };
 
 export const OUTLINE_DEFAULTS: OutlineOptions = {
@@ -50,13 +58,18 @@ export function withDefaults<T extends object>(defaults: T, options: Partial<T>)
 export function resolveCurveOptions(options: Partial<CurveOptions>): CurveOptions {
   const o = withDefaults(CURVE_DEFAULTS, options);
   if (o.zoom <= 0) throw new RangeError(`zoom must be positive, got ${o.zoom}`);
-  if (o.tolerance <= 0) throw new RangeError(`tolerance must be positive, got ${o.tolerance}`);
-  if (Number.isNaN(o.smoothing) || o.smoothing < 0 || o.smoothing > 1) {
-    throw new RangeError(`smoothing must be 0 to 1, got ${o.smoothing}`);
+  if (o.tolerancePx <= 0) {
+    throw new RangeError(`tolerancePx must be positive, got ${o.tolerancePx}`);
+  }
+  // at 0, a step however short makes a sample
+  if (o.clearancePx <= 0)
+    throw new RangeError(`clearancePx must be positive, got ${o.clearancePx}`);
+  if (Number.isNaN(o.streamline) || o.streamline < 0 || o.streamline > 1) {
+    throw new RangeError(`streamline must be 0 to 1, got ${o.streamline}`);
   }
   const px = 1 / o.zoom;
-  o.smoothWindow *= px;
-  o.minMove *= px;
-  o.tolerance *= px;
+  o.windowPx *= px;
+  o.clearancePx *= px;
+  o.tolerancePx *= px;
   return o;
 }

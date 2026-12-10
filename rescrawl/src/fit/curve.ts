@@ -1,6 +1,6 @@
 import type { Point } from "../math.ts";
 import { type CurveOptions, resolveCurveOptions } from "../options.ts";
-import { CORNER_ARM, markCorners } from "./corners.ts";
+import { markCorners } from "./corners.ts";
 import { type CubicFit, fitCubics } from "./cubics.ts";
 import { retimeDuplicateTimestamps } from "./retime.ts";
 import { type Sample, toSmoothSamples } from "./smooth.ts";
@@ -22,12 +22,13 @@ export function fitCurve(
   let fit: CubicFit = prev ?? { samples: [], nodes: [], settled: 0 };
   if (points.length > 0) {
     const { samples: smoothed, fixedS, timedS } = toSmoothSamples(points, o, now);
-    const arm = CORNER_ARM / o.zoom;
+    // a corner reads the window each side
+    const arm = o.windowPx;
     // a corner reads its arm, then the arm of a sharper
     // corner after it
     const reach = 2 * arm;
-    markCorners(smoothed, arm, o.settleTime);
-    retimeDuplicateTimestamps(smoothed, o.framePeriod, reach);
+    markCorners(smoothed, arm, o.windowMs);
+    retimeDuplicateTimestamps(smoothed, o.frameMs, reach);
 
     // The hand rounds a corner, so the steps out of it
     // within its arm point across the turn. Those samples
@@ -47,7 +48,7 @@ export function fitCurve(
       tip.tOut = Math.max(tip.tOut, now);
 
       // nothing reads more than reach past a sample, or
-      // what came after settleTime
+      // what came after windowMs
       while (
         stableIndex >= 0 &&
         fixedS - samples[stableIndex].s <= reach &&
@@ -58,5 +59,5 @@ export function fitCurve(
     }
     fit = fitCubics(samples, o, stableIndex, fit, now === undefined);
   }
-  return { ...fit, zoom: o.zoom, tolerance: o.tolerance };
+  return { ...fit, zoom: o.zoom, tolerance: o.tolerancePx };
 }

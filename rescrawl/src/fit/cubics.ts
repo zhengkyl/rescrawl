@@ -1,4 +1,5 @@
-import { chordRule } from "../math.ts";
+import { chordRule, type XY } from "../math.ts";
+import { cornerShare } from "./corners.ts";
 import type { Sample } from "./smooth.ts";
 
 export type CubicNode = {
@@ -46,7 +47,7 @@ const FIT_ITERATIONS = 3;
 // writes `at` on every sample, those before the resume point as prev placed them
 export function fitCubics(
   samples: Sample[],
-  o: { tolerance: number; settleTime: number },
+  o: { tolerancePx: number; windowMs: number },
   stableIndex: number,
   prev: CubicFit,
   done: boolean,
@@ -103,8 +104,10 @@ export function fitCubics(
     return { x: gx / gMagn, y: gy / gMagn };
   };
 
-  const tin: { x: number; y: number }[] = [];
-  const tout: { x: number; y: number }[] = [];
+  const tin: XY[] = [];
+  const tout: XY[] = [];
+  // the tangents break here, so a node goes here
+  const cut = samples.map((s) => s.corner);
   for (let i = 0; i < n; i++) {
     const before = i > 0 ? i - 1 : 0;
     const after = i < n - 1 ? i + 1 : n - 1;
@@ -136,8 +139,11 @@ export function fitCubics(
     }
 
     const t = circleAt(i) ?? { x: bx / bMagn, y: by / bMagn };
-    tin.push(t);
-    tout.push(t);
+    // a sharp turn breaks them partway to the chords
+    const share = cornerShare(samples[i - 1], samples[i], samples[i + 1]);
+    cut[i] = share > 0;
+    tin.push(cut[i] ? toward(t, ax, ay, share) : t);
+    tout.push(cut[i] ? toward(t, bx, by, share) : t);
   }
 
   // What the fit is held to: the samples, and where two are sparse, points
@@ -151,7 +157,7 @@ export function fitCubics(
     Y.push(y[i]);
     if (i === n - 1) continue;
     const chord = samples[i + 1].s - samples[i].s;
-    const between = Math.ceil(chord / (SPARSE * o.tolerance)) - 1;
+    const between = Math.ceil(chord / (SPARSE * o.tolerancePx)) - 1;
     if (between < 1) continue;
     const m = chordRule(chord, tout[i].x, tout[i].y, tin[i + 1].x, tin[i + 1].y);
     for (let j = 1; j <= between; j++) {
@@ -176,8 +182,8 @@ export function fitCubics(
     const da = di[a];
 
     let b = a + 1;
-    while (b < n && (b - 1 === a || !samples[b - 1].corner)) {
-      if (b - 1 !== a && samples[b].t - samples[a].tOut > o.settleTime) break;
+    while (b < n && (b - 1 === a || !cut[b - 1])) {
+      if (b - 1 !== a && samples[b].t - samples[a].tOut > o.windowMs) break;
       const db = di[b];
 
       const dx = x[b] - x[a];
@@ -315,7 +321,7 @@ export function fitCubics(
             const gapx = pux - X[j];
             const gapy = puy - Y[j];
 
-            if (gapx * gapx + gapy * gapy > o.tolerance * o.tolerance) {
+            if (gapx * gapx + gapy * gapy > o.tolerancePx * o.tolerancePx) {
               fits = false;
             }
           }
@@ -348,6 +354,7 @@ export function fitCubics(
     nodes.push(
       node(
         samples[a],
+        cut[a],
         samples[a].x + (fitMa / 3) * tout[a].x,
         samples[a].y + (fitMa / 3) * tout[a].y,
         samples[b].x - (fitMb / 3) * tin[b].x,
@@ -364,14 +371,30 @@ export function fitCubics(
 
   const last = samples[n - 1];
   last.at = nodes.length;
-  nodes.push(node(last, last.x, last.y, last.x, last.y));
+  nodes.push(node(last, last.corner, last.x, last.y, last.x, last.y));
   if (done) settled = nodes.length;
 
   return { samples, nodes, settled };
 }
 
-function node(s: Sample, c1x: number, c1y: number, c2x: number, c2y: number): CubicNode {
-  return { x: s.x, y: s.y, tStart: s.t, tEnd: s.tOut, corner: s.corner, c1x, c1y, c2x, c2y };
+function node(
+  s: Sample,
+  corner: boolean,
+  c1x: number,
+  c1y: number,
+  c2x: number,
+  c2y: number,
+): CubicNode {
+  return { x: s.x, y: s.y, tStart: s.t, tEnd: s.tOut, corner, c1x, c1y, c2x, c2y };
+}
+
+// the unit tangent `share` of the way from t to (x, y)
+function toward(t: XY, x: number, y: number, share: number) {
+  const l = Math.sqrt(x * x + y * y);
+  const mx = t.x + share * (x / l - t.x);
+  const my = t.y + share * (y / l - t.y);
+  const m = Math.sqrt(mx * mx + my * my);
+  return { x: mx / m, y: my / m };
 }
 
 function speedRatio(dx: number, dy: number, t0x: number, t0y: number, t1x: number, t1y: number) {

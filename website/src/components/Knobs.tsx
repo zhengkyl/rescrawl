@@ -15,30 +15,34 @@ export type Knob<T> = {
 
 const KNOB_SECTIONS: { label: string; knobs: Knob<CurveKnobs>[] }[] = [
   {
-    label: "Smoothing",
+    label: "Streamline",
     knobs: [
       // how far samples trail the pen
-      { key: "smoothing", label: "Strength", min: 0, max: 1, step: 0.05 },
-      // smooths dense stretches before the trail
-      { key: "smoothWindow", label: "Window (screen px)", min: 0, max: 16, step: 0.5 },
+      { key: "streamline", label: "Strength", min: 0, max: 1, step: 0.05 },
+    ],
+  },
+  {
+    label: "Window",
+    knobs: [
+      // how much input a step reads, along the line and
+      // ahead in time; the library takes any px, but
+      // works best from 4 to 8
+      { key: "windowPx", label: "Window (screen px)", min: 4, max: 8, step: 0.5 },
+      { key: "windowMs", label: "Window (ms)", min: 20, max: 1000, step: 10 },
     ],
   },
   {
     label: "Centerline",
     knobs: [
-      // closer samples are the pen not moving
-      { key: "minMove", label: "Min move (screen px)", min: 0, max: 6, step: 0.1 },
+      // a closer sample folds into the last one kept
+      { key: "clearancePx", label: "Clearance (screen px)", min: 0.1, max: 6, step: 0.1 },
     ],
   },
   {
     label: "Fit",
     knobs: [
-      // a sample reads input this long after it, a
-      // segment spans at most this, and a longer pause
-      // is a corner
-      { key: "settleTime", label: "Settle time (ms)", min: 20, max: 1000, step: 10 },
       // how far a skipped sample may lie off its segment
-      { key: "tolerance", label: "Tolerance (screen px)", min: 0.05, max: 8, step: 0.05 },
+      { key: "tolerancePx", label: "Tolerance (screen px)", min: 0.05, max: 8, step: 0.05 },
     ],
   },
 ];

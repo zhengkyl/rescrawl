@@ -20,10 +20,8 @@ function pressures(samples: Sample[], o: OutlineOptions): number[] {
   return out;
 }
 
-function nextEma(current: number, target: number, nextDelta: number, tauConst: number) {
-  const stepWeight = nextDelta / tauConst;
-  const alpha = 1 - Math.exp(-stepWeight);
-  return current + (target - current) * alpha;
+function ease(r: number, target: number, dt: number, lag: number) {
+  return r + (target - r) * (1 - Math.exp(-dt / lag));
 }
 
 export function sampleRadii(samples: Sample[], o: OutlineOptions): Float64Array {
@@ -38,12 +36,12 @@ export function sampleRadii(samples: Sample[], o: OutlineOptions): Float64Array 
 
     const pause = curr.tOut - curr.t;
     if (pause > 0) {
-      r = nextEma(r, hi, pause, o.widthLag);
+      r = ease(r, hi, pause, o.widthLag);
     }
 
     if (i + 1 < samples.length) {
       const next = samples[i + 1];
-      r = nextEma(r, lerp(lo, hi, p[i]), next.t - curr.tOut, o.widthLag);
+      r = ease(r, lerp(lo, hi, p[i]), next.t - curr.tOut, o.widthLag);
     }
 
     out[i] = r;

@@ -1,4 +1,4 @@
-type XY = { x: number; y: number };
+export type XY = { x: number; y: number };
 export type Point = { x: number; y: number; t: number; p?: number };
 
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;

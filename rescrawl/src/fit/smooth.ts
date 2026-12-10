@@ -1,5 +1,6 @@
 import { dist, type Point } from "../math.ts";
 import type { CurveOptions } from "../options.ts";
+import { cornerShare } from "./corners.ts";
 
 export type Sample = {
   x: number;
@@ -12,22 +13,23 @@ export type Sample = {
   at: number; // place on the fitted curve: node index + u, a whole number at a node
 };
 
-// the step toward each point at full smoothing, as
-// perfect-freehand's streamline
+// the step toward each point at full streamline, as
+// perfect-freehand's
 const TRAIL_STEP = 0.15;
 
-// The window pulls points within smoothWindow along the
+// The window pulls points within windowPx along the
 // line, which smooths dense stretches. Then each sample
 // steps from the one before toward its point, a smaller
-// step with more `smoothing`. It waits on no later
-// points, and lags on bends.
+// step with more `streamline`, and lags on bends. In the
+// gap before the next point, it catches up the rest of
+// the way, none in a frame and all by windowMs, so the
+// trail glides into a pause and ends at the pen.
 // The trail would cut a corner, so where window points
-// turn past a right angle, once the point after shows
-// it, the corner point goes in too and the trail
-// restarts there.
-// A point reads the points that came within settleTime
-// of it. If none did, the trail ends at it, as at
-// pen-up.
+// turn sharply, the step goes further toward the corner
+// point by the corner share, all the way at a corner.
+// A window reads the points that came within windowMs
+// of its point, and a sample reads the windows of its
+// point and the next.
 // `now`: the time, while the pen is still down
 // `fixedS`: samples up to here move no more
 // `timedS`: nor do the samples they read
@@ -37,8 +39,8 @@ export function toSmoothSamples(
   now?: number,
 ): { samples: Sample[]; fixedS: number; timedS: number } {
   const n = points.length;
-  const W = o.smoothWindow;
-  const step = 1 - (1 - TRAIL_STEP) * o.smoothing;
+  const W = o.windowPx;
+  const step = 1 - (1 - TRAIL_STEP) * o.streamline;
 
   const s = new Float64Array(n);
   for (let i = 1; i < n; i++) s[i] = s[i - 1] + dist(points[i - 1], points[i]);
@@ -51,12 +53,11 @@ export function toSmoothSamples(
   // every point up to `time` is in: the pen lifted, a
   // later point came, or the clock passed it by a
   // frame, for events that arrive late
-  const arrived = (time: number) =>
-    now === undefined || t[n - 1] > time || now > time + o.framePeriod;
+  const arrived = (time: number) => now === undefined || t[n - 1] > time || now > time + o.frameMs;
   // the last point each one reads
   const ahead = new Int32Array(n);
   for (let i = 0, j = 0; i < n; i++) {
-    while (j + 1 < n && t[j + 1] <= t[i] + o.settleTime) j++;
+    while (j + 1 < n && t[j + 1] <= t[i] + o.windowMs) j++;
     ahead[i] = j;
   }
 
@@ -110,8 +111,11 @@ export function toSmoothSamples(
       at: 0,
     },
   ];
+  // the last window the sample of point i reads: the
+  // next point's, if it came within windowMs
+  const lastWindow = (i: number) => (i + 1 < n && t[i + 1] - t[i] < o.windowMs ? i + 1 : i);
   let fixedS = 0;
-  let timedS = arrived(t[ahead[0]] + o.settleTime) ? 0 : -Infinity;
+  let timedS = arrived(t[lastWindow(ahead[0])] + o.windowMs) ? 0 : -Infinity;
 
   // `i`: the point that makes it
   const add = (x: number, y: number, p: number, i: number) => {
@@ -127,41 +131,39 @@ export function toSmoothSamples(
     };
     const last = samples[samples.length - 1];
     const d = dist(last, next);
-    if (d <= o.minMove) {
+    if (d <= o.clearancePx) {
       last.tOut = t[i];
       return;
     }
     next.s = last.s + d;
-    // once its window is: points past it beyond W, or
-    // none more can come in time
-    if (s[n - 1] - s[i] > W || arrived(t[i] + o.settleTime)) fixedS = next.s;
-    // and what it reads: the samples within settleTime,
+    // once the windows it reads are: points past them
+    // beyond W, or none more can come in time
+    const j = lastWindow(i);
+    if (s[n - 1] - s[j] > W || arrived(t[j] + o.windowMs)) fixedS = next.s;
+    // and what it reads: the samples within windowMs,
     // once their windows are
-    if (arrived(t[ahead[i]] + o.settleTime)) timedS = next.s;
+    if (arrived(t[lastWindow(ahead[i])] + o.windowMs)) timedS = next.s;
     samples.push(next);
   };
 
+  // the share of the way left that the trail catches up
+  // in `gap` ms, eased
+  const catchUp = (gap: number) => {
+    if (gap >= o.windowMs) return 1;
+    if (gap <= o.frameMs) return 0;
+    const u = (gap - o.frameMs) / (o.windowMs - o.frameMs);
+    return u * u * (3 - 2 * u);
+  };
+
+  const windowAt = (i: number) => ({ x: wx[i], y: wy[i] });
   let trailX = p0.x;
   let trailY = p0.y;
   for (let i = 1; i < n; i++) {
-    const turned =
-      i >= 2 &&
-      (wx[i - 1] - wx[i - 2]) * (wx[i] - wx[i - 1]) +
-        (wy[i - 1] - wy[i - 2]) * (wy[i] - wy[i - 1]) <
-        0;
-    if (turned) {
-      trailX = wx[i - 1];
-      trailY = wy[i - 1];
-      // it goes in when this point shows it
-      add(trailX, trailY, wp[i - 1], i);
-    }
-    if (ahead[i] === i && arrived(t[i] + o.settleTime)) {
-      trailX = wx[i];
-      trailY = wy[i];
-    } else {
-      trailX += (wx[i] - trailX) * step;
-      trailY += (wy[i] - trailY) * step;
-    }
+    const gap = (i < n - 1 ? t[i + 1] : (now ?? Infinity)) - t[i];
+    const share = i < n - 1 ? cornerShare(windowAt(i - 1), windowAt(i), windowAt(i + 1)) : 0;
+    const c = 1 - (1 - step) * (1 - catchUp(gap)) * (1 - share);
+    trailX += (wx[i] - trailX) * c;
+    trailY += (wy[i] - trailY) * c;
     add(trailX, trailY, wp[i], i);
   }
 
