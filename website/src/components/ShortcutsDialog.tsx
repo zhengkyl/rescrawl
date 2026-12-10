@@ -24,6 +24,7 @@ function groups(): { title: string; rows: Row[] }[] {
       title: "Tools",
       rows: [
         [keys("V"), "Select"],
+        [keys("H"), "Hand, to pan"],
         [keys("P"), "Pen"],
         [keys("B"), "Brush"],
         [keys("E"), "Eraser"],

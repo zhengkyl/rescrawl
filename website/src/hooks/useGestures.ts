@@ -26,11 +26,12 @@ type Track = { x: number; y: number; x0: number; y0: number };
 type Spread = { x: number; y: number; d: number };
 
 // `press`: plain presses, one pointer at a time
-// without it, plain drags pan
+// without it, or with `pans`, plain drags pan
 type GestureOptions = {
   pan: (dx: number, dy: number) => void;
   zoomAt: (clientX: number, clientY: number, factor: number) => void;
   onTap?: (fingers: number) => void;
+  pans?: boolean;
   press?: {
     down: (e: PointerEvent) => void;
     move: (e: PointerEvent) => void;
@@ -43,10 +44,12 @@ type GestureOptions = {
 export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: GestureOptions) {
   const latest = useRef(options);
   latest.current = options;
+  // the cursor, again when `pans` changes
+  const handRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const element = ref.current! as HTMLElement;
-    const dragPans = latest.current.press === undefined;
+    const dragPans = () => latest.current.press === undefined || latest.current.pans === true;
     let spaceHeld = false;
     let zoomKeyHeld = false;
     let lastScale = 1;
@@ -116,7 +119,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
           ? "grabbing"
           : drag?.kind === "zoom" || (spaceHeld && zoomKeyHeld)
             ? "zoom"
-            : spaceHeld || dragPans
+            : spaceHeld || dragPans()
               ? "grab"
               : "";
     }
@@ -179,7 +182,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
           return;
         }
       }
-      if (e.button === 1 || (e.button === 0 && (spaceHeld || dragPans))) {
+      if (e.button === 1 || (e.button === 0 && (spaceHeld || dragPans()))) {
         element.setPointerCapture(e.pointerId);
         const zooms = e.button === 0 && spaceHeld && zoomKey(e);
         drag = { ...track, id: e.pointerId, kind: zooms ? "zoom" : "pan" };
@@ -230,6 +233,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
       latest.current.press?.up(e);
     }
 
+    handRef.current = hand;
     hand();
     const controller = new AbortController();
     const { signal } = controller;
@@ -247,4 +251,5 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
     window.addEventListener("blur", handleBlur, { signal });
     return () => controller.abort();
   }, []);
+  useEffect(() => handRef.current(), [options.pans]);
 }

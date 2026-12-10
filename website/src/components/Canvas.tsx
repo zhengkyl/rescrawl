@@ -893,6 +893,8 @@ export function Canvas() {
       action.current = { ...press, kind: "select", from: pt, add: e.shiftKey, hit, grab };
       return;
     }
+    // the hand's drags pan before they get here
+    if (tool === "hand") return;
     const stroke: Stroke = {
       points: [{ x: pt.x, y: pt.y, t: eventTime(e), ...pressure(e) }],
       zoom: Math.round(view.zoom.peek() * 100) / 100, // round for easier serializing
@@ -936,6 +938,7 @@ export function Canvas() {
     pan: view.pan,
     zoomAt: view.zoomAt,
     press: { down: pressDown, move: pressMove, up: pressUp, cancel: endAction },
+    pans: tool === "hand",
     onTap: (fingers) => {
       if (fingers === 2) undo();
       else if (fingers === 3) redo();
@@ -1174,7 +1177,7 @@ export function Canvas() {
 
   let cursor = "";
   if (tool === "select") cursor = dragging ? "select moving" : "select";
-  else if (prefs.value.cursor === "circle") cursor = "no-crosshair";
+  else if (tool !== "hand" && prefs.value.cursor === "circle") cursor = "no-crosshair";
 
   return (
     <svg

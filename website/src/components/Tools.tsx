@@ -1,393 +1,457 @@
-import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Tool, useApp } from "../context";
 import type { Brush } from "../stroke";
-import { brushes, SIZE_RANGE } from "./Brushes";
+import { BrushControls, brushes, eraser, SizeSlider, sizeOf } from "./Brushes";
 import { Icon } from "./Icon";
-import { ToolSettings } from "./ToolSettings";
+import { colorName } from "./Swatches";
+import { hasSettings, ToolSettings } from "./ToolSettings";
 
-function Shade({ id, dark, mid, light }: { id: string; dark: string; mid: string; light: string }) {
-  return (
-    <linearGradient id={id} x1="0" x2="1" y1="0" y2="0">
-      <stop offset="0" stop-color={dark} />
-      <stop offset="0.3" stop-color={light} />
-      <stop offset="0.55" stop-color={mid} />
-      <stop offset="1" stop-color={dark} />
-    </linearGradient>
-  );
-}
-
-type ArtProps = { color: string; size: number };
-
-// room for the longest tip, iOS Safari clips overflow
+// room for the nib's keyline, iOS Safari clips overflow
 // style.css lifts include it
 const HEADROOM = 6;
 const ART_HEIGHT = 120 + HEADROOM;
-const artBox = (width: number) => `0 ${-HEADROOM} ${width} ${ART_HEIGHT}`;
 
-function sizeFraction(brush: Brush, size: number): number {
-  const { min, max } = SIZE_RANGE[brush];
-  return Math.max(0, Math.min(1, Math.log(size / min) / Math.log(max / min)));
-}
+// filled in order; the keyline is each part
+// again, wider, in the tray's color, so the
+// nib stands clear of the ink dot behind it
+type Part = { d: string; fill: string };
 
-function PenArt({ color, size }: ArtProps) {
-  const top = 1 + 4 * size;
-  const bottom = Math.min(6, top + 1.4);
-  const height = 8 + 2 * size;
-  const y0 = 11 - height;
+function Art({
+  width,
+  parts,
+  children,
+}: {
+  width: number;
+  parts: Part[];
+  children?: ComponentChildren;
+}) {
   return (
-    <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
-      <defs>
-        <Shade id="pen-metal" dark="#6b6f75" mid="#b9bec4" light="#f2f4f6" />
-        <Shade id="pen-grip" dark="#111" mid="#2b2b2e" light="#55565a" />
-        <Shade id="pen-body" dark="#0c1a3a" mid="#1e3a78" light="#5d7fc8" />
-      </defs>
-      <path
-        d={`M${20 - bottom / 2} 11L${20 - top / 2} ${y0 + top / 2}A${top / 2} ${top / 2} 0 0 1 ${20 + top / 2} ${y0 + top / 2}L${20 + bottom / 2} 11z`}
-        fill={color}
-      />
-      <path d="M17 11h6l4.5 16h-15z" fill="url(#pen-metal)" />
-      <rect x="12" y="27" width="16" height="22" rx="2" fill="url(#pen-grip)" />
-      <path d="M12 33h16M12 38h16M12 43h16" stroke="#000" stroke-opacity="0.5" />
-      <rect x="12" y="48" width="16" height="72" rx="1" fill="url(#pen-body)" />
-      <rect x="15" y="52" width="2" height="64" rx="1" fill="#fff" opacity="0.35" />
-    </svg>
-  );
-}
-
-function BrushArt({ color, size }: ArtProps) {
-  const body = 0.8 + 0.4 * size;
-  const ferrule = 7 * body;
-  const handleTop = 6 * body;
-  const handleBottom = 7.5 * body;
-  const seat = ferrule - 0.5;
-  const belly = Math.max(seat, 5 + 5 * size);
-  const y0 = 4 - 6 * size;
-  const len = 34 - y0;
-  const yBelly = y0 + 0.62 * len;
-  const round = 0.4 + 0.3 * belly * size;
-  const hair =
-    `M${20 - seat} 34` +
-    `C${20 - seat} ${34 - 0.1 * len} ${20 - belly} ${yBelly + 0.15 * len} ${20 - belly} ${yBelly}` +
-    `C${20 - belly} ${yBelly - 0.35 * len} ${20 - round} ${y0} 20 ${y0}` +
-    `C${20 + round} ${y0} ${20 + belly} ${yBelly - 0.35 * len} ${20 + belly} ${yBelly}` +
-    `C${20 + belly} ${yBelly + 0.15 * len} ${20 + seat} ${34 - 0.1 * len} ${20 + seat} 34z`;
-  return (
-    <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
-      <defs>
-        <linearGradient id="brush-hair" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stop-color={color} />
-          <stop offset="0.3" stop-color={color} />
-          <stop offset="0.6" stop-color="#3a2a1c" />
-          <stop offset="1" stop-color="#8a6a45" />
-        </linearGradient>
-        <Shade id="brush-metal" dark="#7a6a4a" mid="#c9b98f" light="#f6eccf" />
-        <Shade id="brush-wood" dark="#5a1410" mid="#a3271e" light="#e06a55" />
-      </defs>
-      <path d={hair} fill="url(#brush-hair)" />
-      <rect
-        x={20 - ferrule}
-        y="33"
-        width={2 * ferrule}
-        height="22"
-        rx="1.5"
-        fill="url(#brush-metal)"
-      />
-      <path
-        d={`M${20 - ferrule} 38h${2 * ferrule}M${20 - ferrule} 50h${2 * ferrule}`}
-        stroke="#5c4d30"
-        stroke-opacity="0.6"
-      />
-      <path
-        d={`M${20 - handleTop} 55h${2 * handleTop}L${20 + handleBottom} 120h${-2 * handleBottom}z`}
-        fill="url(#brush-wood)"
-      />
-      <rect x={20 - handleTop + 2} y="58" width="2" height="58" rx="1" fill="#fff" opacity="0.3" />
-    </svg>
-  );
-}
-
-function HandArt() {
-  return (
-    <svg viewBox={artBox(40)} width="40" height={ART_HEIGHT}>
-      <defs>
-        <Shade id="hand-chrome" dark="#6b6f75" mid="#b9bec4" light="#f2f4f6" />
-        <Shade id="hand-collar" dark="#3c3f44" mid="#80858c" light="#c9cdd2" />
-        <Shade id="hand-grip" dark="#141414" mid="#2e2e33" light="#6a6a72" />
-      </defs>
-      <rect x="18.5" y="30" width="3" height="30" fill="url(#hand-chrome)" />
-      <rect x="17.75" y="58" width="4.5" height="26" fill="url(#hand-chrome)" />
-      <rect x="16.5" y="82" width="7" height="38" rx="2" fill="url(#hand-grip)" />
-      <rect x="17.25" y="57" width="5.5" height="3" rx="0.75" fill="url(#hand-collar)" />
-      <rect x="16" y="81" width="8" height="3.5" rx="1" fill="url(#hand-collar)" />
-      <rect x="18" y="88" width="1.5" height="28" rx="0.75" fill="#fff" opacity="0.25" />
-      <g stroke="#111" stroke-linejoin="round" stroke-linecap="round">
-        <path
-          d="M13 21V4a2.75 2.75 0 0 1 5.5 0v11a2.25 2.25 0 0 1 4.5 0v1a2.25 2.25 0 0 1 4.5 0v1.5a1.75 1.75 0 0 1 3.5 0V29c0 5-3 9-8 9h-5c-3 0-5-1.5-6.5-4L6 27a2.4 2.4 0 0 1 3.6-3.1L13 27.5z"
-          fill="#fff"
-          stroke-width="1.5"
-        />
-        <path d="M18.5 15v5M23 16v4.5M27.5 17.5v4" stroke-width="1.2" />
+    <svg
+      viewBox={`0 ${-HEADROOM} ${width} ${ART_HEIGHT}`}
+      width={width}
+      height={ART_HEIGHT}
+      aria-hidden="true"
+    >
+      <g class="keyline">
+        {parts.map((p) => (
+          <path key={p.d} d={p.d} />
+        ))}
       </g>
+      <g class="parts">
+        {parts.map((p) => (
+          <path key={p.d} d={p.d} fill={p.fill} />
+        ))}
+      </g>
+      {children}
     </svg>
+  );
+}
+
+const METAL = "#b3b8be";
+const GRIP = "#8d939a";
+const BAND = "#c9cdd2";
+// a flat shadow down the right side
+const FACET = "#000";
+const FACET_OPACITY = 0.12;
+
+// the art doesn't change with size; the ink dot shows it
+function PenArt({ color }: { color: string }) {
+  return (
+    <Art
+      width={40}
+      parts={[
+        { d: "M18.8 1.2a1.2 1.2 0 0 1 2.4 0V9h-2.4z", fill: color },
+        { d: "M18.2 8h3.6l.7 6.5h-5z", fill: METAL },
+        { d: "M17.3 14h5.4L28 29H12z", fill: GRIP },
+        { d: "M12 29h16v3H12z", fill: BAND },
+        { d: "M12 32h16v88H12z", fill: color },
+      ]}
+    >
+      <path d="M21 14h1.7L28 29h-4zM23 32h5v88h-5z" fill={FACET} opacity={FACET_OPACITY} />
+    </Art>
+  );
+}
+
+const HAIR =
+  "M14 24C13.2 20 12.8 17 13 13.5C13.4 8 18.6 2.5 20 0C21.4 2.5 26.6 8 27 13.5C27.2 17 26.8 20 26 24Z";
+// dry hair below the dipped tip
+const HAIR_DRY = "#a89f92";
+
+function BrushArt({ color }: { color: string }) {
+  const id = useId();
+  return (
+    <Art
+      width={40}
+      parts={[
+        { d: HAIR, fill: `url(#${id})` },
+        { d: "M14 23h12v13.5H14z", fill: METAL },
+        { d: "M14 36h12c1 8 2 16 2 24l-1.5 60h-13L12 60c0-8 1-16 2-24z", fill: color },
+      ]}
+    >
+      <defs>
+        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0.55" stop-color={color} />
+          <stop offset="0.55" stop-color={HAIR_DRY} />
+        </linearGradient>
+      </defs>
+      <path d="M14 27h12M14 32.5h12" stroke="#000" stroke-opacity="0.18" />
+      <path d="M22.5 36H26c1 8 2 16 2 24l-1.5 60h-3.5z" fill={FACET} opacity={FACET_OPACITY} />
+    </Art>
   );
 }
 
 function EraserArt() {
   return (
-    <svg viewBox={artBox(56)} width="56" height={ART_HEIGHT}>
-      <defs>
-        <Shade id="eraser-plastic" dark="#cfd3d9" mid="#f1f2f4" light="#ffffff" />
-        <Shade id="eraser-sleeve" dark="#123c80" mid="#2a6fd0" light="#5b95e6" />
-      </defs>
-      <rect x="10" y="4" width="36" height="40" rx="1" fill="url(#eraser-plastic)" />
-      <rect x="8" y="38" width="40" height="82" fill="url(#eraser-sleeve)" />
-      <path d="M8 44h40M8 48h40" stroke="#fff" stroke-opacity="0.85" />
-      <rect x="12" y="52" width="3" height="64" rx="1.5" fill="#fff" opacity="0.25" />
-    </svg>
+    <Art
+      width={56}
+      parts={[
+        { d: "M10 30V8q0-6 6-6h24q6 0 6 6v22z", fill: "#f4f4f2" },
+        { d: "M8 28h40v92H8z", fill: GRIP },
+      ]}
+    >
+      <path d="M8 33h40" stroke={BAND} stroke-width="1.5" />
+      <path d="M38 2.3q8 0 8 5.7V30h-8zM40 28h8v92h-8z" fill={FACET} opacity={FACET_OPACITY / 2} />
+    </Art>
   );
 }
 
-const TOOLS: { id: Tool; title: string; Art: (p: ArtProps) => JSX.Element; width?: number }[] = [
-  { id: "pen", title: "Pen (P): draws centerlines", Art: PenArt },
-  { id: "brush", title: "Brush (B): draws smooth outlines", Art: BrushArt },
-  { id: "eraser", title: "Eraser (E): drag over strokes to erase them", Art: EraserArt, width: 56 },
-  {
-    id: "select",
-    title: "Select (V): click or drag to select strokes, shift to add",
-    Art: HandArt,
-  },
+// px from the button's top to the tip
+const TIP_Y: Record<Brush | "eraser", number> = { pen: HEADROOM, brush: HEADROOM, eraser: 8 };
+// the chip's top sits this far above the tip
+// whatever its size, so a bigger one grows down
+// behind the tool and the tray
+const DOT_RISE = 14;
+const CHIP_MIN = 20;
+// the chip's rim around a big dot
+const CHIP_RIM = 3;
+
+// the size as drawn at 100%, in the tool's color
+// part of the held tool's button, so a press on
+// it is a press on the tool
+function InkDot({ tool }: { tool: Brush | "eraser" }) {
+  const size = sizeOf(tool);
+  const chip = Math.max(CHIP_MIN, size + 2 * CHIP_RIM);
+  return (
+    <span
+      class="ink-dot"
+      style={{ width: chip, height: chip, top: TIP_Y[tool] - DOT_RISE, marginLeft: -chip / 2 }}
+    >
+      <span
+        class={tool === "eraser" ? "eraser" : undefined}
+        style={{
+          width: size,
+          height: size,
+          background: tool === "eraser" ? undefined : brushes.value[tool].color,
+        }}
+      />
+    </span>
+  );
+}
+
+const TOOLS: { id: Brush | "eraser"; title: string }[] = [
+  { id: "pen", title: "Pen (P): draws centerlines" },
+  { id: "brush", title: "Brush (B): draws smooth outlines" },
+  { id: "eraser", title: "Eraser (E): drag over strokes to erase them" },
 ];
 
-function DrawerToggle({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
+type SlotTool = "select" | "hand";
+
+// icon tools share one button, showing the last used
+const SLOT: Record<
+  SlotTool,
+  { name: string; key: string; title: string; icon: ComponentChildren }
+> = {
+  select: {
+    name: "Select",
+    key: "V",
+    title: "Select (V): click or drag to select strokes, shift to add",
+    icon: <path d="M6 3.5v15.2l4.1-3.9 2.7 6 2.6-1.2-2.7-5.9 5.6-.3z" />,
+  },
+  hand: {
+    name: "Hand",
+    key: "H",
+    title: "Hand (H): drag to pan",
+    icon: (
+      <path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V12m0-1V5a1.5 1.5 0 0 1 3 0v6m0-.5V6.5a1.5 1.5 0 0 1 3 0V12m0-2a1.5 1.5 0 0 1 3 0v4a7 7 0 0 1-7 7h-1a6 6 0 0 1-4.6-2.2L4.3 15.4a1.5 1.5 0 0 1 2.3-1.9L8 15.2" />
+    ),
+  },
+};
+const SLOT_TOOLS = Object.keys(SLOT) as SlotTool[];
+const isSlot = (tool: Tool): tool is SlotTool => tool in SLOT;
+
+// px to the screen's edges, and from what it sits above
+const EDGE = 8;
+const GAP = 8;
+
+type Panel = "ink" | "settings" | "slot";
+
+// Shown above `anchor`, and above the held tool and its
+// dot. Manual, since a press on the held tool, which
+// isn't its popovertarget, toggles it: an auto popover
+// would close on that press, then reopen.
+// Closes on a press elsewhere, before a stroke starts,
+// and on Escape, back to the anchor
+function TrayPopover({
+  id,
+  kind,
+  label,
+  open,
+  focus,
+  anchor,
+  onClose,
+  children,
+}: {
+  id: string;
+  // a class, for its size
+  kind: string;
+  label: string;
+  open: boolean;
+  // opened from the keyboard
+  focus: boolean;
+  anchor: () => HTMLElement | null;
+  onClose: () => void;
+  children: ComponentChildren;
+}) {
+  const { closingPress } = useApp();
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useLayoutEffect(() => {
+    const menu = ref.current!;
+    if (!open) {
+      if (menu.matches(":popover-open")) menu.hidePopover();
+      return;
+    }
+    menu.showPopover();
+    const place = () => {
+      const a = anchor();
+      if (a === null) return;
+      const r = a.getBoundingClientRect();
+      let top = r.top;
+      for (const el of document.querySelectorAll("#tray .tool.on, #tray .ink-dot")) {
+        top = Math.min(top, el.getBoundingClientRect().top);
+      }
+      const bottom = top - GAP;
+      menu.style.maxHeight = `min(${bottom - EDGE}px, var(--max-height, 100dvh))`;
+      const left = r.left + r.width / 2 - menu.offsetWidth / 2;
+      menu.style.left = `${Math.max(EDGE, Math.min(left, innerWidth - menu.offsetWidth - EDGE))}px`;
+      menu.style.top = `${Math.max(EDGE, bottom - menu.offsetHeight)}px`;
+    };
+    place();
+    if (focus) menu.querySelector<HTMLElement>("input, button")?.focus();
+    const dismiss = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (menu.contains(target) || anchor()?.contains(target)) return;
+      close.current();
+      closingPress.current = e;
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (menu.contains(document.activeElement)) anchor()?.focus();
+      close.current();
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("keydown", escape);
+    window.addEventListener("resize", place);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("resize", place);
+    };
+  }, [open]);
   return (
-    <button
-      id="drawer-toggle"
-      title={open ? "Hide tool settings" : "Tool settings"}
-      aria-label={open ? "Hide tool settings" : "Show tool settings"}
-      aria-expanded={open}
-      aria-controls="drawer"
-      onClick={() => setOpen(!open)}
+    <div
+      id={id}
+      class={`tray-menu ${kind}`}
+      popover="manual"
+      role="dialog"
+      aria-label={label}
+      ref={ref}
     >
-      <Icon>
-        <path d="m6 9 6 6 6-6" />
-      </Icon>
-    </button>
+      {open && children}
+    </div>
   );
 }
 
-// px, as in style.css
-const TOGGLE_PX = 40;
-const TOOL_PX = 40;
-const TOOL_GAP = 10;
-const PAGER_PX = 40;
-// toggle + tray padding + screen margins
-const ROW_PX = TOGGLE_PX + 2 * 18 + 2 * 12;
-
-function usePages(): number[][] {
-  const [width, setWidth] = useState(() => document.documentElement.clientWidth);
-  useEffect(() => {
-    const resize = () => setWidth(document.documentElement.clientWidth);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
-  const span = (tools: number[], gaps: number) =>
-    tools.reduce((sum, i) => sum + (TOOLS[i].width ?? TOOL_PX), 0) + gaps * TOOL_GAP;
-  const all = TOOLS.map((_, i) => i);
-  if (ROW_PX + span(all, all.length - 1) <= width) return [all];
-  const room = width - TOGGLE_PX - 2 * PAGER_PX;
-  const pages: number[][] = [];
-  let page: number[] = [];
-  for (const i of all) {
-    // gap on each side of a page
-    if (page.length > 0 && span([...page, i], page.length + 2) > room) {
-      pages.push(page);
-      page = [];
-    }
-    page.push(i);
-  }
-  pages.push(page);
-  return pages;
-}
-
-// px
-const DRAG_PX = 6;
-// px/ms
-const FLICK = 0.3;
-
-type Press = {
-  pointer: number;
-  y: number;
-  held: boolean;
-  dragging: boolean;
-  lastY: number;
-  lastT: number;
-  // upward, px/ms
-  speed: number;
-};
-
 export function Tools() {
-  const { tool, setTool, closingPress } = useApp();
-  const [open, setOpen] = useState(false);
-  const [drag, setDrag] = useState<number | null>(null);
-  const press = useRef<Press | null>(null);
-  const innerRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  function toolDown(e: PointerEvent, id: Tool) {
-    if (e.button !== 0) return;
-    const held = tool === id;
-    if (!held) setTool(id);
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    press.current = {
-      pointer: e.pointerId,
-      y: e.clientY,
-      held,
-      dragging: false,
-      lastY: e.clientY,
-      lastT: e.timeStamp,
-      speed: 0,
-    };
-  }
-  function toolMove(e: PointerEvent) {
-    const p = press.current;
-    if (p === null || p.pointer !== e.pointerId) return;
-    const dt = e.timeStamp - p.lastT;
-    if (dt > 0) p.speed = (p.lastY - e.clientY) / dt;
-    p.lastY = e.clientY;
-    p.lastT = e.timeStamp;
-    const dy = p.y - e.clientY;
-    if (!p.dragging && Math.abs(dy) < DRAG_PX) return;
-    p.dragging = true;
-    setDrag(dy);
-  }
-  function toolUp(e: PointerEvent, cancelled: boolean) {
-    const p = press.current;
-    if (p === null || p.pointer !== e.pointerId) return;
-    press.current = null;
-    if (p.dragging) {
-      const height = innerRef.current?.getBoundingClientRect().height ?? 0;
-      const full = contentRef.current?.getBoundingClientRect().height ?? 0;
-      // pausing before release isn't a throw
-      const thrown = e.timeStamp - p.lastT < 100 && Math.abs(p.speed) > FLICK;
-      setOpen(thrown ? p.speed > 0 : height > full / 2);
-      setDrag(null);
-    } else if (p.held && !cancelled) setOpen(!open);
-  }
-
-  const pageList = usePages();
-  const pages = pageList.length;
-  const paged = pages > 1;
-  const toolPage = () => pageList.findIndex((p) => p.some((i) => TOOLS[i].id === tool));
-  const [page, setPage] = useState(toolPage);
-  // a key can pick a tool on another page
-  useEffect(() => setPage(toolPage()), [pageList.map((p) => p.length).join(), tool]);
-  const shownPage = Math.min(page, pages - 1);
-  const shownTools = pageList[shownPage].map((i) => TOOLS[i]);
-  const pageSize = Math.max(...pageList.map((p) => p.length));
+  const { tool, setTool } = useApp();
+  const [panel, setPanel] = useState<Panel | null>(null);
+  // opened from the keyboard
+  const [keyed, setKeyed] = useState(false);
+  const [slot, setSlot] = useState<SlotTool>(isSlot(tool) ? tool : "select");
+  // the pressed button's tool was held already
+  const wasHeld = useRef(false);
+  const trayRef = useRef<HTMLDivElement>(null);
+  const slotRef = useRef<HTMLButtonElement>(null);
+  const settingsRef = useRef<HTMLButtonElement>(null);
+  const inkId = useId();
+  const slotId = useId();
+  const settingsId = useId();
 
   useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => {
-      const target = e.target as Element;
-      if (target.closest?.("#tray-wrap")) return;
-      setOpen(false);
-      closingPress.current = e;
-    };
-    const escape = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("pointerdown", close, true);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", close, true);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open]);
+    if (isSlot(tool)) setSlot(tool);
+    // a panel is about the tool in hand
+    setPanel(null);
+  }, [tool]);
+
+  function toggle(p: Panel, e: MouseEvent) {
+    setKeyed(e.detail === 0);
+    setPanel((open) => (open === p ? null : p));
+  }
+  // a press picks the tool on the way down, so it
+  // lifts at once; a click on it once held opens `p`
+  const picks = (id: Tool, p: Panel) => ({
+    // focus stays put, so a key pressed next
+    // doesn't ring the button; Tab still reaches it
+    onMouseDown: (e: MouseEvent) => e.preventDefault(),
+    onPointerDown: (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      wasHeld.current = tool === id;
+      if (tool !== id) setTool(id);
+    },
+    onClick: (e: MouseEvent) => {
+      // keyboard clicks have no press
+      const held = e.detail === 0 ? tool === id : wasHeld.current;
+      wasHeld.current = false;
+      if (held) toggle(p, e);
+      else if (e.detail === 0) setTool(id);
+    },
+  });
+  const heldTool = () => trayRef.current?.querySelector<HTMLElement>(".tool.on") ?? null;
+  const close = () => setPanel(null);
+  const sized = isSlot(tool) ? null : tool;
+  const slotOn = tool === slot;
 
   return (
-    <div id="tray-wrap" class={paged ? "paged" : ""}>
-      <div id="base">
-        <div id="dock">
-          <div id="tray">
-            {paged && (
-              <button
-                class="pager ghost"
-                aria-label="Previous tools"
-                disabled={shownPage === 0}
-                onClick={() => setPage(shownPage - 1)}
-              >
-                <Icon size={14}>
-                  <path d="m15 6-6 6 6 6" />
-                </Icon>
-              </button>
-            )}
-            {shownTools.map(({ id, title, Art }) => (
+    <div id="tray-wrap">
+      <div id="dock">
+        <div id="tray" ref={trayRef}>
+          <button
+            ref={slotRef}
+            class={`slot${slotOn ? " on" : ""}`}
+            {...picks(slot, "slot")}
+            title={slotOn ? `${SLOT[slot].title}. Click again for more tools` : SLOT[slot].title}
+            aria-label={SLOT[slot].title}
+            aria-pressed={slotOn}
+            aria-expanded={panel === "slot"}
+            aria-controls={slotId}
+          >
+            <Icon>{SLOT[slot].icon}</Icon>
+          </button>
+          <span class="tray-sep" />
+          {TOOLS.map(({ id, title }) => {
+            const on = tool === id;
+            const size = sizeOf(id);
+            const label =
+              id === "eraser"
+                ? `${title}. Size ${size}`
+                : `${title}. Size ${size}, ${colorName(brushes.value[id].color)}`;
+            return (
               <button
                 key={id}
-                class={`tool${tool === id ? " on" : ""}`}
-                onPointerDown={(e) => toolDown(e, id)}
-                onPointerMove={toolMove}
-                onPointerUp={(e) => toolUp(e, false)}
-                onPointerCancel={(e) => toolUp(e, true)}
-                // keyboard clicks only
-                onClick={(e) => {
-                  if (e.detail !== 0) return;
-                  if (tool !== id) setTool(id);
-                  else setOpen(!open);
-                }}
-                title={title}
-                aria-label={title}
-                aria-pressed={tool === id}
+                class={`tool${on ? " on" : ""}`}
+                {...picks(id, "ink")}
+                title={
+                  on
+                    ? `${title}. Click again for size${id === "eraser" ? "" : " and color"}`
+                    : title
+                }
+                aria-label={label}
+                aria-pressed={on}
+                aria-expanded={on ? panel === "ink" : undefined}
+                aria-controls={on ? inkId : undefined}
               >
-                {id === "pen" || id === "brush" ? (
-                  <Art
-                    color={brushes.value[id].color}
-                    size={sizeFraction(id, brushes.value[id].size)}
-                  />
+                {on && <InkDot tool={id} />}
+                {id === "eraser" ? (
+                  <EraserArt />
+                ) : id === "pen" ? (
+                  <PenArt color={brushes.value.pen.color} />
                 ) : (
-                  <Art color="" size={0} />
+                  <BrushArt color={brushes.value.brush.color} />
                 )}
               </button>
-            ))}
-            {paged &&
-              Array.from({ length: pageSize - shownTools.length }, (_, i) => (
-                <span key={`empty${i}`} class="tool-slot" />
-              ))}
-            {paged && (
-              <button
-                class="pager ghost"
-                aria-label="More tools"
-                disabled={shownPage === pages - 1}
-                onClick={() => setPage(shownPage + 1)}
-              >
-                <Icon size={14}>
-                  <path d="m9 6 6 6-6 6" />
-                </Icon>
-              </button>
-            )}
-          </div>
-          <DrawerToggle open={open} setOpen={setOpen} />
+            );
+          })}
         </div>
-        <div
-          id="drawer"
-          class={`${open ? "open" : ""}${drag !== null ? " dragging" : ""}`}
-          inert={!open}
+        <button
+          id="settings-toggle"
+          ref={settingsRef}
+          disabled={!hasSettings(tool)}
+          title={hasSettings(tool) ? "Tool settings" : "No settings for this tool"}
+          aria-label="Tool settings"
+          aria-expanded={panel === "settings"}
+          aria-controls={settingsId}
+          onClick={(e) => toggle("settings", e)}
         >
-          <div
-            class="drawer-inner"
-            ref={innerRef}
-            style={
-              drag !== null
-                ? {
-                    height: `clamp(0px, calc(${open ? "var(--drawer-height) + " : ""}${drag}px), var(--drawer-height))`,
-                  }
-                : undefined
-            }
-          >
-            <div class="drawer-content" ref={contentRef}>
-              <ToolSettings tool={tool} />
-            </div>
-          </div>
-        </div>
+          <Icon>
+            <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+            <circle cx="15" cy="7" r="2" />
+            <circle cx="9" cy="17" r="2" />
+          </Icon>
+        </button>
       </div>
+      <div id="tray-foot" />
+      <TrayPopover
+        id={slotId}
+        kind="tools"
+        label="Tools"
+        open={panel === "slot"}
+        focus={keyed}
+        anchor={() => slotRef.current}
+        onClose={close}
+      >
+        <div class="menu-items">
+          {SLOT_TOOLS.map((t) => (
+            <button
+              key={t}
+              class="ghost"
+              aria-pressed={tool === t}
+              onClick={() => {
+                setTool(t);
+                close();
+              }}
+            >
+              <span class="item">
+                <Icon>{SLOT[t].icon}</Icon>
+                {SLOT[t].name}
+              </span>
+              <span class="hint">{SLOT[t].key}</span>
+            </button>
+          ))}
+        </div>
+      </TrayPopover>
+      <TrayPopover
+        id={inkId}
+        kind="ink"
+        label={sized === "eraser" ? "Eraser size" : "Size and color"}
+        open={panel === "ink" && sized !== null}
+        focus={keyed}
+        anchor={heldTool}
+        onClose={close}
+      >
+        {sized === "eraser" ? (
+          <SizeSlider
+            tool="eraser"
+            value={eraser.value.size}
+            onInput={(size) => (eraser.value = { size })}
+          />
+        ) : (
+          sized !== null && <BrushControls brush={sized} />
+        )}
+      </TrayPopover>
+      <TrayPopover
+        id={settingsId}
+        kind="knobs"
+        label="Tool settings"
+        open={panel === "settings"}
+        focus={keyed}
+        anchor={() => settingsRef.current}
+        onClose={close}
+      >
+        <ToolSettings tool={tool} />
+      </TrayPopover>
     </div>
   );
 }

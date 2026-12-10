@@ -26,7 +26,13 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 // picked by their letter, without modifiers
-const TOOL_KEYS: Record<string, Tool> = { v: "select", p: "pen", b: "brush", e: "eraser" };
+const TOOL_KEYS: Record<string, Tool> = {
+  v: "select",
+  h: "hand",
+  p: "pen",
+  b: "brush",
+  e: "eraser",
+};
 // each zoom in or out key press
 const ZOOM_STEP = 1.5;
 
@@ -49,9 +55,10 @@ export function Workspace() {
     setSelectedState(indices);
     nodeEdit.value = null;
   }
+  // the hand only looks, so the selection stays
   function setTool(next: Tool) {
     setToolState(next);
-    setSelected([]);
+    if (next !== "select" && next !== "hand") setSelected([]);
   }
   // for the one selected stroke
   function editNodes(nodes: number[] | null) {
@@ -101,7 +108,7 @@ export function Workspace() {
 
   // [ and ] size the pen, brush or eraser in hand
   function sizeKey(dir: 1 | -1) {
-    if (tool === "select") return;
+    if (tool === "select" || tool === "hand") return;
     setSizeOf(tool, stepSize(tool, sizeOf(tool), dir));
     previewSize(sizePreview, tool);
   }
