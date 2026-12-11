@@ -1,44 +1,39 @@
 import { lerp } from "../math.ts";
 import type { Sample } from "./smooth.ts";
 
-// Firefox on Windows uses coarse system clock 64Hz(15.6ms)
-// "sometimes" we get multiple samples from one clock frame
-// Chrome uses sub-millisecond clock, so not an issue there
-// `reach`: how far past a sample its time may read
+// Firefox on windows uses clock with 15.6ms per tick
+// chrome unaffected b/c high precision clock
+// duplicates are spread backwards across `frameMs`
+// stable values are guaranteed beyond end's `reach`
 export function retimeDuplicateTimestamps(samples: Sample[], frameMs: number, reach: number) {
-  let start = 0;
-  while (start < samples.length) {
-    const tEnd = samples[start].t;
-    let end = start;
-    while (end + 1 < samples.length && samples[end + 1].t === tEnd) end++;
-
-    // best guess timestamp for leaving prev
-    let prevTOut = tEnd - frameMs;
+  for (let start = 0; start < samples.length;) {
+    const tick = samples[start].t;
+    let end = start + 1;
+    while (end < samples.length && samples[end].t === tick) end++;
+    let startT = tick - frameMs;
     if (start > 0) {
       const prev = samples[start - 1];
-      // if prev folded sample shares this timestamp, discard tOut
-      const left = prev.tOut === tEnd ? prev.t : prev.tOut;
-      prevTOut = Math.max(left, prevTOut);
-      prev.tOut = prevTOut;
+      // if a point from this tick was folded into prev by clearance
+      const folded = prev.tOut === tick;
+      startT = Math.max(folded ? prev.t : prev.tOut, startT);
+      prev.tOut = startT;
     }
 
+    let t = startT;
     let from = samples[Math.max(start - 1, 0)].s;
-    const last = samples[end].s;
-    let t = prevTOut;
-    for (let j = start; j <= end; j++) {
+    const to = samples[end - 1].s;
+    for (let j = start; j < end - 1; j++) {
       const s = samples[j].s;
       const step = s - from;
-      if (j === end) {
-        t = tEnd;
-      } else if (last - s <= reach) {
-        t = lerp(t, tEnd, step / (last - from));
-      } else {
-        t = lerp(t, tEnd, 1 - Math.exp(-step / reach));
-      }
+      const part = to - from;
+
+      // reaches past stable points
+      const isUnstable = to - s <= reach;
+      t = lerp(t, tick, isUnstable ? step / part : 1 - Math.exp(-step / reach));
       samples[j].t = t;
-      samples[j].tOut = j === end ? Math.max(t, samples[j].tOut) : t;
+      samples[j].tOut = t;
       from = s;
     }
-    start = end + 1;
+    start = end;
   }
 }
