@@ -30,7 +30,7 @@ describe("retime", () => {
         t: p.t,
         tOut: p.t,
         blend: 0,
-        p: undefined,
+        p: 0,
         at: 0,
       })),
     );

@@ -6,7 +6,7 @@ import type { OutlineOptions } from "../options.ts";
 function pressures(samples: Sample[], o: OutlineOptions): number[] {
   const n = samples.length;
   if (n === 0) return [];
-  if (o.pressure === "auto" && samples[0].p !== undefined) return samples.map((s) => s.p ?? 0);
+  if (o.pressure === "auto" && samples[0].p !== 0) return samples.map((s) => s.p);
   if (n === 1) return [1];
 
   const out: number[] = [];
