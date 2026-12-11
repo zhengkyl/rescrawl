@@ -1,29 +1,25 @@
 // lengths are screen px, so they hold at any zoom
 export type CurveOptions = {
-  zoom: number; // screen px per drawing px
-
-  // How much input a step reads, along the line and
-  // ahead in time. The window smooths dense stretches,
-  // steps out of a corner within it go, a pause longer than
-  // windowMs is a stop, and a segment spans at most
-  // windowMs. Ink settles within a few windows.
-  // windowPx works best from 4 to 8: below, the hook a
-  // hand makes leaving a corner shows, and above, ink
-  // moves more while drawing.
-  windowPx: number;
-  windowMs: number;
-  // a sample this near the last one kept is folded into
-  // it, so a turn is read over at least this much line
-  clearancePx: number;
-  tolerancePx: number; // how far a skipped sample may lie off its segment
+  zoom: number;
+  windowPx: number; // lookahead/behind window
+  windowMs: number; // lookahead timing window
+  clearancePx: number; // min distance between kept samples
+  tolerancePx: number; // max distance between fit and samples
   streamline: number; // 0 to 1, how far samples trail the pen
-  // the input device's frame period
-  frameMs: number;
+  frameMs: number; // time between samples
+};
+
+export type ResolvedCurveOptions = Omit<
+  CurveOptions,
+  "windowPx" | "clearancePx" | "tolerancePx"
+> & {
+  window: number;
+  clearance: number;
+  tolerance: number;
 };
 
 export type OutlineOptions = {
-  // "auto": the points' own pressure when they carry one, else from speed
-  pressure: "auto" | "speed";
+  pressure: "auto" | "speed"; // "auto" uses pressure if available
   thinSpeed: number; // screen px/ms at which pressure halves
   width: number; // max width in drawing px
   thinnest: number; // outline min width as a fraction of width
@@ -48,28 +44,40 @@ export const OUTLINE_DEFAULTS: OutlineOptions = {
   widthLag: 80,
 };
 
-// a spread would copy an undefined over its default
 export function withDefaults<T extends object>(defaults: T, options: Partial<T>): T {
-  const given = Object.entries(options).filter(([, v]) => v !== undefined);
-  return { ...defaults, ...Object.fromEntries(given) };
+  const o = { ...defaults };
+  for (const key in options) {
+    const value = options[key];
+    if (value !== undefined) o[key] = value;
+  }
+  return o;
+}
+
+function assertPositive(name: string, v: number) {
+  if (v <= 0) throw new RangeError(`${name} must be positive, got ${v}`);
 }
 
 // converts screen px to drawing px
-export function resolveCurveOptions(options: Partial<CurveOptions>): CurveOptions {
-  const o = withDefaults(CURVE_DEFAULTS, options);
-  if (o.zoom <= 0) throw new RangeError(`zoom must be positive, got ${o.zoom}`);
-  if (o.tolerancePx <= 0) {
-    throw new RangeError(`tolerancePx must be positive, got ${o.tolerancePx}`);
-  }
-  // at 0, a step however short makes a sample
-  if (o.clearancePx <= 0)
-    throw new RangeError(`clearancePx must be positive, got ${o.clearancePx}`);
-  if (Number.isNaN(o.streamline) || o.streamline < 0 || o.streamline > 1) {
-    throw new RangeError(`streamline must be 0 to 1, got ${o.streamline}`);
-  }
-  const px = 1 / o.zoom;
-  o.windowPx *= px;
-  o.clearancePx *= px;
-  o.tolerancePx *= px;
-  return o;
+export function resolveCurveOptions(options: Partial<CurveOptions>): ResolvedCurveOptions {
+  const { windowPx, clearancePx, tolerancePx, streamline, zoom, ...rest } = withDefaults(
+    CURVE_DEFAULTS,
+    options,
+  );
+
+  assertPositive("clearance", clearancePx);
+  assertPositive("tolerance", tolerancePx);
+  assertPositive("zoom", zoom);
+
+  if (0 > streamline || streamline > 1)
+    throw new RangeError(`streamline must be 0 to 1, got ${streamline}`);
+
+  const px = 1 / zoom;
+  return {
+    ...rest,
+    window: windowPx * px,
+    clearance: clearancePx * px,
+    tolerance: tolerancePx * px,
+    streamline,
+    zoom,
+  };
 }

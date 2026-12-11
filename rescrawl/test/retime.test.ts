@@ -7,7 +7,7 @@ import { CURVE_DEFAULTS, resolveCurveOptions } from "../src/options.ts";
 import { RECORDINGS } from "./recordings.ts";
 
 // nothing smoothed, only exact repeats folded
-const O = { ...CURVE_DEFAULTS, windowPx: 0, streamline: 0, frameMs: 16, clearancePx: 0 };
+const O = { ...resolveCurveOptions({}), window: 0, streamline: 0, frameMs: 16, clearance: 0 };
 
 const line = (ts: number[]): Point[] => ts.map((t, i) => ({ x: i * 10, y: 0, t }));
 const xt = (pts: Sample[]) => pts.map((p) => [p.x, +p.t.toFixed(1), +p.tOut.toFixed(1)]);
@@ -129,7 +129,7 @@ describe("retime", () => {
       { x: 5.5, y: 0, t: 48 },
       { x: 10, y: 0, t: 64 },
     ];
-    assert.deepEqual(xt(run(pts, { ...O, clearancePx: 1.5 })), [
+    assert.deepEqual(xt(run(pts, { ...O, clearance: 1.5 })), [
       [0, 0, 16],
       [5, 32, 48],
       [10, 64, 64],
@@ -147,7 +147,7 @@ describe("retime", () => {
         out.forEach((s, i) => {
           assert.ok(s.tOut >= s.t, `${name}: left before arriving at ${i}`);
           if (i === 0) return;
-          assert.ok(dist(s, out[i - 1]) > o.clearancePx, `${name}: within the clearance at ${i}`);
+          assert.ok(dist(s, out[i - 1]) > o.clearance, `${name}: within the clearance at ${i}`);
           assert.ok(s.t > out[i - 1].tOut, `${name}: no time to move into ${i}`);
         });
         // every point is kept, in order
@@ -160,7 +160,7 @@ describe("retime", () => {
             const moved = Math.abs(next.t - p.t);
             assert.ok(moved <= 2 * o.frameMs, `${name}: ${i} moved ${moved} ms`);
           } else {
-            assert.ok(kept >= 0 && dist(out[kept], p) <= o.clearancePx, `${name}: ${i} lost`);
+            assert.ok(kept >= 0 && dist(out[kept], p) <= o.clearance, `${name}: ${i} lost`);
           }
         });
         assert.equal(kept, out.length - 1, `${name}: extra samples`);

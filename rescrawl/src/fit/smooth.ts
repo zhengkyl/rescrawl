@@ -1,5 +1,5 @@
 import { dist, type Point } from "../math.ts";
-import type { CurveOptions } from "../options.ts";
+import type { ResolvedCurveOptions } from "../options.ts";
 import { cornerBlend } from "./corners.ts";
 
 export type Sample = {
@@ -23,11 +23,11 @@ const TRAIL_STEP = 0.85;
 // `timedS`: nor do the samples within windowMs after them
 export function toSmoothSamples(
   points: Point[],
-  o: CurveOptions,
+  o: ResolvedCurveOptions,
   now: number = Infinity,
 ): { samples: Sample[]; fixedS: number; timedS: number } {
   const n = points.length;
-  const { windowPx, windowMs, frameMs, streamline, clearancePx } = o;
+  const { window, windowMs, frameMs, streamline, clearance } = o;
 
   const s = new Float64Array(n);
   for (let i = 1; i < n; i++) s[i] = s[i - 1] + dist(points[i - 1], points[i]);
@@ -55,18 +55,18 @@ export function toSmoothSamples(
     let y = points[i].y;
     let p = pressure[i];
     let sum = 1;
-    if (windowPx > 0) {
-      const half = Math.min(windowPx, s[i], s[right[i]] - s[i]);
+    if (window > 0) {
+      const half = Math.min(window, s[i], s[right[i]] - s[i]);
       // distance weights avoid neighbors with same window
       for (let j = i - 1; j >= 0 && s[i] - s[j] <= half; j--) {
-        const w = 1 - (s[i] - s[j]) / windowPx;
+        const w = 1 - (s[i] - s[j]) / window;
         x += w * points[j].x;
         y += w * points[j].y;
         p += w * pressure[j];
         sum += w;
       }
       for (let j = i + 1; j <= right[i] && s[j] - s[i] <= half; j++) {
-        const w = 1 - (s[j] - s[i]) / windowPx;
+        const w = 1 - (s[j] - s[i]) / window;
         x += w * points[j].x;
         y += w * points[j].y;
         p += w * pressure[j];
@@ -126,16 +126,16 @@ export function toSmoothSamples(
     const next = { x, y, p: wp[i], t: t[i], tOut: t[i], blend: 0, s: 0, at: 0 };
     const last = samples[samples.length - 1];
     const d = dist(last, next);
-    if (d <= clearancePx) {
+    if (d <= clearance) {
       last.tOut = t[i];
       continue;
     }
     next.s = last.s + d;
 
     // positions stable once last read window is stable
-    // end is beyond windowPx or windowMs has passed
+    // end is beyond window or windowMs has passed
     const j = lastWindow(i);
-    if (s[n - 1] - s[j] > windowPx || nearPast > t[j] + windowMs) fixedS = next.s;
+    if (s[n - 1] - s[j] > window || nearPast > t[j] + windowMs) fixedS = next.s;
 
     // stricter requirement: all samples within windowMs are stable
     if (nearPast > t[lastWindow(right[i])] + windowMs) timedS = next.s;

@@ -5,13 +5,8 @@ import { type CubicFit, fitCubics } from "./cubics.ts";
 import { retimeDuplicateTimestamps } from "./retime.ts";
 import { type Sample, toSmoothSamples } from "./smooth.ts";
 
-// `nodes[0..settled)` never change while drawing
-// `zoom`, `tolerance`: for brushes to match the fit
-export type Curve = CubicFit & { zoom: number; tolerance: number };
+export type Curve = CubicFit & { zoom: number; tolerance: number; frameMs: number };
 
-// `now`: the time, while the pen is still down
-// `prev`: the last result, only faster
-// pass it only if points were added to the end
 export function fitCurve(
   points: Point[],
   options: Partial<CurveOptions> & { now?: number } = {},
@@ -22,22 +17,21 @@ export function fitCurve(
   let fit: CubicFit = prev ?? { samples: [], nodes: [], settled: 0 };
   if (points.length > 0) {
     const { samples: smoothed, fixedS, timedS } = toSmoothSamples(points, o, now);
-    // the window rounds a corner this far each side
-    const arm = o.windowPx;
-    // how far past a sample its retimed time may read
-    const reach = arm;
-    markCorners(smoothed, o.windowMs);
-    retimeDuplicateTimestamps(smoothed, o.frameMs, reach);
 
-    // The hand rounds a corner, so the steps out of it
-    // within its arm point across the turn. Those samples
-    // go, except the stroke's last.
+    markCorners(smoothed, o.windowMs);
+    retimeDuplicateTimestamps(smoothed, o.frameMs, o.window);
+
+    // a hard corner's tangent is the chord to the next sample,
+    // drop close following samples to keep sharp and avoid hooks
     const samples: Sample[] = [];
     let cornerS = -Infinity;
     for (let i = 0; i < smoothed.length; i++) {
       const sample = smoothed[i];
-      if (sample.blend === 1) cornerS = sample.s;
-      else if (sample.s - cornerS < arm && i < smoothed.length - 1) continue;
+      if (sample.blend === 1) {
+        cornerS = sample.s;
+      } else if (i < smoothed.length - 1 && sample.s - cornerS < o.window) {
+        continue;
+      }
       samples.push(sample);
     }
 
@@ -46,17 +40,15 @@ export function fitCurve(
       const tip = samples[samples.length - 1];
       tip.tOut = Math.max(tip.tOut, now);
 
-      // nothing reads more than reach past a sample, or
-      // what came after windowMs
       while (
         stableIndex >= 0 &&
-        fixedS - samples[stableIndex].s <= reach &&
+        fixedS - samples[stableIndex].s <= o.window &&
         samples[stableIndex].s > timedS
       ) {
         stableIndex--;
       }
     }
-    fit = fitCubics(samples, o, stableIndex, fit, now === undefined);
+    fit = fitCubics(samples, o, stableIndex, fit, now == null);
   }
-  return { ...fit, zoom: o.zoom, tolerance: o.tolerancePx };
+  return { ...fit, zoom: o.zoom, tolerance: o.tolerance, frameMs: o.frameMs };
 }
