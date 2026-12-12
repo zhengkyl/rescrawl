@@ -474,7 +474,8 @@ button:not(:disabled, .tool):active,
 #tray {
   position: relative;
   height: 40px;
-  padding: 0 14px 0 4px;
+  /* the slot sits 3px in from the tray's edges */
+  padding: 0 14px 0 3px;
   display: flex;
   align-items: flex-end;
   gap: 10px;
@@ -506,14 +507,22 @@ button:not(:disabled, .tool):active,
   background: var(--surface);
 }
 /* Select or Hand, the last one used; a corner mark for the menu of the others */
+/* 3px from the tray's top, left and bottom, its corner following the tray's */
 #tray .slot {
   position: relative;
   flex: none;
   align-self: center;
-  width: var(--control-lg);
-  height: var(--control-lg);
+  width: 34px;
+  height: 34px;
   padding: 0;
+  border-radius: calc(var(--radius-lg) - 3px) var(--radius) var(--radius) var(--radius);
   background: none;
+}
+/* the gap around it still takes the press */
+#tray .slot::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
 }
 #tray .slot::after {
   content: "";
