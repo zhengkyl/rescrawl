@@ -16,6 +16,11 @@ export type ExportOverrides = {
   dark: Record<string, string>;
   // undefined uses background
   darkBackground: string | null | undefined;
+  // names the drawing and its .scrawl
+  // empty uses DEFAULT_TITLE
+  title: string;
+  // empty uses the title
+  svgName: string;
 };
 export const NO_OVERRIDES: ExportOverrides = {
   size: null,
@@ -26,6 +31,14 @@ export const NO_OVERRIDES: ExportOverrides = {
   light: {},
   dark: {},
   darkBackground: undefined,
+  title: "",
+  svgName: "",
 };
+export const DEFAULT_TITLE = "untitled drawing";
+
+// a file name without its extension
+// a typed .svg or .scrawl isn't doubled
+export const stem = (name: string, fallback: string) =>
+  name.trim().replace(/\.(svg|scrawl)$/i, "") || fallback;
 
 export const overrides = savedSignal<ExportOverrides>("rescrawl-overrides-1", NO_OVERRIDES);

@@ -1,7 +1,7 @@
 import { useRef } from "preact/hooks";
 import { useApp } from "../context";
 import { download } from "../download";
-import { NO_OVERRIDES, overrides } from "../exportOverrides";
+import { DEFAULT_TITLE, NO_OVERRIDES, overrides, stem } from "../exportOverrides";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
 import { type CursorStyle, type Prefs, prefs, type ScrollDevice, type Texture } from "../prefs";
 import { fromScrawl, toScrawl } from "../scrawl";
@@ -65,7 +65,9 @@ export function SettingsMenu() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   function saveScrawl() {
-    download("drawing.scrawl", "text/plain", toScrawl(store.strokes.value));
+    const name = `${stem(overrides.value.title, DEFAULT_TITLE)}.scrawl`;
+    // iOS Safari adds .txt to text/plain
+    download(name, "application/octet-stream", toScrawl(store.strokes.value));
   }
 
   // one undo step
@@ -77,7 +79,8 @@ export function SettingsMenu() {
       alert(`Couldn't open ${file.name}: ${(e as Error).message}`);
       return;
     }
-    overrides.value = NO_OVERRIDES;
+    // the file names the drawing
+    overrides.value = { ...NO_OVERRIDES, title: file.name.replace(/\.[^.]*$/, "") };
     store.replace(strokes);
     setSelected([]);
     view.fitToView();
@@ -102,6 +105,24 @@ export function SettingsMenu() {
       </button>
       <div id="settings-menu" popover="auto" ref={menuRef}>
         <div class="menu-items">
+          <label class="name">
+            <input
+              type="text"
+              value={overrides.value.title}
+              placeholder={DEFAULT_TITLE}
+              aria-label="Drawing name"
+              spellcheck={false}
+              onInput={(e) =>
+                (overrides.value = { ...overrides.value, title: e.currentTarget.value })
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
+            />
+            <Icon size={14}>
+              <path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />
+            </Icon>
+          </label>
           <button class="ghost" onClick={() => fileRef.current?.click()}>
             Open drawing<span class="hint">.scrawl</span>
           </button>

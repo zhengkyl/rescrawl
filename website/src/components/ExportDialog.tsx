@@ -2,7 +2,13 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { blotTransition } from "../blot";
 import { useApp } from "../context";
-import { type ExportOverrides, NO_OVERRIDES, overrides } from "../exportOverrides";
+import {
+  DEFAULT_TITLE,
+  type ExportOverrides,
+  NO_OVERRIDES,
+  overrides,
+  stem,
+} from "../exportOverrides";
 import { type DarkColors, type ExportOptions, exportSvg, inkBounds } from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { download } from "../download";
@@ -84,7 +90,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const ref = useRef<HTMLDialogElement>(null);
   const set = (patch: Partial<Settings>) => (settings.value = { ...settings.value, ...patch });
   const { play, delay, speed, hold, reset, method } = settings.value;
-  const { size, margin, precision, background, darkMode, light } = overrides.value;
+  const { size, margin, precision, background, darkMode, light, title, svgName } = overrides.value;
+  const titleStem = stem(title, DEFAULT_TITLE);
   const override = (patch: Partial<ExportOverrides>) => {
     overrides.value = { ...overrides.value, ...patch };
   };
@@ -439,15 +446,30 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             </section>
             <div class="download">
               <p class="sizes">
-                {formatSize(bytes(exported.svg))} raw, {gzipped == null ? "…" : formatSize(gzipped)}{" "}
-                gzipped
+                {formatSize(bytes(exported.svg))} raw ·{" "}
+                {gzipped == null ? "…" : formatSize(gzipped)} gzipped
               </p>
-              <button
-                class="primary"
-                onClick={() => download("rescrawl.svg", "image/svg+xml", exported.svg)}
-              >
-                Download
-              </button>
+              <div class="save">
+                <label class="field">
+                  <input
+                    type="text"
+                    value={svgName}
+                    placeholder={titleStem}
+                    aria-label="File name"
+                    spellcheck={false}
+                    onInput={(e) => override({ svgName: e.currentTarget.value })}
+                  />
+                  <span aria-hidden="true">.svg</span>
+                </label>
+                <button
+                  class="primary"
+                  onClick={() =>
+                    download(`${stem(svgName, titleStem)}.svg`, "image/svg+xml", exported.svg)
+                  }
+                >
+                  Download
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -929,6 +929,52 @@ button:not(:disabled, .tool):active,
   border: none;
   border-top: 1px solid var(--line);
 }
+/* the drawing's name heads the menu, a field
+   only on hover or while typing */
+#settings-menu .name {
+  height: var(--control);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  cursor: text;
+}
+#settings-menu .name:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: #fff;
+}
+#settings-menu .name:focus-within svg {
+  display: none;
+}
+#settings-menu .name input {
+  flex: 1;
+  width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+#settings-menu .name input::placeholder {
+  color: var(--muted);
+}
+@media (hover: hover) {
+  #settings-menu .name:hover:not(:focus-within) {
+    background: var(--fill);
+  }
+}
+/* iOS zooms the page into a focused field set smaller than 16px */
+@media (pointer: coarse) {
+  #settings-menu .name input {
+    font-size: 16px;
+  }
+}
 #settings-menu .menu-items .clear {
   color: var(--danger-text);
 }
@@ -1050,6 +1096,7 @@ button:not(:disabled, .tool):active,
   display: flex;
   flex-direction: column;
   gap: var(--pad);
+  container: settings / inline-size;
 }
 #export-dialog .export-settings section {
   display: flex;
@@ -1120,13 +1167,67 @@ button:not(:disabled, .tool):active,
   padding: var(--pad);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   background: var(--surface);
 }
 #export-dialog .download .sizes {
-  text-align: right;
   color: var(--muted);
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
+}
+/* the name field takes what the button leaves */
+#export-dialog .download .save {
+  display: flex;
+  gap: 8px;
+}
+/* a white field, a gray .svg after the name */
+#export-dialog .download .field {
+  flex: 1;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--muted);
+  font-size: var(--font-md);
+  cursor: text;
+}
+#export-dialog .download .field:focus-within {
+  outline: 2px solid var(--accent);
+}
+#export-dialog .download .field input {
+  flex: 1;
+  width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: right;
+}
+/* iOS zooms the page into a focused field set smaller than 16px */
+@media (pointer: coarse) {
+  #export-dialog .download .field input {
+    font-size: 16px;
+  }
+}
+/* wide settings, as on the stacked layout, fit it on one line */
+@container settings (min-width: 440px) {
+  #export-dialog .download {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  #export-dialog .download .sizes {
+    flex: 1;
+  }
+  #export-dialog .download .field {
+    flex: none;
+    width: 220px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .switch input,

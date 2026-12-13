@@ -13,7 +13,7 @@ import { type Stroke, pauseOffsets, strokeEnd, strokeStart } from "./stroke";
 // `maxPause`: real ms, longer gaps are cut to it
 // `width`, `height`: output px, also the view box
 // `margin`: minimum output px around the ink
-// `delay`: ms before the first stroke
+// `delay`: ms before the first stroke, each loop
 // `speed`: relative to how it was drawn
 // `hold`: ms a loop shows the finished drawing
 // `reset`: ms a loop takes to play backwards
@@ -49,7 +49,7 @@ export type DarkColors = { background: string | null; colors: Record<string, str
 // and with dark rules left out or applied
 // `width`, `height`: output px
 // `finest`: most natural decimals of any stroke
-// `duration`: ms of delay and one cycle, 0 when still
+// `duration`: ms of one cycle, 0 when still
 export type Exported = {
   svg: string;
   preview: string;
@@ -133,7 +133,6 @@ export function exportSvg(
       `values="${pairs.map((p) => p.split(";")[0]).join(";")}"`,
       `keyTimes="${pairs.map((p) => p.split(";")[1]).join(";")}"`,
       `dur="${t.playTime}ms"`,
-      `begin="${o.delay}ms"`,
       ...(o.play === "loop" ? [`repeatCount="indefinite"`] : []),
       `fill="freeze"`,
     ]);
@@ -207,13 +206,6 @@ export function exportSvg(
   });
   const defs = masks.length > 0 ? [element("defs", [], masks)] : [];
 
-  // SMIL has no backwards fill
-  // so paths would show during the delay
-  const delayed = method === "smil" && o.delay > 0;
-  const hide = delayed
-    ? [element("set", [`attributeName="visibility"`, `to="hidden"`, `dur="${o.delay}ms"`])]
-    : [];
-
   const backdrop =
     o.background != null || (o.dark != null && o.dark.background != null)
       ? [element("rect", [`width="100%"`, `height="100%"`, `fill="${o.background ?? "none"}"`])]
@@ -225,7 +217,7 @@ export function exportSvg(
   function head(still: boolean, scheme: "auto" | "light" | "dark"): string[] {
     const rules = [
       ...(method === "css" ? cssAnimation(t, o) : []),
-      ...(method && still && o.respectReducedMotion ? reducedMotion(method, delayed) : []),
+      ...(method && still && o.respectReducedMotion ? reducedMotion(method) : []),
       ...(scheme === "auto" ? media("prefers-color-scheme: dark", dark) : []),
       ...(scheme === "dark" ? dark : []),
     ];
@@ -238,7 +230,7 @@ export function exportSvg(
       ...head(still, scheme),
       ...backdrop.map((e) => e.replace(/^/gm, "  ")),
       `  <g fill="none" stroke-linecap="round" stroke-linejoin="round">`,
-      ...[...hide, ...defs, ...body].map((e) => e.replace(/^/gm, "    ")),
+      ...[...defs, ...body].map((e) => e.replace(/^/gm, "    ")),
       "  </g>",
       "</svg>",
       "",
@@ -250,7 +242,7 @@ export function exportSvg(
     width: o.width,
     height: o.height,
     finest: Math.max(0, ...natural),
-    duration: method ? o.delay + t.playTime : 0,
+    duration: method ? t.playTime : 0,
   };
 }
 
@@ -326,6 +318,7 @@ function placement(strokes: Stroke[], curves: Curve[], o: ExportOptions): Placem
 
 // ms of drawing time, except `playTime`
 // `starts`, `durations`: long pauses capped
+// starts include the delay
 // `keys`: ms from a stroke's start, fraction drawn
 // `reset`: backwards play, 0 without one
 // `backwards`: when the reset passes a time
@@ -344,13 +337,16 @@ type Timing = {
 function timing(strokes: Stroke[], curves: Curve[], o: ExportOptions): Timing {
   // real ms to drawing time
   const offsets = pauseOffsets(strokes, o.maxPause * o.speed);
-  const starts = strokes.map((s, i) => Math.round(strokeStart(s) - offsets[i]));
+  // SMIL has no backwards fill, so a delay
+  // before `begin` would show the paths
+  const delay = Math.round(o.delay * o.speed);
+  const starts = strokes.map((s, i) => delay + Math.round(strokeStart(s) - offsets[i]));
   const durations = strokes.map((s) => Math.max(1, Math.round(strokeEnd(s) - strokeStart(s))));
   const tolerance = o.timingTolerance === "constant" ? Infinity : o.timingTolerance * o.speed;
   const keys = curves.map((c, i) =>
     strokeKeys(c.nodes, strokeStart(strokes[i]), durations[i], tolerance),
   );
-  const drawn = Math.max(1, ...starts.map((start, i) => start + durations[i]));
+  const drawn = Math.max(delay + 1, ...starts.map((start, i) => start + durations[i]));
   const loop = o.play === "loop";
   const hold = loop ? Math.round(o.hold * o.speed) : 0;
   const reset = loop ? Math.round(o.reset * o.speed) : 0;
@@ -360,7 +356,7 @@ function timing(strokes: Stroke[], curves: Curve[], o: ExportOptions): Timing {
     durations,
     keys,
     reset,
-    backwards: (ms) => drawn + hold + reset * (1 - ms / drawn),
+    backwards: (ms) => cycle - (reset * (ms - delay)) / (drawn - delay),
     cycle,
     playTime: Math.round(cycle / o.speed),
   };
@@ -484,23 +480,18 @@ function cssAnimation(t: Timing, o: ExportOptions): string[] {
     "}",
     "path {",
     "  stroke-dasharray: 1 2;",
-    `  animation: draw ${t.playTime}ms linear ${o.delay}ms ${o.play === "loop" ? "infinite both" : "both"};`,
+    `  animation: draw ${t.playTime}ms linear ${o.play === "loop" ? "infinite" : "forwards"};`,
     "}",
   ];
 }
 
 // shows the drawing finished
 // !important beats SMIL's animated values
-function reducedMotion(method: "smil" | "css", delayed: boolean): string[] {
+function reducedMotion(method: "smil" | "css"): string[] {
   const rules =
     method === "css"
       ? ["path {", "  animation: none;", "}"]
-      : [
-          "path {",
-          "  stroke-dashoffset: 0 !important;",
-          "}",
-          ...(delayed ? ["g {", "  visibility: visible !important;", "}"] : []),
-        ];
+      : ["path {", "  stroke-dashoffset: 0 !important;", "}"];
   return media("prefers-reduced-motion: reduce", rules);
 }
 
