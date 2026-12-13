@@ -1,21 +1,33 @@
+![handwritten rescrawl](examples/rescrawl_hero.svg)
 # rescrawl
 
-Draw with smooth brushes. Save as animated SVG.
+`rescrawl` is a Typescript library that builds smooth SVG brush strokes in real-time.
 
-Try it: https://rescrawl.kylezhe.ng
+The demo at [rescrawl.kylezhe.ng](https://rescrawl.kylezhe.ng) is a drawing app where you can export an animation (SVG, GIF, MP4 etc) of the drawing process.
 
-Originally made for this blog post https://kylezhe.ng/writes/shakespeares-sonnets
+## Examples
 
-### Resources
+- stroke order diagram
+- crayon
 
-- [A Primer on Bézier Curves](https://pomax.github.io/bezierinfo/index.html)
-
-### Similar projects
+### Links
 
 - [perfect-freehand](https://github.com/steveruizok/perfect-freehand)
+- [A Primer on Bézier Curves](https://pomax.github.io/bezierinfo/index.html)
+
 
 ### notes
 
 - some pens report pressure 0 on pointerDown
+- sometimes/often/always no pointermove for pressure changes
+- firefox has huuuuuge deadzone before pen movement
+- PointerEvent: getPredictedEvents() is baseline but looks scuffed
 
-- end taper
+### TODO
+
+- clamp function
+- fix fitCubics arguments
+- name exported and saved file
+- stroke shadow
+- patterns?
+- shareable url
