@@ -7,7 +7,8 @@ export type Sample = {
   y: number;
   p: number;
   t: number;
-  tOut: number; // the last folded point's time
+  tLast: number; // the last folded point's time
+  stay: number; // ms till the pen moved on
   blend: number; // chord tangent blend, 1 at a hard corner
   s: number; // running "arc" length
   at: number; // node index + u on the fit, whole at a node
@@ -44,7 +45,8 @@ export function toSmoothSamples(
     right[i] = j;
   }
 
-  const pressure = points.map((p) => p.p ?? 0);
+  // a pointer without pressure reports 0.5
+  const pressure = points.map((p) => p.p ?? 0.5);
 
   // window weighted average: smooths dense sections
   const wx = new Float64Array(n);
@@ -80,7 +82,7 @@ export function toSmoothSamples(
 
   const p0 = points[0];
   const samples = [
-    { x: p0.x, y: p0.y, p: pressure[0], t: t[0], tOut: t[0], blend: 0, s: 0, at: 0 },
+    { x: p0.x, y: p0.y, p: pressure[0], t: t[0], tLast: t[0], stay: 0, blend: 0, s: 0, at: 0 },
   ];
 
   // the next point's window affects i, if it comes within windowMs
@@ -123,14 +125,18 @@ export function toSmoothSamples(
     x += (wx[i] - x) * c;
     y += (wy[i] - y) * c;
 
-    const next = { x, y, p: wp[i], t: t[i], tOut: t[i], blend: 0, s: 0, at: 0 };
+    const next = { x, y, p: wp[i], t: t[i], tLast: t[i], stay: 0, blend: 0, s: 0, at: 0 };
     const last = samples[samples.length - 1];
     const d = dist(last, next);
     if (d <= clearance) {
-      last.tOut = t[i];
+      last.tLast = t[i];
+      // a dot takes the hardest press, as it's pressed
+      last.p = Math.max(last.p, pressure[i]);
       continue;
     }
     next.s = last.s + d;
+    // some pens report 0 on pointerdown
+    if (samples.length === 1) last.p = Math.max(last.p, pressure[i]);
 
     // positions stable once last read window is stable
     // end is beyond window or windowMs has passed

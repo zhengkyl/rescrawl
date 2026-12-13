@@ -16,13 +16,17 @@ export type EditNode = {
 };
 
 // `pointer`: PointerEvent.pointerType, when known
+// `sizes`: each stroke's brush size, drawing px
 // `edits`: hand-edited curves by stroke index
+// `knobs`: the app's knobs when the file was saved
 export type Recording = {
   name: string;
   zoom: number;
   pointer?: string;
   strokes: Point[][];
+  sizes: number[];
   edits: Map<number, EditNode[]>;
+  knobs: Record<string, unknown>;
 };
 
 const SAMPLES = new URL("./samples/", import.meta.url);
@@ -37,15 +41,23 @@ function readScrawl(file: string): Recording[] {
   const name = base.length > DATED ? base.slice(DATED) : base;
   const text = readFileSync(new URL(file, SAMPLES), "utf8");
   let zoom = 1;
+  let size = 16;
   let pointer: string | undefined;
+  let knobs: Record<string, unknown> = {};
   for (const raw of text.split("\n")) {
     const line = raw.trim();
     if (line === "") continue;
+    if (line.startsWith("# knobs ")) {
+      knobs = JSON.parse(line.slice("# knobs ".length));
+      continue;
+    }
     if (line.startsWith("#")) {
       // a directive line restates the pointer
       if (!line.includes("=")) continue;
       const z = /\bzoom=(\S+)/.exec(line);
-      if (z !== null) zoom = Number(z[1]);
+      if (z != null) zoom = Number(z[1]);
+      const w = /\bsize=(\S+)/.exec(line);
+      if (w != null) size = Number(w[1]);
       pointer = /\bpointer=(\S+)/.exec(line)?.[1];
       continue;
     }
@@ -62,19 +74,23 @@ function readScrawl(file: string): Recording[] {
       at.x += dx;
       at.y += dy;
       at.t += dt;
-      if (dp === undefined) return { x: at.x, y: at.y, t: at.t };
+      if (dp == null) return { x: at.x, y: at.y, t: at.t };
       at.p += dp;
       return { x: at.x, y: at.y, t: at.t, p: at.p };
     });
     const last = out[out.length - 1];
-    if (last?.zoom === zoom && last.pointer === pointer) last.strokes.push(points);
-    else
+    if (last?.zoom === zoom && last.pointer === pointer) {
+      last.strokes.push(points);
+      last.sizes.push(size);
+    } else
       out.push({
         name: out.length === 0 ? name : `${name} ${out.length + 1}`,
         zoom,
         pointer,
         strokes: [points],
+        sizes: [size],
         edits: new Map(),
+        knobs,
       });
   }
   return out;

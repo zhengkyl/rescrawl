@@ -1,6 +1,6 @@
-import { type Curve, fitCurve } from "../src/fit/curve.ts";
+import { type Curve, makeFitCurve } from "../src/fit/curve.ts";
 import type { Point } from "../src/math.ts";
-import { buildOutline } from "../src/outline/outline.ts";
+import { makeOutlineCurve, type OutlineCurve } from "../src/outline/outline.ts";
 import { writeCurve, writeOutline } from "../src/write.ts";
 import { frames, RECORDINGS } from "./recordings.ts";
 
@@ -10,13 +10,16 @@ import { frames, RECORDINGS } from "./recordings.ts";
 
 const RUNS = 15;
 
-const all = RECORDINGS.flatMap(({ name, zoom, strokes }) =>
-  strokes.map((points) => ({ name, zoom, frames: frames(points) })),
-);
+// made once a stroke, as the app does at pointer down
+const all = RECORDINGS.flatMap(({ name, zoom, pointer, strokes }) => {
+  const fit = makeFitCurve({ zoom });
+  const outline = makeOutlineCurve({}, pointer === "pen" ? undefined : {});
+  return strokes.map((points) => ({ name, fit, outline, frames: frames(points) }));
+});
 
-const BRUSHES = {
-  curve: (c: Curve) => writeCurve(c),
-  outline: (c: Curve) => writeOutline(buildOutline(c)),
+const BRUSHES: Record<string, (c: Curve, outline: OutlineCurve) => string> = {
+  curve: (c) => writeCurve(c),
+  outline: (c, outline) => writeOutline(outline(c)),
 };
 for (const [brush, draw] of Object.entries(BRUSHES)) {
   const times: number[] = [];
@@ -29,8 +32,8 @@ for (const [brush, draw] of Object.entries(BRUSHES)) {
       stroke.frames.forEach((frame, f) => {
         points.push(...frame);
         const start = performance.now();
-        curve = fitCurve(points, { zoom: stroke.zoom, now: frame[0].t }, curve);
-        draw(curve);
+        curve = stroke.fit(points, frame[0].t, curve);
+        draw(curve, stroke.outline);
         runs[f].push(performance.now() - start);
       });
     }

@@ -116,7 +116,7 @@ export function SettingsMenu() {
               // clear so picking the same file fires a change
               input.value = "";
               menuRef.current?.hidePopover();
-              if (file !== undefined) openScrawl(file);
+              if (file != null) openScrawl(file);
             }}
           />
           <button

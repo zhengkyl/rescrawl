@@ -21,7 +21,7 @@ const ROW = 5;
 
 // the palette's name, else the hex
 function colorName(color: string | null): string {
-  if (color === null) return "Transparent";
+  if (color == null) return "Transparent";
   return COLORS.find((c) => c.hex === color)?.name ?? color;
 }
 
@@ -45,7 +45,7 @@ type Choice = {
 // arrow keys move to the next radio and pick it
 function onArrow(e: KeyboardEvent) {
   const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-  if (step === undefined) return;
+  if (step == null) return;
   const group = e.currentTarget as HTMLElement;
   const radios = [...group.querySelectorAll<HTMLElement>('[role="radio"]')];
   const i = radios.indexOf(document.activeElement as HTMLElement);
@@ -58,7 +58,7 @@ function onArrow(e: KeyboardEvent) {
 
 export function Swatches({ label, value, onPick, onClear }: Choice & { label: string }) {
   const recents = recent.value.colors.slice(0, ROW - (onClear ? 2 : 1));
-  const custom = value !== null && !COLORS.some((c) => c.hex === value) && !recents.includes(value);
+  const custom = value != null && !COLORS.some((c) => c.hex === value) && !recents.includes(value);
   // one tab stop: the picked radio, else the first
   const radio = (color: string | null, first = false) => ({
     role: "radio" as const,
@@ -84,7 +84,7 @@ export function Swatches({ label, value, onPick, onClear }: Choice & { label: st
         {onClear && (
           <button
             {...radio(null)}
-            class={`swatch transparent${value === null ? " on" : ""}`}
+            class={`swatch transparent${value == null ? " on" : ""}`}
             title="Transparent"
             aria-label="Transparent"
             onClick={onClear}

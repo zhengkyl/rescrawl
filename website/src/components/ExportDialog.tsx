@@ -127,7 +127,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     height: Math.max(1, Math.ceil(ink?.height ?? 0)),
   };
   const exported = useMemo(() => {
-    if (curves === null) return null;
+    if (curves == null) return null;
     const { width, height } = out;
     return exportSvg(strokes, curves, outlineOptions, {
       ...settings.value,
@@ -265,7 +265,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 <Size
                   width={out.width}
                   height={out.height}
-                  auto={size === null}
+                  auto={size == null}
                   locked={locked}
                   onResize={resize}
                   onAuto={() => override({ size: null })}
@@ -439,8 +439,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             </section>
             <div class="download">
               <p class="sizes">
-                {formatSize(bytes(exported.svg))} raw,{" "}
-                {gzipped === null ? "…" : formatSize(gzipped)} gzipped
+                {formatSize(bytes(exported.svg))} raw, {gzipped == null ? "…" : formatSize(gzipped)}{" "}
+                gzipped
               </p>
               <button
                 class="primary"

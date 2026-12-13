@@ -14,9 +14,9 @@ export function retimeDuplicateTimestamps(samples: Sample[], frameMs: number, re
     if (start > 0) {
       const prev = samples[start - 1];
       // if a point from this tick was folded into prev by clearance
-      const folded = prev.tOut === tick;
-      startT = Math.max(folded ? prev.t : prev.tOut, startT);
-      prev.tOut = startT;
+      const folded = prev.tLast === tick;
+      startT = Math.max(folded ? prev.t : prev.tLast, startT);
+      prev.tLast = startT;
     }
 
     let t = startT;
@@ -31,7 +31,7 @@ export function retimeDuplicateTimestamps(samples: Sample[], frameMs: number, re
       const isUnstable = to - s <= reach;
       t = lerp(t, tick, isUnstable ? step / part : 1 - Math.exp(-step / reach));
       samples[j].t = t;
-      samples[j].tOut = t;
+      samples[j].tLast = t;
       from = s;
     }
     start = end;

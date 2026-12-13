@@ -30,7 +30,7 @@ function blot(x: number, y: number, r: number, t: number, phases: number[]): str
 // from `button` to the dialog's corners
 export function blotTransition(button: HTMLElement, update: () => void) {
   if (
-    document.startViewTransition === undefined ||
+    document.startViewTransition == null ||
     matchMedia("(prefers-reduced-motion: reduce)").matches
   ) {
     update();

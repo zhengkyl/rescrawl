@@ -12,7 +12,7 @@ const lines = new WeakMap<Stroke, { options: CurveKnobs; line: XY[] }>();
 function lineOf(s: Stroke): XY[] {
   const options = curveKnobs.value;
   const kept = lines.get(s);
-  if (kept !== undefined && kept.options === options) return kept.line;
+  if (kept != null && kept.options === options) return kept.line;
   const ns = nodesOf(s, options);
   const line = flatten(ns, 0, ns.length - 1, 1);
   lines.set(s, { options, line });
@@ -23,7 +23,7 @@ const boxes = new WeakMap<XY[], Box>();
 
 function boxOf(line: XY[]): Box {
   let box = boxes.get(line);
-  if (box === undefined) {
+  if (box == null) {
     box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     for (const p of line) {
       box.x0 = Math.min(box.x0, p.x);

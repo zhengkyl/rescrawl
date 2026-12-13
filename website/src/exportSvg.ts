@@ -7,7 +7,7 @@ import {
   writeOutline,
 } from "rescrawl";
 import { type ArcKey, arcKeys, cubicLength, nodeArcs, simplifyArcKeys } from "./arcKeys";
-import { buildStrokeOutline, type OutlineKnobs } from "./ink";
+import { type OutlineKnobs, outlinerFor } from "./ink";
 import { type Stroke, pauseOffsets, strokeEnd, strokeStart } from "./stroke";
 
 // `maxPause`: real ms, longer gaps are cut to it
@@ -101,7 +101,7 @@ export function exportSvg(
   function line(i: number, nodes: CubicNode[], keys: ArcKey[], own: string[]): string {
     const { d, length } = pathData({ nodes, tolerance: curves[i].tolerance }, decimals[i], place);
     const attributes = [`d="${d}"`, ...own];
-    if (method === null) return element("path", attributes);
+    if (method == null) return element("path", attributes);
     const grid = 10 ** decimals[i];
     if (method === "css") {
       // steps of at most one grid step
@@ -146,7 +146,8 @@ export function exportSvg(
   // MASK_PAD / 2, would touch a later stretch
   const pieces = strokes.map((s, i) => {
     const cutWidth = s.size + MASK_PAD / (2 * place.scale);
-    return buildStrokeOutline(s, curves[i], outlineOptions, cutWidth).shapes;
+    // none for the pen
+    return outlinerFor(s, outlineOptions)?.(curves[i], cutWidth).shapes ?? [];
   });
   const masks: string[] = [];
   const outlines = pieces.map((ps, i) =>
@@ -167,7 +168,7 @@ export function exportSvg(
     ];
     return pieces[i].map((p, j) => {
       const d = outlines[i][j];
-      if (method === null) return element("path", [`d="${d}"`, ...own]);
+      if (method == null) return element("path", [`d="${d}"`, ...own]);
       const id = prefix + masks.length;
       // one piece draws as the stroke does
       const share = pieces[i].length === 1 ? keys : pieceKeys(keys, ends[p.from], ends[p.to]);
@@ -190,7 +191,7 @@ export function exportSvg(
   const runs: number[][] = [];
   strokes.forEach((stroke, i) => {
     const run = runs[runs.length - 1];
-    if (run !== undefined && paint(strokes[run[0]]).join() === paint(stroke).join()) run.push(i);
+    if (run != null && paint(strokes[run[0]]).join() === paint(stroke).join()) run.push(i);
     else runs.push([i]);
   });
   const body = runs.flatMap((run) => {
@@ -214,10 +215,10 @@ export function exportSvg(
     : [];
 
   const backdrop =
-    o.background !== null || (o.dark !== null && o.dark.background !== null)
+    o.background != null || (o.dark != null && o.dark.background != null)
       ? [element("rect", [`width="100%"`, `height="100%"`, `fill="${o.background ?? "none"}"`])]
       : [];
-  const dark = o.dark === null ? [] : darkRules(strokes, o, o.dark);
+  const dark = o.dark == null ? [] : darkRules(strokes, o, o.dark);
 
   // `still`: with the reduced motion rules
   // `scheme`: "auto" follows the viewer's
@@ -397,7 +398,7 @@ function pieceKeys(keys: ArcKey[], a: number, b: number): ArcKey[] {
   keys.forEach((k, i) => {
     const prev = keys[i - 1];
     // a key where the stroke passes each end
-    if (prev !== undefined && prev.s !== k.s) {
+    if (prev != null && prev.s !== k.s) {
       const passed = [a, b]
         .map((e) => (e - prev.s) / (k.s - prev.s))
         .filter((u) => u > 0 && u < 1)

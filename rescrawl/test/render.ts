@@ -10,14 +10,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Curve } from "../src/index.ts";
-import { type Lib, libAt, libNow, parseArgs } from "./lib.ts";
+import { fitOf, type Lib, libAt, libNow, parseArgs } from "./lib.ts";
 import { type EditNode, RECORDINGS } from "./recordings.ts";
 
 const { flags, rest } = parseArgs(process.argv.slice(2));
 const pattern = new RegExp(rest[0] ?? ".");
 const rec =
   RECORDINGS.find((r) => r.name === rest[0]) ?? RECORDINGS.find((r) => pattern.test(r.name));
-if (rec === undefined) throw new Error(`no recording matches ${pattern}`);
+if (rec == null) throw new Error(`no recording matches ${pattern}`);
 const picks = flags.has("stroke") ? [Number(flags.get("stroke"))] : rec.strokes.map((_, i) => i);
 const strokes = picks.map((i) => rec.strokes[i]);
 const scale = Number(flags.get("scale") ?? 2);
@@ -56,6 +56,7 @@ function fixPath(ns: EditNode[]): string {
 }
 
 function panel(lib: Lib, title: string): string {
+  const fit = fitOf(lib, rec!.zoom);
   let out = `<text x="4" y="16" font-family="sans-serif" font-size="13">${title}</text>`;
   // a nested svg clips to its box
   out += `<svg y="${TITLE}" width="${w}" height="${h}">`;
@@ -64,13 +65,13 @@ function panel(lib: Lib, title: string): string {
   for (const index of picks) {
     const raw = rec!.strokes[index];
     const fix = rec!.edits.get(index);
-    if (fix !== undefined) {
+    if (fix != null) {
       out += `<path d="${fixPath(fix)}" fill="none" stroke="#7c3aed" stroke-width="4" opacity="0.35"/>`;
       for (const n of fix.filter((n) => n.edited)) {
         out += `<circle cx="${X(n.x)}" cy="${Y(n.y)}" r="6" fill="none" stroke="#7c3aed" stroke-width="1.5"/>`;
       }
     }
-    const curve: Curve = lib.fitCurve(raw, { zoom: rec!.zoom });
+    const curve: Curve = fit(raw);
     const ns = curve.nodes;
     nodes += ns.length;
     let d = `M${X(ns[0].x)} ${Y(ns[0].y)}`;
@@ -97,7 +98,7 @@ function panel(lib: Lib, title: string): string {
 }
 
 const panels = [panel(await libNow(), "now")];
-if (base !== undefined) panels.unshift(panel(await libAt(base), base));
+if (base != null) panels.unshift(panel(await libAt(base), base));
 const gap = 16;
 const width = panels.length * w + (panels.length - 1) * gap;
 let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${h + TITLE}">`;

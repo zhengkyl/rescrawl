@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export type Lib = typeof import("../src/index.ts");
+type Fit = ReturnType<Lib["makeFitCurve"]>;
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -12,18 +13,38 @@ function git(args: string): string {
   return execSync(`git ${args}`, { cwd: ROOT, encoding: "utf8" }).trim();
 }
 
-// the library at a git ref, copied out once per commit
-export async function libAt(ref: string): Promise<Lib> {
+// a module of the library at a git ref, copied out
+// once per commit
+// `path`: from rescrawl/src
+export async function srcAt(ref: string, path: string) {
   const sha = git(`rev-parse --verify ${JSON.stringify(`${ref}^{commit}`)}`);
   const dir = join(tmpdir(), `rescrawl-${sha}`);
   if (!existsSync(join(dir, "rescrawl/src"))) {
     mkdirSync(dir, { recursive: true });
     execSync(`git archive ${sha} rescrawl/src | tar -x -C ${JSON.stringify(dir)}`, { cwd: ROOT });
   }
-  return import(pathToFileURL(join(dir, "rescrawl/src/index.ts")).href);
+  return import(pathToFileURL(join(dir, "rescrawl/src", path)).href);
 }
 
-export const libNow = (): Promise<Lib> => import("../src/index.ts");
+export const srcNow = (path: string) => import(new URL(`../src/${path}`, import.meta.url).href);
+
+export const libAt = (ref: string): Promise<Lib> => srcAt(ref, "index.ts");
+export const libNow = (): Promise<Lib> => srcNow("index.ts");
+
+// the fit with default options at a zoom, at refs
+// before makeFitCurve too, which took the zoom and
+// time with each call
+export function fitOf(lib: Lib, zoom: number): Fit {
+  if ("makeFitCurve" in lib) return lib.makeFitCurve({ zoom });
+  const { fitCurve } = lib as unknown as {
+    fitCurve: (
+      points: Parameters<Fit>[0],
+      options: object,
+      prev?: ReturnType<Fit>,
+    ) => ReturnType<Fit>;
+  };
+  return (points, now, prev) => fitCurve(points, { zoom, now }, prev);
+}
 
 // whether the working tree's library differs from ref's
 export function changedSince(ref: string): boolean {

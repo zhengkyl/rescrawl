@@ -246,7 +246,7 @@ export function Tools() {
   }
   function toolMove(e: PointerEvent) {
     const p = press.current;
-    if (p === null || p.pointer !== e.pointerId) return;
+    if (p == null || p.pointer !== e.pointerId) return;
     const dt = e.timeStamp - p.lastT;
     if (dt > 0) p.speed = (p.lastY - e.clientY) / dt;
     p.lastY = e.clientY;
@@ -258,7 +258,7 @@ export function Tools() {
   }
   function toolUp(e: PointerEvent, cancelled: boolean) {
     const p = press.current;
-    if (p === null || p.pointer !== e.pointerId) return;
+    if (p == null || p.pointer !== e.pointerId) return;
     press.current = null;
     if (p.dragging) {
       const height = innerRef.current?.getBoundingClientRect().height ?? 0;
@@ -363,14 +363,14 @@ export function Tools() {
         </div>
         <div
           id="drawer"
-          class={`${open ? "open" : ""}${drag !== null ? " dragging" : ""}`}
+          class={`${open ? "open" : ""}${drag != null ? " dragging" : ""}`}
           inert={!open}
         >
           <div
             class="drawer-inner"
             ref={innerRef}
             style={
-              drag !== null
+              drag != null
                 ? {
                     height: `clamp(0px, calc(${open ? "var(--drawer-height) + " : ""}${drag}px), var(--drawer-height))`,
                   }

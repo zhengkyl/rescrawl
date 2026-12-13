@@ -43,7 +43,7 @@ export function Workspace() {
   }
   // for the one selected stroke
   function editNodes(nodes: number[] | null) {
-    nodeEdit.value = nodes === null ? null : { nodes, segment: null };
+    nodeEdit.value = nodes == null ? null : { nodes, segment: null };
   }
 
   // undo and redo can shift selected positions, so the
@@ -61,12 +61,12 @@ export function Workspace() {
       return;
     }
     const edit = nodeEdit.peek();
-    if (edit === null) return;
+    if (edit == null) return;
     const n = nodesOf(after[selected[0]], curveKnobs.peek()).length;
     const { segment } = edit;
     nodeEdit.value = {
       nodes: edit.nodes.filter((k) => k < n),
-      segment: segment !== null && segment.k + 1 < n ? segment : null,
+      segment: segment != null && segment.k + 1 < n ? segment : null,
     };
   }
   const undo = () => travel(store.undo);
@@ -95,22 +95,22 @@ export function Workspace() {
     // Escape blurs the focused control, else unpicks the
     // nodes, else stops editing them, else deselects.
     // An open menu takes it to close
-    if (e.key === "Escape" && document.querySelector(":popover-open") === null) {
+    if (e.key === "Escape" && document.querySelector(":popover-open") == null) {
       if (target !== document.body) (target as HTMLElement).blur();
       else if (picks.length > 0 || edit?.segment != null) editNodes([]);
-      else if (edit !== null) editNodes(null);
+      else if (edit != null) editNodes(null);
       else setSelected([]);
       return;
     }
     if (e.key === "Enter" && target === document.body && selected.length === 1) {
       e.preventDefault();
-      editNodes(edit === null ? [] : null);
+      editNodes(edit == null ? [] : null);
       return;
     }
     if (target.closest?.(TYPING)) return;
     if ((e.key === "Delete" || e.key === "Backspace") && !(e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      if (edit === null) deleteSelected();
+      if (edit == null) deleteSelected();
       else if (picks.length > 0) {
         editCurve((ns) => remove(ns, picks));
         editNodes([]);
@@ -120,7 +120,7 @@ export function Workspace() {
     const arrow = ARROWS[e.key];
     // sliders and swatches take the arrows
     const taken = e.defaultPrevented || target.closest?.("input") != null;
-    if (arrow !== undefined && picks.length > 0 && !taken) {
+    if (arrow != null && picks.length > 0 && !taken) {
       e.preventDefault();
       const step = (e.shiftKey ? NUDGE_SHIFT_PX : NUDGE_PX) / view.zoom.peek();
       editCurve((ns) => moveNodes(ns, picks, arrow[0] * step, arrow[1] * step));
@@ -131,7 +131,7 @@ export function Workspace() {
     const key = e.key.toLowerCase();
     if (key === "a" && !e.shiftKey) {
       e.preventDefault();
-      if (edit !== null) {
+      if (edit != null) {
         const n = nodesOf(store.strokes.value[selected[0]], curveKnobs.value).length;
         editNodes([...Array(n).keys()]);
         return;

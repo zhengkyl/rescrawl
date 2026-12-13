@@ -88,13 +88,13 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
       onClick={() => {
         // the fit's nodes can differ
         editCurve(() => undefined);
-        if (edit !== null) editNodes([]);
+        if (edit != null) editNodes([]);
       }}
     >
       Reset curve
     </button>
   );
-  if (edit === null) {
+  if (edit == null) {
     return (
       <div class="curve">
         <button title="Double-click the stroke, or press Enter" onClick={() => editNodes([])}>
@@ -134,7 +134,7 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
         </button>
       </>
     );
-  } else if (edit.segment !== null && edit.segment.k + 1 < ns.length) {
+  } else if (edit.segment != null && edit.segment.k + 1 < ns.length) {
     const { k, u } = edit.segment;
     buttons = (
       <>
@@ -156,7 +156,7 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
       <button title="Escape or Enter" onClick={() => editNodes(null)}>
         Done
       </button>
-      {buttons !== null ? (
+      {buttons != null ? (
         <div class="pill" role="group" aria-label="Nodes">
           {buttons}
         </div>
@@ -231,14 +231,14 @@ export function Selection() {
   // node editing edits the finished stroke
   useSignalEffect(() => {
     const t = clock.elapsed.value;
-    const on = prefs.value.debug && nodeEdit.value === null;
+    const on = prefs.value.debug && nodeEdit.value == null;
     scrub.value = on && t < duration.value ? t : null;
   });
 
   if (selected.length === 0) return null;
   function statsOf(s: Stroke): Stats {
     let stats = fits.get(s);
-    if (stats === undefined) {
+    if (stats == null) {
       const { samples, nodes } = fitStroke(s, options);
       stats = {
         points: s.points.length,
@@ -252,11 +252,11 @@ export function Selection() {
     return stats;
   }
   const debug = prefs.value.debug;
-  const editing = nodeEdit.value !== null;
+  const editing = nodeEdit.value != null;
   let summary = "";
   if (debug) {
     const sum = (key: keyof Stats) => strokes.reduce((n, s) => n + statsOf(s)[key], 0);
-    const pressure = strokes.some((s) => s.points.some((p) => p.p !== undefined));
+    const pressure = strokes.some((s) => s.points.some((p) => p.p != null));
     summary = [
       `${sum("points")} points${pressure ? " with pressure" : ""}`,
       `${sum("samples")} samples`,
@@ -321,7 +321,7 @@ export function Selection() {
       {strokes.length === 1 && <CurveEdit stroke={strokes[0]} />}
       {debug && (
         <>
-          {strokes.some((s) => s.nodes !== undefined) && (
+          {strokes.some((s) => s.nodes != null) && (
             <Segmented
               ariaLabel="Debug view"
               options={VIEWS}

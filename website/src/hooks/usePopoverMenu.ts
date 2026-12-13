@@ -11,10 +11,10 @@ export function usePopoverMenu(popover: RefObject<HTMLElement>, button: RefObjec
   const { closingPress } = useApp();
   useEffect(() => {
     const menu = popover.current;
-    if (menu === null) return;
+    if (menu == null) return;
     const place = (e: Event) => {
       const b = button.current;
-      if ((e as ToggleEvent).newState !== "open" || b === null) return;
+      if ((e as ToggleEvent).newState !== "open" || b == null) return;
       // the menu has a size once shown
       requestAnimationFrame(() => {
         const r = b.getBoundingClientRect();

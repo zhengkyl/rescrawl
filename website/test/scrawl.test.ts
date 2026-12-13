@@ -69,8 +69,8 @@ function close(got: Stroke[], want: Stroke[]) {
       assert.ok(Math.abs(p.y - q.y) < 0.0051, `y of ${j}`);
       // adding up the steps is a little off too
       assert.ok(Math.abs(p.t - q.t) < 0.06, `t of ${j}`);
-      assert.equal(p.p === undefined, q.p === undefined);
-      if (q.p !== undefined) assert.ok(Math.abs(p.p! - q.p) < 0.00051, `p of ${j}`);
+      assert.equal(p.p == null, q.p == null);
+      if (q.p != null) assert.ok(Math.abs(p.p! - q.p) < 0.00051, `p of ${j}`);
     });
   });
 }

@@ -46,7 +46,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
 
   useEffect(() => {
     const element = ref.current! as HTMLElement;
-    const dragPans = latest.current.press === undefined;
+    const dragPans = latest.current.press == null;
     let spaceHeld = false;
     let zoomKeyHeld = false;
     let lastScale = 1;
@@ -126,7 +126,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
     function takesSpace(e: KeyboardEvent): boolean {
       const el = e.target as Element;
       if (el.closest?.(TYPING)) return false;
-      if (pressId !== null || drag !== null) return true;
+      if (pressId != null || drag != null) return true;
       if (!element.matches(":hover")) return false;
       return el === document.body || !tabbed;
     }
@@ -162,7 +162,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
       const { press } = latest.current;
       const track = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
       if (e.pointerType === "touch") {
-        if (pressId !== null && !touches.has(pressId)) {
+        if (pressId != null && !touches.has(pressId)) {
           palms.add(e.pointerId);
           return;
         }
@@ -172,9 +172,9 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
         element.setPointerCapture(e.pointerId);
         if (touches.size >= 2) {
           pinch = { state: pinch?.state ?? "unsure", ...measure() };
-          if (pressId !== null) press?.cancel();
+          if (pressId != null) press?.cancel();
           pressId = null;
-          if (drag !== null && touches.has(drag.id)) drag = null;
+          if (drag != null && touches.has(drag.id)) drag = null;
           hand();
           return;
         }
@@ -188,7 +188,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
       }
       // stylus eraser is button 5
       if (e.button !== 0 && !(e.pointerType === "pen" && e.button === 5)) return;
-      if (press === undefined || pressId !== null || spaceHeld) return;
+      if (press == null || pressId != null || spaceHeld) return;
       element.setPointerCapture(e.pointerId);
       pressId = e.pointerId;
       press.down(e);
@@ -196,11 +196,11 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
     function handlePointerMove(e: PointerEvent) {
       const { pan, zoomAt, press } = latest.current;
       const touch = touches.get(e.pointerId);
-      if (touch !== undefined) {
+      if (touch != null) {
         if (Math.hypot(e.clientX - touch.x0, e.clientY - touch.y0) > TAP_PX) tap.moved = true;
         const before = touches.size >= 2 ? measure() : null;
         touches.set(e.pointerId, { ...touch, x: e.clientX, y: e.clientY });
-        if (pinch !== null && before !== null) followPinch(pinch, before, measure());
+        if (pinch != null && before != null) followPinch(pinch, before, measure());
       }
       if (drag?.id === e.pointerId) {
         const dx = e.clientX - drag.x;
@@ -218,7 +218,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
         if (e.type === "pointercancel") tap.moved = true;
         if (touches.size >= 2) pinch = { state: pinch!.state, ...measure() };
         else if (touches.size === 0) {
-          const still = !tap.moved && (pinch === null || pinch.state === "unsure");
+          const still = !tap.moved && (pinch == null || pinch.state === "unsure");
           pinch = null;
           if (still && e.timeStamp - tap.t0 < TAP_MS) latest.current.onTap?.(tap.fingers);
         }

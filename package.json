@@ -8,6 +8,7 @@
     "jitter": "node rescrawl/test/jitter.ts",
     "eval": "node rescrawl/test/eval.ts",
     "render": "node rescrawl/test/render.ts",
+    "outline": "node rescrawl/test/outline.ts",
     "fmt": "oxfmt"
   },
   "devDependencies": {

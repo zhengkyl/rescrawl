@@ -10,7 +10,7 @@ import { RECORDINGS } from "./recordings.ts";
 const O = { ...resolveCurveOptions({}), window: 0, streamline: 0, frameMs: 16, clearance: 0 };
 
 const line = (ts: number[]): Point[] => ts.map((t, i) => ({ x: i * 10, y: 0, t }));
-const xt = (pts: Sample[]) => pts.map((p) => [p.x, +p.t.toFixed(1), +p.tOut.toFixed(1)]);
+const xt = (pts: Sample[]) => pts.map((p) => [p.x, +p.t.toFixed(1), +p.tLast.toFixed(1)]);
 // every frame's end in reach by default
 const run = (pts: Point[], o: typeof O = O, reach = Infinity) => {
   const { samples } = toSmoothSamples(pts, o);
@@ -28,9 +28,10 @@ describe("retime", () => {
         y: p.y,
         s: p.x,
         t: p.t,
-        tOut: p.t,
+        tLast: p.t,
+        stay: 0,
         blend: 0,
-        p: 0,
+        p: 0.5,
         at: 0,
       })),
     );
@@ -145,17 +146,17 @@ describe("retime", () => {
         // the reach at the default window
         const out = run(raw, o, (2 * CURVE_DEFAULTS.windowPx) / zoom);
         out.forEach((s, i) => {
-          assert.ok(s.tOut >= s.t, `${name}: left before arriving at ${i}`);
+          assert.ok(s.tLast >= s.t, `${name}: left before arriving at ${i}`);
           if (i === 0) return;
           assert.ok(dist(s, out[i - 1]) > o.clearance, `${name}: within the clearance at ${i}`);
-          assert.ok(s.t > out[i - 1].tOut, `${name}: no time to move into ${i}`);
+          assert.ok(s.t > out[i - 1].tLast, `${name}: no time to move into ${i}`);
         });
         // every point is kept, in order
         // or within the clearance of the last one kept
         let kept = -1;
         raw.forEach((p, i) => {
           const next = out[kept + 1];
-          if (next !== undefined && next.x === p.x && next.y === p.y) {
+          if (next != null && next.x === p.x && next.y === p.y) {
             kept++;
             const moved = Math.abs(next.t - p.t);
             assert.ok(moved <= 2 * o.frameMs, `${name}: ${i} moved ${moved} ms`);

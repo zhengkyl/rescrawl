@@ -1,7 +1,14 @@
 import type { Signal } from "@preact/signals";
 import { useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { type Curve, writeCurve } from "rescrawl";
+import {
+  type Curve,
+  type LiveCurve,
+  makeFitCurve,
+  type Outline,
+  startCurve,
+  writeCurve,
+} from "rescrawl";
 import { useApp } from "../context";
 import { ACCENT, ACCENT_LINE, debugShows, LAYERS, SAME_COLOR, SAME_PX, scrub } from "../debug";
 import {
@@ -16,23 +23,22 @@ import {
   type XY,
 } from "../edit";
 import { type Box, inkBounds, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
+import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
 import {
-  buildStrokeOutline,
-  type CurveKnobs,
   curveKnobs,
   editedCurve,
   fitStroke,
   nodesOf,
-  type OutlineKnobs,
   outlineKnobs,
+  outlinerFor,
   strokeCurve,
+  writeInk,
   writeStroke,
 } from "../ink";
 import { type Layer, prefs } from "../prefs";
 import type { Brush, EditNode, Stroke } from "../stroke";
 import { eventTime, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
-import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
 import { brushes, eraser } from "./Brushes";
 import { drawInk } from "./drawInk";
 
@@ -78,11 +84,8 @@ type Action = {
   | {
       kind: "draw";
       stroke: Stroke;
-      // as the press found them
-      curveOptions: CurveKnobs;
-      outlineOptions: OutlineKnobs;
-      // the last frame's, to skip work
-      curve?: Curve;
+      // with the knobs as the press found them
+      live: LiveCurve<{ curve: Curve; outline?: Outline }>;
     }
   | { kind: "erase"; last: { x: number; y: number } }
   | {
@@ -124,7 +127,7 @@ type Draft = { nodes: EditNode[]; ink: string };
 // a target's data-part is "kind k"
 function partOf(el: Element): Part | null {
   const part = el.getAttribute("data-part");
-  if (part === null) return null;
+  if (part == null) return null;
   const [kind, k] = part.split(" ");
   return { kind: kind as Part["kind"], k: Number(k) };
 }
@@ -198,7 +201,7 @@ type Live = { stroke: Stroke; d: string };
 
 // separate, so each frame skips <Canvas>
 function LiveStroke({ live }: { live: Signal<Live | null> }) {
-  if (live.value === null) return null;
+  if (live.value == null) return null;
   return <g>{drawInk(live.value.stroke, live.value.d, "live")}</g>;
 }
 
@@ -221,13 +224,13 @@ function BrushCursor({
   zoom: Signal<number>;
 }) {
   const p = at.value;
-  if (p === null) return null;
+  if (p == null) return null;
   return <Ring cx={p.x} cy={p.y} r={(size * zoom.value) / 2} />;
 }
 
 function EraserCursor({ at }: { at: Signal<{ x: number; y: number } | null> }) {
   const p = at.value;
-  if (p === null) return null;
+  if (p == null) return null;
   return <Ring cx={p.x} cy={p.y} r={eraser.value.size / 2} />;
 }
 
@@ -239,7 +242,7 @@ function SizePreview({
   zoom: Signal<number>;
 }) {
   const t = tool.value;
-  if (t === null) return null;
+  if (t == null) return null;
   const px = t === "eraser" ? eraser.value.size : brushes.value[t].size * zoom.value;
   return <Ring cx="50%" cy="50%" r={px / 2} />;
 }
@@ -251,7 +254,7 @@ function pressure(e: PointerEvent): { p?: number } {
 
 function Marquee({ box }: { box: Signal<Box | null> }) {
   const b = box.value;
-  if (b === null) return null;
+  if (b == null) return null;
   return (
     <rect
       x={b.x0}
@@ -377,14 +380,14 @@ function PointsAndSamples({
 }) {
   const z = zoom.value;
   const [movedPoints, movedSamples, same] = useMemo(() => {
-    if (points === null || samples === null) return [points ?? [], samples ?? [], []];
+    if (points == null || samples == null) return [points ?? [], samples ?? [], []];
     const reach = SAME_PX / z;
     const cell = (p: XY) => `${Math.floor(p.x / reach)} ${Math.floor(p.y / reach)}`;
     const grid = new Map<string, number[]>();
     samples.forEach((q, i) => {
       const key = cell(q);
       const list = grid.get(key);
-      if (list === undefined) grid.set(key, [i]);
+      if (list == null) grid.set(key, [i]);
       else list.push(i);
     });
     const kept = new Set<number>();
@@ -457,7 +460,7 @@ function DebugLayers({
   // none for the pen
   const shapes =
     shown("outlineNodes") || shown("outlineHandles")
-      ? buildStrokeOutline(stroke, curve, outlineKnobs.value).shapes.map((shape) => shape.nodes)
+      ? (outlinerFor(stroke, outlineKnobs.value)?.(curve).shapes.map((shape) => shape.nodes) ?? [])
       : [];
   return (
     <>
@@ -505,15 +508,15 @@ function Inspect({
   zoom: Signal<number>;
 }) {
   const { debug, layers } = prefs.value;
-  const at = scrub.value === null ? null : start + scrub.value;
+  const at = scrub.value == null ? null : start + scrub.value;
   let drawn = stroke;
   let curve = final;
   let ink = d;
-  if (at !== null && at < strokeEnd(stroke)) {
+  if (at != null && at < strokeEnd(stroke)) {
     // the points so far, fitted with the pen still down
     drawn = { ...stroke, points: stroke.points.filter((p) => p.t <= at) };
     if (drawn.points.length === 0) return null;
-    curve = fitStroke(drawn, curveKnobs.value, undefined, at);
+    curve = fitStroke(drawn, curveKnobs.value, at);
     ink = writeStroke(drawn, curve, outlineKnobs.value);
   }
   const shown = (layer: Layer) => debug && layers.includes(layer);
@@ -521,7 +524,7 @@ function Inspect({
   return (
     <g>
       {/* over the stroke's faded ink */}
-      {at !== null && drawInk(stroke, ink, "ink")}
+      {at != null && drawInk(stroke, ink, "ink")}
       <Line d={writeCurve(curve)} color={ACCENT} width={CENTERLINE_PX} />
       <DebugLayers stroke={drawn} curve={curve} zoom={zoom} />
       {shown("handles") && (
@@ -541,7 +544,7 @@ function Inspect({
         </>
       )}
       {/* the scrubbed fit has other nodes */}
-      {shown("nodes") && stroke.nodes !== undefined && curve === final && (
+      {shown("nodes") && stroke.nodes != null && curve === final && (
         <EditedDots nodes={stroke.nodes} />
       )}
     </g>
@@ -652,14 +655,14 @@ function HoverLine({
   curveOf: (s: Stroke) => Curve;
 }) {
   const i = hot.value;
-  if (i === null || i === skip || i >= strokes.length) return null;
+  if (i == null || i === skip || i >= strokes.length) return null;
   return <Line d={writeCurve(curveOf(strokes[i]))} color={ACCENT} width={HOVER_PX} />;
 }
 
 // the reshaped stroke's ink, under the debug layers
 function DraftInk({ stroke, draft }: { stroke: Stroke; draft: Signal<Draft | null> }) {
   const d = draft.value;
-  return d === null ? null : <g>{drawInk(stroke, d.ink, "draft")}</g>;
+  return d == null ? null : <g>{drawInk(stroke, d.ink, "draft")}</g>;
 }
 
 // the stroke being node edited: the debug layers, its
@@ -683,11 +686,11 @@ function EditOverlay({
   const own = useMemo(() => nodesOf(stroke, options), [stroke, options]);
   const edit = nodeEdit.value;
   const d = draft.value;
-  if (edit === null) return null;
+  if (edit == null) return null;
   const ns = d?.nodes ?? own;
   const last = ns.length - 1;
   const picks = edit.nodes.filter((k) => k <= last);
-  const seg = edit.segment !== null && edit.segment.k < last ? edit.segment.k : null;
+  const seg = edit.segment != null && edit.segment.k < last ? edit.segment.k : null;
   const shown = new Map<string, Handle>();
   const show = (k: number, side: "in" | "out") => {
     if (side === "in" ? k > 0 && k <= last : k >= 0 && k < last) {
@@ -700,7 +703,7 @@ function EditOverlay({
     show(k, "out");
     show(k + 1, "in");
   }
-  if (seg !== null) {
+  if (seg != null) {
     show(seg, "out");
     show(seg + 1, "in");
   }
@@ -718,7 +721,7 @@ function EditOverlay({
         color={ACCENT_LINE}
         width={SEGMENT_LINE_PX}
       />
-      {seg !== null && <Line d={segmentPath(ns, seg)} color={ACCENT} width={HOVER_PX} />}
+      {seg != null && <Line d={segmentPath(ns, seg)} color={ACCENT} width={HOVER_PX} />}
       <Handles arms={handles.map((h) => [ns[h.k], tipOf(ns, h)])} layer="handles" zoom={zoom} />
       <NodeDots nodes={ns.filter((_, k) => !picked.has(k))} />
       <NodeDots nodes={picks.map((k) => ns[k])} picked />
@@ -760,22 +763,22 @@ export function Canvas() {
   const hotFrame = useRef<number | null>(null);
   useEffect(
     () => () => {
-      if (drawLoopRef.current !== null) cancelAnimationFrame(drawLoopRef.current);
-      if (hotFrame.current !== null) cancelAnimationFrame(hotFrame.current);
+      if (drawLoopRef.current != null) cancelAnimationFrame(drawLoopRef.current);
+      if (hotFrame.current != null) cancelAnimationFrame(hotFrame.current);
     },
     [],
   );
 
   // with the select tool, not pressed, and not a finger
   function trackHot(e: PointerEvent | null) {
-    const on = e !== null && tool === "select" && e.pointerType !== "touch";
-    hotAt.current = on && action.current === null ? { x: e.clientX, y: e.clientY } : null;
-    if (hotFrame.current !== null) return;
+    const on = e != null && tool === "select" && e.pointerType !== "touch";
+    hotAt.current = on && action.current == null ? { x: e.clientX, y: e.clientY } : null;
+    if (hotFrame.current != null) return;
     hotFrame.current = requestAnimationFrame(() => {
       hotFrame.current = null;
       const at = hotAt.current;
       let next: number | null = null;
-      if (at !== null) {
+      if (at != null) {
         const p = view.svgToContent(at.x, at.y);
         next = pickStroke(store.strokes.peek(), p.x, p.y, PICK_PX / view.zoom.peek());
       }
@@ -847,7 +850,7 @@ export function Canvas() {
       const el = e.target as Element;
       const part = partOf(el);
       const edit = nodeEdit.peek();
-      if (part !== null && edit !== null) {
+      if (part != null && edit != null) {
         const s = strokes[selected[0]];
         const fit = fitStroke(s, curveKnobs.value);
         const nodes = s.nodes ?? fromCubics(fit.nodes);
@@ -883,7 +886,7 @@ export function Canvas() {
       // it, but on the one being edited picks nodes
       const hit = pickStroke(strokes, pt.x, pt.y, PICK_PX / view.zoom.peek());
       let grab = false;
-      if (hit !== null && !e.shiftKey && !closing && !(edit !== null && hit === selected[0])) {
+      if (hit != null && !e.shiftKey && !closing && !(edit != null && hit === selected[0])) {
         if (!selected.includes(hit)) setSelected([hit]);
         grab = true;
       } else {
@@ -905,8 +908,10 @@ export function Canvas() {
       ...press,
       kind: "draw",
       stroke,
-      curveOptions: curveKnobs.value,
-      outlineOptions: outlineKnobs.value,
+      live: startCurve(
+        makeFitCurve({ ...curveKnobs.value, zoom: stroke.zoom }),
+        outlinerFor(stroke, outlineKnobs.value),
+      ),
     };
     drawFrame();
   }
@@ -922,7 +927,7 @@ export function Canvas() {
   }
 
   function endAction() {
-    if (drawLoopRef.current !== null) cancelAnimationFrame(drawLoopRef.current);
+    if (drawLoopRef.current != null) cancelAnimationFrame(drawLoopRef.current);
     drawLoopRef.current = null;
     action.current = null;
     live.value = null;
@@ -946,7 +951,7 @@ export function Canvas() {
   useEffect(() => {
     const cancel = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (action.current?.kind === "erase" || moving.peek() !== null || draft.peek() !== null) {
+      if (action.current?.kind === "erase" || moving.peek() != null || draft.peek() != null) {
         endAction();
         e.stopImmediatePropagation();
       }
@@ -963,15 +968,14 @@ export function Canvas() {
     if (maybeTap) {
       live.value = null;
     } else {
-      a.curve = fitStroke(a.stroke, a.curveOptions, a.curve, timeNow());
-      live.value = { stroke: a.stroke, d: writeStroke(a.stroke, a.curve, a.outlineOptions) };
+      live.value = { stroke: a.stroke, d: writeInk(a.live.draw(a.stroke.points, timeNow())) };
     }
     drawLoopRef.current = requestAnimationFrame(drawFrame);
   }
 
   function pressMove(e: PointerEvent) {
     const a = action.current;
-    if (a === null) return;
+    if (a == null) return;
     const travel = Math.hypot(e.clientX - a.x, e.clientY - a.y);
     if (travel > TAP_PX) a.moved = true;
     const pt = view.svgToContent(e.clientX, e.clientY);
@@ -985,10 +989,10 @@ export function Canvas() {
       const curve = editedCurve(a.fit, nodes);
       draft.value = { nodes, ink: writeStroke(strokes[selected[0]], curve, outlineKnobs.value) };
     } else if (a.grab) {
-      if (moving.value !== null || travel > DRAG_PX) {
+      if (moving.value != null || travel > DRAG_PX) {
         moving.value = { x: pt.x - a.from.x, y: pt.y - a.from.y };
       }
-    } else if (marquee.value !== null || travel > DRAG_PX) {
+    } else if (marquee.value != null || travel > DRAG_PX) {
       marquee.value = {
         x0: Math.min(a.from.x, pt.x),
         y0: Math.min(a.from.y, pt.y),
@@ -1000,7 +1004,7 @@ export function Canvas() {
 
   function pressUp(e: PointerEvent) {
     const a = action.current;
-    if (a === null) return;
+    if (a == null) return;
     const box = marquee.peek();
     const marked = erasing.peek();
     const offset = moving.peek();
@@ -1012,9 +1016,9 @@ export function Canvas() {
       const { stroke } = a;
       const last = stroke.points[stroke.points.length - 1];
       stroke.points.push({ ...last, t: Math.max(eventTime(e), last.t) });
-      const curve = fitStroke(stroke, a.curveOptions, a.curve);
-      curves.set(stroke, curve);
-      paths.set(stroke, writeStroke(stroke, curve, a.outlineOptions));
+      const ink = a.live.end(stroke.points);
+      curves.set(stroke, ink.curve);
+      paths.set(stroke, writeInk(ink));
       store.append(stroke);
       return;
     }
@@ -1024,7 +1028,7 @@ export function Canvas() {
       // a quick press that stays near is a click, though
       // it reshaped a little
       const click = !a.far && e.timeStamp - a.t0 < TAP_MS;
-      if (reshaped !== null && !click) {
+      if (reshaped != null && !click) {
         editCurve(() => reshaped.nodes);
         return;
       }
@@ -1053,7 +1057,7 @@ export function Canvas() {
       setSelected([]);
       return;
     }
-    if (offset !== null) {
+    if (offset != null) {
       const { x: dx, y: dy } = offset;
       const moved = new Set(selected);
       store.replace(
@@ -1070,7 +1074,7 @@ export function Canvas() {
       return;
     }
     const edit = nodeEdit.peek();
-    if (box !== null && edit !== null) {
+    if (box != null && edit != null) {
       const { x0, y0, x1, y1 } = box;
       const ns = nodesOf(strokes[selected[0]], curveKnobs.value);
       const hits = ns.flatMap((n, k) =>
@@ -1079,7 +1083,7 @@ export function Canvas() {
       editNodes(a.add ? [...new Set([...edit.nodes, ...hits])] : hits);
       return;
     }
-    if (box !== null) {
+    if (box != null) {
       const hits = strokesInBox(strokes, box);
       setSelected(a.add ? [...new Set([...selected, ...hits])].sort((a, b) => a - b) : hits);
       return;
@@ -1087,18 +1091,18 @@ export function Canvas() {
     const { hit } = a;
     // a click on the stroke unpicks its nodes, on empty
     // space stops editing them
-    if (edit !== null && (hit === null || hit === selected[0])) {
-      editNodes(hit === null ? null : []);
+    if (edit != null && (hit == null || hit === selected[0])) {
+      editNodes(hit == null ? null : []);
       return;
     }
     // a double click on the stroke edits its nodes
-    const again = hit !== null && doubleTap(e, `stroke ${hit}`);
+    const again = hit != null && doubleTap(e, `stroke ${hit}`);
     if (again && !a.add && selected.length === 1 && selected[0] === hit) {
       editNodes([]);
       return;
     }
-    if (!a.add) setSelected(hit === null ? [] : [hit]);
-    else if (hit !== null) {
+    if (!a.add) setSelected(hit == null ? [] : [hit]);
+    else if (hit != null) {
       setSelected(
         selected.includes(hit)
           ? selected.filter((i) => i !== hit)
@@ -1110,29 +1114,29 @@ export function Canvas() {
   // a second tap on the same thing, soon after
   function doubleTap(e: PointerEvent, key: string): boolean {
     const last = lastTap.current;
-    const again = last !== null && last.key === key && e.timeStamp - last.t < DOUBLE_MS;
+    const again = last != null && last.key === key && e.timeStamp - last.t < DOUBLE_MS;
     lastTap.current = again ? null : { t: e.timeStamp, key };
     return again;
   }
 
   const strokes = store.strokes.value;
   // EditOverlay reads the picks
-  const editing = useComputed(() => nodeEdit.value !== null).value && selected.length === 1;
+  const editing = useComputed(() => nodeEdit.value != null).value && selected.length === 1;
   // debug mode's Original view draws the selected
   // strokes as the library fit them
   const original = prefs.value.debug && !editing && debugShows.value === "original";
   const shown = useMemo(() => {
     if (!original) return strokes;
     return strokes.map((s, i) => {
-      if (!selected.includes(i) || s.nodes === undefined) return s;
+      if (!selected.includes(i) || s.nodes == null) return s;
       const { nodes: _nodes, ...fit } = s;
       return fit;
     });
   }, [original, selected, strokes]);
   // debug mode's scrubber fades the selected strokes
-  const scrubbing = useComputed(() => scrub.value !== null).value;
-  const dragging = useComputed(() => moving.value !== null).value;
-  const reshaping = useComputed(() => draft.value !== null).value;
+  const scrubbing = useComputed(() => scrub.value != null).value;
+  const dragging = useComputed(() => moving.value != null).value;
+  const reshaping = useComputed(() => draft.value != null).value;
   // a drag moves the selected strokes' ink, or the
   // reshaped one's, into the group over the bands
   const ghosted = useMemo(() => {
@@ -1142,7 +1146,7 @@ export function Canvas() {
   }, [scrubbing, dragging, reshaping, selected, shown]);
   const shift = useComputed(() => {
     const m = moving.value;
-    return m === null ? undefined : `translate(${m.x} ${m.y})`;
+    return m == null ? undefined : `translate(${m.x} ${m.y})`;
   });
   const start = Math.min(...selected.map((i) => strokeStart(strokes[i])));
   const bounds = useMemo(
@@ -1156,7 +1160,7 @@ export function Canvas() {
   const paths = useMemo(() => new WeakMap<Stroke, string>(), [curveOptions, outlineOptions]);
   function curveOf(s: Stroke): Curve {
     let curve = curves.get(s);
-    if (curve === undefined) {
+    if (curve == null) {
       curve = strokeCurve(s, curveOptions);
       curves.set(s, curve);
     }
@@ -1164,7 +1168,7 @@ export function Canvas() {
   }
   function pathOf(s: Stroke): string {
     let d = paths.get(s);
-    if (d === undefined) {
+    if (d == null) {
       d = writeStroke(s, curveOf(s), outlineOptions);
       paths.set(s, d);
     }
@@ -1232,7 +1236,7 @@ export function Canvas() {
             </>
           ) : (
             <>
-              {bounds !== null && <SelectionBox box={bounds} zoom={view.zoom} />}
+              {bounds != null && <SelectionBox box={bounds} zoom={view.zoom} />}
               {dragging && (
                 <g opacity={scrubbing ? GHOST_OPACITY : undefined}>
                   {selected.map((i) => drawInk(shown[i], pathOf(shown[i]), i))}

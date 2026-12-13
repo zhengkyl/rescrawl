@@ -48,7 +48,7 @@ export function useCanvasView() {
   const animRef = useRef<number | null>(null);
 
   function stopAnimation() {
-    if (animRef.current === null) return;
+    if (animRef.current == null) return;
     cancelAnimationFrame(animRef.current);
     animRef.current = null;
   }
@@ -145,7 +145,7 @@ export function useCanvasView() {
 
   function fitStrokes(list: Stroke[]) {
     const v = fitView(list);
-    if (v !== null) animateTo(v);
+    if (v != null) animateTo(v);
   }
 
   function fitToView() {
@@ -154,9 +154,9 @@ export function useCanvasView() {
 
   useEffect(() => {
     // the first visit fits the drawing
-    if (saved === null) {
+    if (saved == null) {
       const first = fitView(strokes.value);
-      if (first !== null) applyView(first);
+      if (first != null) applyView(first);
     }
     const svg = svgRef.current!;
     svg.addEventListener("pointerdown", stopAnimation);

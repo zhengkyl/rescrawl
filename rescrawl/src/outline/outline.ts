@@ -1,8 +1,9 @@
 import type { CubicNode } from "../fit/cubics.ts";
 import type { Curve } from "../fit/curve.ts";
-import { chordRule, clamp11, dist, lerp } from "../math.ts";
-import { type OutlineOptions, OUTLINE_DEFAULTS, withDefaults } from "../options.ts";
-import { sampleRadii } from "./width.ts";
+import { chordRule, clamp11, derivative, dist, point } from "../math.ts";
+import type { OutlineOptions, SpeedOptions } from "../options.ts";
+import { makeSpeedPressure } from "./speed.ts";
+import { type Knot, strokeWidth, type Width } from "./width.ts";
 
 export type OutlineNode = {
   x: number;
@@ -17,8 +18,10 @@ export type OutlineNode = {
 // `from`, `to`: the curve nodes it covers
 export type OutlineShape = { nodes: OutlineNode[]; from: number; to: number };
 
-// `tolerance`: the curve's, for writeOutline
 export type Outline = { shapes: OutlineShape[]; tolerance: number };
+
+// `cutWidth`: see makeOutlineCurve
+export type OutlineCurve = (curve: Curve, cutWidth?: number) => Outline;
 
 type Contact = { x: number; y: number; tx: number; ty: number };
 
@@ -38,25 +41,32 @@ function straight(A: Contact, B: Contact): OutlineNode {
   return { x: A.x, y: A.y, c1x: A.x, c1y: A.y, c2x: B.x, c2y: B.y };
 }
 
-// radius is a smoothstep between the two nodes'
-function contact(ns: CubicNode[], r: number[], k: number, s: 1 | -1, u: number): Contact {
+// the curve, its radius, how near the outline keeps
+// to the discs, drawing px, and the joints: knots where
+// the contact swings round the disc more than that,
+// at each node or inside each segment
+type Line = {
+  ns: CubicNode[];
+  w: Width;
+  tolerance: number;
+  atNode: (Knot | undefined)[];
+  inside: Knot[][];
+};
+
+// the curve at node k + u: its point and unit tangent,
+// the radius there and dr/ds
+type Frame = { x: number; y: number; dx: number; dy: number; r: number; rs: number };
+
+// `slope`: on one side of a joint
+function frame({ ns, w }: Line, k: number, u: number, slope?: number): Frame {
   const a = ns[k];
   const b = ns[k + 1];
-  const v = 1 - u;
-  const x = v * v * v * a.x + 3 * v * v * u * a.c1x + 3 * v * u * u * a.c2x + u * u * u * b.x;
-  const y = v * v * v * a.y + 3 * v * v * u * a.c1y + 3 * v * u * u * a.c2y + u * u * u * b.y;
-  let dx = 3 * (v * v * (a.c1x - a.x) + 2 * v * u * (a.c2x - a.c1x) + u * u * (b.x - a.c2x));
-  let dy = 3 * (v * v * (a.c1y - a.y) + 2 * v * u * (a.c2y - a.c1y) + u * u * (b.y - a.c2y));
+  const { x, y } = point(a, b, u);
+  let { x: dx, y: dy } = derivative(a, b, u);
   const speed = Math.sqrt(dx * dx + dy * dy);
-  const ra = r[k];
-  const rb = r[k + 1];
-  const rad = rb + (ra - rb) * ((2 * u - 3) * u * u + 1);
-  // dr/ds
-  let rs = 0;
   if (speed > 0) {
     dx /= speed;
     dy /= speed;
-    rs = clamp11(((ra - rb) * 6 * u * (u - 1)) / speed);
   } else {
     // stalled handle: use the chord
     const L = dist(a, b);
@@ -69,16 +79,39 @@ function contact(ns: CubicNode[], r: number[], k: number, s: 1 | -1, u: number):
       dy = (b.y - a.y) / L;
     }
   }
-  const w = s * Math.sqrt(1 - rs * rs);
-  const ex = -rs * dx - w * dy;
-  const ey = -rs * dy + w * dx;
-  return { x: x + rad * ex, y: y + rad * ey, tx: -ey, ty: ex };
+  const at = w.at(k, u);
+  return { x, y, dx, dy, r: at.r, rs: clamp11(slope ?? at.slope) };
+}
+
+// out from the curve along unit (ex, ey), the
+// outline running a quarter turn left of it
+function offset(f: Frame, ex: number, ey: number): Contact {
+  return { x: f.x + f.r * ex, y: f.y + f.r * ey, tx: -ey, ty: ex };
+}
+
+// where side s touches the disc
+function touch(f: Frame, s: 1 | -1): Contact {
+  const across = s * Math.sqrt(1 - f.rs * f.rs);
+  return offset(f, -f.rs * f.dx - across * f.dy, -f.rs * f.dy + across * f.dx);
+}
+
+function contact(line: Line, k: number, s: 1 | -1, u: number, slope?: number): Contact {
+  return touch(frame(line, k, u, slope), s);
+}
+
+function cap(line: Line, k: number, u: 0 | 1, slope?: number): OutlineNode[] {
+  const f = frame(line, k, u, slope);
+  const ahead = u === 1 ? 1 : -1;
+  const tip = offset(f, ahead * f.dx, ahead * f.dy);
+  const from = touch(f, u === 1 ? -1 : 1);
+  const to = touch(f, u === 1 ? 1 : -1);
+  return [bezier(from, tip), bezier(tip, to)];
 }
 
 function dot(p: CubicNode, r: number): OutlineNode[] {
-  const right = { x: p.x + r, y: p.y, tx: 0, ty: 1 };
-  const left = { x: p.x - r, y: p.y, tx: 0, ty: -1 };
-  return [bezier(right, left), bezier(left, right)];
+  const at = (ex: number, ey: number) => ({ x: p.x + r * ex, y: p.y + r * ey, tx: -ey, ty: ex });
+  const rim = [at(1, 0), at(0, 1), at(-1, 0), at(0, -1)];
+  return rim.map((A, i) => bezier(A, rim[(i + 1) % 4]));
 }
 
 // most turn across half a cubic: cos 20°
@@ -87,8 +120,7 @@ const MAX_DEPTH = 4;
 
 function span(
   out: OutlineNode[],
-  ns: CubicNode[],
-  r: number[],
+  line: Line,
   k: number,
   s: 1 | -1,
   u0: number,
@@ -98,49 +130,65 @@ function span(
   depth: number,
 ) {
   const um = (u0 + u1) / 2;
-  const M = contact(ns, r, k, s, um);
-  if (A.tx * M.tx + A.ty * M.ty >= MAX_TURN && M.tx * B.tx + M.ty * B.ty >= MAX_TURN) {
-    out.push(bezier(A, B));
+  const M = contact(line, k, s, um);
+  const c = bezier(A, B);
+  const off = dist(M, {
+    x: (A.x + 3 * (c.c1x + c.c2x) + B.x) / 8,
+    y: (A.y + 3 * (c.c1y + c.c2y) + B.y) / 8,
+  });
+  const turn = Math.min(A.tx * M.tx + A.ty * M.ty, M.tx * B.tx + M.ty * B.ty);
+  if (turn >= MAX_TURN && off <= line.tolerance) {
+    out.push(c);
   } else if (depth === MAX_DEPTH) {
     out.push(straight(A, B));
   } else {
-    span(out, ns, r, k, s, u0, um, A, M, depth + 1);
-    span(out, ns, r, k, s, um, u1, M, B, depth + 1);
+    span(out, line, k, s, u0, um, A, M, depth + 1);
+    span(out, line, k, s, um, u1, M, B, depth + 1);
   }
 }
 
-function side(out: OutlineNode[], ns: CubicNode[], r: number[], k: number, s: 1 | -1) {
-  const u0 = s === -1 ? 0 : 1;
-  const u1 = 1 - u0;
-  span(out, ns, r, k, s, u0, u1, contact(ns, r, k, s, u0), contact(ns, r, k, s, u1), 0);
+// a node or a joint
+type Stop = { k: number; u: number; joint?: Knot };
+
+// Between stops, the radius's slope is the one after
+// the lower stop and before the upper.
+function side(out: OutlineNode[], line: Line, lo: number, hi: number, s: 1 | -1) {
+  const stops: Stop[] = [];
+  for (let k = lo; k < hi; k++) {
+    stops.push({ k, u: 0, joint: line.atNode[k] });
+    for (const joint of line.inside[k]) stops.push({ k, u: joint.u, joint });
+  }
+  stops.push({ k: hi - 1, u: 1, joint: line.atNode[hi] });
+  const forward = s === -1;
+  if (!forward) stops.reverse();
+  let last: Contact | undefined;
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const lower = forward ? stops[i] : stops[i + 1];
+    const upper = forward ? stops[i + 1] : stops[i];
+    const k = lower.k;
+    const uUpper = upper.k === k ? upper.u : 1;
+    const P = contact(line, k, s, lower.u, lower.joint?.after);
+    const Q = contact(line, k, s, uUpper, upper.joint?.before);
+    const A = forward ? P : Q;
+    const B = forward ? Q : P;
+    // Across a joint, round its disc where the sides part.
+    // Where they fold, straight across, inside the ink.
+    if (last != null && stops[i].joint != null) {
+      const turn = last.tx * A.ty - last.ty * A.tx;
+      out.push(turn > 0 ? bezier(last, A) : straight(last, A));
+    }
+    span(out, line, k, s, forward ? lower.u : uUpper, forward ? uUpper : lower.u, A, B, 0);
+    last = B;
+  }
 }
 
-function piece(ns: CubicNode[], r: number[], lo: number, hi: number): OutlineNode[] {
+function piece(line: Line, lo: number, hi: number): OutlineNode[] {
   const out: OutlineNode[] = [];
-  for (let k = lo; k < hi; k++) side(out, ns, r, k, -1);
-  out.push(bezier(contact(ns, r, hi - 1, -1, 1), contact(ns, r, hi - 1, 1, 1)));
-  for (let k = hi - 1; k >= lo; k--) side(out, ns, r, k, 1);
-  out.push(bezier(contact(ns, r, lo, 1, 0), contact(ns, r, lo, -1, 0)));
+  side(out, line, lo, hi, -1);
+  out.push(...cap(line, hi - 1, 1, line.atNode[hi]?.before));
+  side(out, line, lo, hi, 1);
+  out.push(...cap(line, lo, 0, line.atNode[lo]?.after));
   return out;
-}
-
-// a node's radius is the first sample's at its time,
-// or between the samples either side, so nodes
-// edited by hand get one too
-export function nodeRadii(curve: Curve, options: Partial<OutlineOptions>): number[] {
-  const o = withDefaults(OUTLINE_DEFAULTS, options);
-  o.thinSpeed /= curve.zoom;
-  const ss = curve.samples;
-  const radii = sampleRadii(ss, o);
-  const r: number[] = [];
-  let i = 0;
-  for (const { tStart: t } of curve.nodes) {
-    while (i + 1 < ss.length && ss[i].t < t) i++;
-    // at it, past the end, or before the start
-    if (ss[i].t <= t || i === 0) r.push(radii[i]);
-    else r.push(lerp(radii[i - 1], radii[i], (t - ss[i - 1].t) / (ss[i].t - ss[i - 1].t)));
-  }
-  return r;
 }
 
 type Mark = { x: number; y: number; s: number };
@@ -159,10 +207,7 @@ function run(a: CubicNode, b: CubicNode, step: number, s0: number): Run {
   const out: Run = { marks: [], x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   let s = s0;
   for (let j = 0; j <= m; j++) {
-    const u = j / m;
-    const v = 1 - u;
-    const x = v * v * v * a.x + 3 * v * v * u * a.c1x + 3 * v * u * u * a.c2x + u * u * u * b.x;
-    const y = v * v * v * a.y + 3 * v * v * u * a.c1y + 3 * v * u * u * a.c2y + u * u * u * b.y;
+    const { x, y } = point(a, b, j / m);
     if (j > 0) s += dist(out.marks[j - 1], { x, y });
     out.marks.push({ x, y, s });
     out.x0 = Math.min(out.x0, x);
@@ -195,39 +240,58 @@ function comesBack(earlier: Run[], next: Run, width: number): boolean {
 // wide, uncovers only that piece as it's drawn
 // cuts are at nodes, so a loop inside one
 // segment stays
-export function buildOutline(
-  curve: Curve,
+// `speed`: pressure from speed, else the points' own
+export function makeOutlineCurve(
   options: Partial<OutlineOptions> = {},
-  cutWidth?: number,
-): Outline {
-  const ns = curve.nodes;
-  const n = ns.length;
-  const shapes: OutlineShape[] = [];
-  const outline = { shapes, tolerance: curve.tolerance };
-  if (n === 0) return outline;
-  const r = nodeRadii(curve, options);
-  if (n === 1) {
-    shapes.push({ nodes: dot(ns[0], r[0]), from: 0, to: 0 });
-    return outline;
-  }
+  speed?: Partial<SpeedOptions>,
+): OutlineCurve {
+  const width = strokeWidth(options);
+  const pressure = speed == null ? (x: Curve) => x : makeSpeedPressure(speed);
+  return (curve, cutWidth) => {
+    const ns = curve.nodes;
+    const n = ns.length;
+    const shapes: OutlineShape[] = [];
+    const outline = { shapes, tolerance: curve.tolerance };
+    if (n === 0) return outline;
+    const w = width(pressure(curve));
+    const line: Line = {
+      ns,
+      w,
+      tolerance: curve.tolerance,
+      atNode: ns.map(() => undefined),
+      inside: ns.map(() => []),
+    };
+    for (const knot of w.knots) {
+      // how far the contact swings round the disc
+      const lean = Math.asin(clamp11(knot.after)) - Math.asin(clamp11(knot.before));
+      if (knot.r * Math.abs(lean) <= curve.tolerance) continue;
+      if (knot.u === 0) line.atNode[knot.k] = knot;
+      else if (knot.u === 1) line.atNode[knot.k + 1] = knot;
+      else line.inside[knot.k].push(knot);
+    }
+    if (n === 1) {
+      shapes.push({ nodes: dot(ns[0], w.at(0, 0).r), from: 0, to: 0 });
+      return outline;
+    }
 
-  let lo = 0;
-  let runs: Run[] = [];
-  let s = 0;
-  for (let k = 0; k < n - 1; k++) {
-    let cut = k > lo && ns[k].corner;
-    if (cutWidth !== undefined) {
-      const next = run(ns[k], ns[k + 1], cutWidth / 2, s);
-      if (k > lo && !cut) cut = comesBack(runs, next, cutWidth);
-      if (cut) runs = [];
-      runs.push(next);
-      s = next.marks[next.marks.length - 1].s;
+    let lo = 0;
+    let runs: Run[] = [];
+    let s = 0;
+    for (let k = 0; k < n - 1; k++) {
+      let cut = k > lo && ns[k].corner;
+      if (cutWidth != null) {
+        const next = run(ns[k], ns[k + 1], cutWidth / 2, s);
+        if (k > lo && !cut) cut = comesBack(runs, next, cutWidth);
+        if (cut) runs = [];
+        runs.push(next);
+        s = next.marks[next.marks.length - 1].s;
+      }
+      if (cut) {
+        shapes.push({ nodes: piece(line, lo, k), from: lo, to: k });
+        lo = k;
+      }
     }
-    if (cut) {
-      shapes.push({ nodes: piece(ns, r, lo, k), from: lo, to: k });
-      lo = k;
-    }
-  }
-  shapes.push({ nodes: piece(ns, r, lo, n - 1), from: lo, to: n - 1 });
-  return outline;
+    shapes.push({ nodes: piece(line, lo, n - 1), from: lo, to: n - 1 });
+    return outline;
+  };
 }

@@ -94,7 +94,7 @@ export function fitCubics(
     // a circle through a corner reads the corner's turn
     const c =
       i > 1 && samples[i - 1].blend < 1 && samples[i - 2].blend < 1 ? circleAt(i - 1) : undefined;
-    if (c === undefined) return u;
+    if (c == null) return u;
     // circle tangent at i - 1 mirrored across the chord
     // is its tangent at i
     const along = c.x * u.x + c.y * u.y;
@@ -169,7 +169,7 @@ export function fitCubics(
     let b = a + 1;
     while (b < n) {
       // the first step is always taken
-      if (b > a + 1 && (cut[b - 1] || samples[b].t - samples[a].tOut > windowMs)) break;
+      if (b > a + 1 && (cut[b - 1] || samples[b].t - samples[a].tLast > windowMs)) break;
       const tb = tin[b];
       const hb = heldIndex[b];
 
@@ -337,7 +337,7 @@ function node(
   c2x: number,
   c2y: number,
 ): CubicNode {
-  return { x: s.x, y: s.y, tStart: s.t, tEnd: s.tOut, corner, c1x, c1y, c2x, c2y };
+  return { x: s.x, y: s.y, tStart: s.t, tEnd: s.tLast, corner, c1x, c1y, c2x, c2y };
 }
 
 // unit tangent `share` of the way from t to d

@@ -1,17 +1,21 @@
 import { getStroke } from "perfect-freehand";
 import type { CubicNode } from "../src/fit/cubics.ts";
-import { type Curve, fitCurve } from "../src/fit/curve.ts";
+import { type Curve, makeFitCurve } from "../src/fit/curve.ts";
 import type { Point } from "../src/math.ts";
 import { OUTLINE_DEFAULTS } from "../src/options.ts";
-import { buildOutline, type OutlineNode } from "../src/outline/outline.ts";
+import { makeOutlineCurve, type OutlineNode } from "../src/outline/outline.ts";
 import { frames, RECORDINGS } from "./recordings.ts";
 
 // closed polygons as flat x, y pairs, in drawing px
 type Shape = number[][];
 
-type Renderer = { name: string; draw: (frames: Point[][], zoom: number) => Shape[] };
+// `pen`: the points carry a pen's pressure
+type Renderer = {
+  name: string;
+  draw: (frames: Point[][], zoom: number, pen: boolean) => Shape[];
+};
 
-const WIDTH = OUTLINE_DEFAULTS.width;
+const WIDTH = OUTLINE_DEFAULTS.maxSize;
 
 function flatten(pieces: OutlineNode[][], zoom: number): Shape {
   return pieces.map((cs) => {
@@ -38,13 +42,15 @@ function flatten(pieces: OutlineNode[][], zoom: number): Shape {
 }
 
 // the library as an app drives it
-function rescrawl(name: string, thinnest: number): Renderer {
+function rescrawl(name: string, minSize: number): Renderer {
   return {
     name,
-    draw(fs, zoom) {
+    draw(fs, zoom, pen) {
+      const fit = makeFitCurve({ zoom });
+      const outline = makeOutlineCurve({ minSize, maxSize: WIDTH }, pen ? undefined : {});
       const shape = (curve: Curve) =>
         flatten(
-          buildOutline(curve, { width: WIDTH, thinnest }).shapes.map((s) => s.nodes),
+          outline(curve).shapes.map((s) => s.nodes),
           zoom,
         );
       let curve: Curve | undefined;
@@ -52,10 +58,10 @@ function rescrawl(name: string, thinnest: number): Renderer {
       const out: Shape[] = [];
       for (const f of fs) {
         points.push(...f);
-        curve = fitCurve(points, { zoom, now: f[0].t }, curve);
+        curve = fit(points, f[0].t, curve);
         out.push(shape(curve));
       }
-      out.push(shape(fitCurve(points, { zoom }, curve)));
+      out.push(shape(fit(points, undefined, curve)));
       return out;
     },
   };
@@ -76,7 +82,7 @@ function strokeShape(nodes: CubicNode[], r: number, zoom: number): Shape {
   for (let k = 0; k < nodes.length; k++) {
     const a = nodes[k];
     const b = nodes[k + 1];
-    if (b === undefined) break;
+    if (b == null) break;
     const span =
       Math.hypot(a.c1x - a.x, a.c1y - a.y) +
       Math.hypot(a.c2x - a.c1x, a.c2y - a.c1y) +
@@ -101,7 +107,7 @@ function strokeShape(nodes: CubicNode[], r: number, zoom: number): Shape {
     }
   }
   const last = nodes[nodes.length - 1];
-  if (last !== undefined) disc(last.x, last.y);
+  if (last != null) disc(last.x, last.y);
   return out;
 }
 
@@ -109,15 +115,16 @@ function svgStroke(name: string, width: number): Renderer {
   return {
     name,
     draw(fs, zoom) {
+      const fit = makeFitCurve({ zoom });
       let curve: Curve | undefined;
       const points: Point[] = [];
       const out: Shape[] = [];
       for (const f of fs) {
         points.push(...f);
-        curve = fitCurve(points, { zoom, now: f[0].t }, curve);
+        curve = fit(points, f[0].t, curve);
         out.push(strokeShape(curve.nodes, width / 2, zoom));
       }
-      curve = fitCurve(points, { zoom }, curve);
+      curve = fit(points, undefined, curve);
       out.push(strokeShape(curve.nodes, width / 2, zoom));
       return out;
     },
@@ -297,11 +304,11 @@ function minusFar(
   return n;
 }
 
-function measure(render: Renderer, raw: Point[], zoom: number, tally: Tally) {
+function measure(render: Renderer, raw: Point[], zoom: number, pen: boolean, tally: Tally) {
   const raster = new Raster(raw, zoom);
   const fs = frames(raw);
   const t = performance.now();
-  const shapes = render.draw(fs, zoom);
+  const shapes = render.draw(fs, zoom, pen);
   tally.ms += performance.now() - t;
 
   // where the pen is at each shape: the pen-up shape is at the last frame's
@@ -312,7 +319,7 @@ function measure(render: Renderer, raw: Point[], zoom: number, tally: Tally) {
   let ever: Uint32Array | undefined;
   for (let f = 0; f < shapes.length; f++) {
     const bits = raster.fill(shapes[f]);
-    if (prev !== undefined && ever !== undefined) {
+    if (prev != null && ever != null) {
       const lost = minus(prev, bits);
       tally.lost += lost;
       if (lost > 0) tally.trail += minusFar(prev, bits, raster.stride, pens[f - 1], pens[f]);
@@ -325,7 +332,7 @@ function measure(render: Renderer, raw: Point[], zoom: number, tally: Tally) {
     prev = bits;
     tally.frames++;
   }
-  if (prev === undefined || ever === undefined) return;
+  if (prev == null || ever == null) return;
   tally.ink += minus(prev, new Uint32Array(prev.length));
   tally.vanished += minus(ever, prev);
 }
@@ -334,8 +341,8 @@ const renderers: Renderer[] = [
   perfectFreehand("perfect-freehand", 0.5),
   perfectFreehand("perfect-freehand, one width", 0),
   svgStroke("rescrawl, svg stroke", WIDTH),
-  rescrawl("rescrawl, fixed width", 1),
-  rescrawl("rescrawl", OUTLINE_DEFAULTS.thinnest),
+  rescrawl("rescrawl, fixed width", WIDTH),
+  rescrawl("rescrawl", OUTLINE_DEFAULTS.minSize),
 ];
 
 const empty = (): Tally => ({
@@ -357,7 +364,7 @@ for (const set of RECORDINGS) {
   let row = set.name.slice(0, 31).padEnd(32);
   renderers.forEach((render, i) => {
     const tally = empty();
-    for (const raw of set.strokes) measure(render, raw, set.zoom, tally);
+    for (const raw of set.strokes) measure(render, raw, set.zoom, set.pointer === "pen", tally);
     row += pad(pct(tally.lost, tally.ink), 9);
     const total = totals[i];
     total.ink += tally.ink;
@@ -403,7 +410,7 @@ console.log(
   let bend = 0;
   for (const set of RECORDINGS) {
     for (const raw of set.strokes) {
-      const ns = fitCurve(raw, { zoom: set.zoom }).nodes;
+      const ns = makeFitCurve({ zoom: set.zoom })(raw).nodes;
       segments += Math.max(0, ns.length - 1);
       for (let k = 0; k + 1 < ns.length; k++) {
         const a = ns[k];

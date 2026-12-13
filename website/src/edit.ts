@@ -77,12 +77,12 @@ export function toCubics(ns: EditNode[], samples: Sample[]): CubicNode[] {
     while (i + 1 < samples.length && samples[i].t < n.t) i++;
     // the last node's handles are on it
     const next = ns[k + 1];
-    const end = next === undefined;
+    const end = next == null;
     return {
       x: n.x,
       y: n.y,
       tStart: n.t,
-      tEnd: samples[i]?.t === n.t ? samples[i].tOut : n.t,
+      tEnd: samples[i]?.t === n.t ? samples[i].tLast : n.t,
       corner: n.corner,
       c1x: end ? n.x : n.ox,
       c1y: end ? n.y : n.oy,
@@ -149,9 +149,9 @@ export function setCorner(ns: EditNode[], k: number, corner: boolean): EditNode[
   const n = { ...ns[k], corner, edited: true };
   const prev = ns[k - 1];
   const next = ns[k + 1];
-  if (!corner && prev !== undefined && next !== undefined) {
+  if (!corner && prev != null && next != null) {
     const dir = unit(n.ox - n.ix, n.oy - n.iy) ?? unit(next.x - prev.x, next.y - prev.y);
-    if (dir !== null) {
+    if (dir != null) {
       const reachIn =
         Math.hypot(n.ix - n.x, n.iy - n.y) || Math.hypot(prev.x - n.x, prev.y - n.y) / 3;
       const reachOut =

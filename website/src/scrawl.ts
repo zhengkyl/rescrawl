@@ -34,11 +34,11 @@ export function toScrawl(strokes: Stroke[]): string {
     let next = `# brush=${s.brush} size=${s.size} color=${s.color} zoom=${s.zoom}`;
     // pointerType is "" when the browser can't tell
     if (s.pointer) next += ` pointer=${s.pointer}`;
-    if (s.dpr !== undefined) next += ` dpr=${s.dpr}`;
+    if (s.dpr != null) next += ` dpr=${s.dpr}`;
     next += "\n";
     if (next !== style) out += next;
     style = next;
-    const withP = s.points.every((p) => p.p !== undefined);
+    const withP = s.points.every((p) => p.p != null);
     let prevX = 0;
     let prevY = 0;
     let prevT = 0;
@@ -61,7 +61,7 @@ export function toScrawl(strokes: Stroke[]): string {
     }
     out += line;
     out += "\n";
-    if (s.nodes !== undefined) out += `~${writeNodes(s.nodes, s.points[0].t)}\n`;
+    if (s.nodes != null) out += `~${writeNodes(s.nodes, s.points[0].t)}\n`;
   }
   return out;
 }
@@ -143,12 +143,12 @@ export function fromScrawl(text: string): Stroke[] {
         .split(/\s+/)
         .map((token) => token.split("="));
       // a directive line restates the input
-      if (tokens.some(([, value]) => value !== undefined)) {
+      if (tokens.some(([, value]) => value != null)) {
         delete style.pointer;
         delete style.dpr;
       }
       for (const [key, value] of tokens) {
-        if (value === undefined) continue;
+        if (value == null) continue;
 
         if (key === "brush") {
           if (value !== "pen" && value !== "brush") fail(`unknown brush "${value}"`);
@@ -169,7 +169,7 @@ export function fromScrawl(text: string): Stroke[] {
     }
     if (line.startsWith("~")) {
       const above = strokes[strokes.length - 1];
-      if (above === undefined || above.nodes !== undefined) {
+      if (above == null || above.nodes != null) {
         fail("a curve line needs a stroke above");
       }
       above.nodes = readNodes(line.slice(1), above.points[0].t, fail);

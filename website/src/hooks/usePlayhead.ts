@@ -11,7 +11,7 @@ export function usePlayhead(duration: ReadonlySignal<number>, loop: boolean) {
   const rafRef = useRef<number | null>(null);
 
   function pause() {
-    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     setPlaying(false);
   }

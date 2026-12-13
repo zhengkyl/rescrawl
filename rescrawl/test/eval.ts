@@ -6,7 +6,7 @@
 // --base: HEAD by default
 // Lengths are screen px.
 import type { CubicNode, Curve } from "../src/index.ts";
-import { changedSince, type Lib, libAt, libNow, parseArgs } from "./lib.ts";
+import { changedSince, fitOf, type Lib, libAt, libNow, parseArgs } from "./lib.ts";
 import { type EditNode, frames, RECORDINGS, type Recording } from "./recordings.ts";
 
 type P = { x: number; y: number };
@@ -87,7 +87,7 @@ class Segments {
         for (let cy = this.at(Math.min(a.y, b.y)); cy <= this.at(Math.max(a.y, b.y)); cy++) {
           const key = cx * 1e6 + cy;
           const list = this.cells.get(key);
-          if (list === undefined) this.cells.set(key, [i]);
+          if (list == null) this.cells.set(key, [i]);
           else list.push(i);
         }
       }
@@ -152,7 +152,7 @@ function stretches(ns: EditNode[]): [number, number][] {
     const lo = Math.max(0, k - 1);
     const hi = Math.min(ns.length - 1, k + 1);
     const last = out[out.length - 1];
-    if (last !== undefined && lo <= last[1]) last[1] = hi;
+    if (last != null && lo <= last[1]) last[1] = hi;
     else out.push([lo, hi]);
   });
   return out;
@@ -247,6 +247,7 @@ function score(lib: Lib, recordings: Recording[]): Scores {
   for (const rec of recordings) {
     const z = rec.zoom;
     const px = 1 / z;
+    const fit = fitOf(lib, z);
     for (const [index, raw] of rec.strokes.entries()) {
       // while drawing, a fit a frame as the app does
       const fs = frames(raw);
@@ -255,14 +256,14 @@ function score(lib: Lib, recordings: Recording[]): Scores {
       let pen: P | undefined;
       for (const f of fs) {
         seen.push(...f);
-        const curve: Curve = lib.fitCurve(seen, { zoom: z, now: f[0].t }, prev);
+        const curve: Curve = fit(seen, f[0].t, prev);
         const { samples, nodes } = curve;
         const fixed = Math.min(curve.settled, nodes.length - 1);
         const at = samples.find((s) => s.at === fixed) ?? samples[0];
         lag.add((samples[samples.length - 1].s - at.s) * z);
 
         const tip = f[f.length - 1];
-        if (prev !== undefined && pen !== undefined) {
+        if (prev != null && pen != null) {
           // the last frame's unsettled ink, where this frame's isn't
           const from = Math.min(prev.settled, prev.nodes.length - 1);
           // px of curve times how far each moved: about
@@ -286,7 +287,7 @@ function score(lib: Lib, recordings: Recording[]): Scores {
       }
 
       // finished
-      const curve: Curve = lib.fitCurve(raw, { zoom: z });
+      const curve: Curve = fit(raw);
       const ns = curve.nodes;
       segments += Math.max(0, ns.length - 1);
       bend += bending(ns, z);
@@ -294,7 +295,7 @@ function score(lib: Lib, recordings: Recording[]): Scores {
       for (const q of along(ns, 0, px)) offInput.add(input.near(q, 8 * px) * z);
 
       const edit = rec.edits.get(index);
-      if (edit === undefined) continue;
+      if (edit == null) continue;
       const fix = cubics(edit);
       for (const [lo, hi] of stretches(edit)) {
         fixes++;
@@ -375,7 +376,7 @@ const ref = flags.get("base") || "HEAD";
 const only = flags.has("only") ? new RegExp(flags.get("only")!) : null;
 const pointer = flags.get("pointer");
 const recordings = RECORDINGS.filter(
-  (r) => (only === null || only.test(r.name)) && (pointer === undefined || r.pointer === pointer),
+  (r) => (only == null || only.test(r.name)) && (pointer == null || r.pointer === pointer),
 );
 if (recordings.length === 0) throw new Error("no recordings match");
 

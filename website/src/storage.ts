@@ -5,7 +5,7 @@ export function savedSignal<T extends object>(key: string, defaults: T): Signal<
   let value = defaults;
   try {
     const saved = JSON.parse(localStorage.getItem(key)!);
-    if (saved !== null && typeof saved === "object") value = { ...defaults, ...saved };
+    if (saved != null && typeof saved === "object") value = { ...defaults, ...saved };
   } catch {}
   const s = signal(value);
   effect(() => {

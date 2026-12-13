@@ -129,13 +129,13 @@ export function highlight(code: string): (string | JSX.Element)[] {
   for (const m of code.matchAll(TOKEN)) {
     out.push(code.slice(last, m.index));
     const k = m.index;
-    if (m[1] !== undefined) {
+    if (m[1] != null) {
       out.push(
         <span key={k} class="tag">
           {m[1]}
         </span>,
       );
-    } else if (m[2] !== undefined) {
+    } else if (m[2] != null) {
       out.push(
         <span key={k} class="attr">
           {m[2]}

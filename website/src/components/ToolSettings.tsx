@@ -1,14 +1,17 @@
-import { OUTLINE_DEFAULTS } from "rescrawl";
 import type { Tool } from "../context";
-import { type OutlineKnobs, outlineKnobs } from "../ink";
+import { type OutlineKnobs, outlineDefaults, outlineKnobs } from "../ink";
 import { BrushControls, eraser, SizeSlider } from "./Brushes";
 import { Switch } from "./Controls";
 import { type Knob, Knobs, KnobSliders, ResetKnobs } from "./Knobs";
 
 const BRUSH_KNOBS: Knob<OutlineKnobs>[] = [
-  { key: "thinnest", label: "Thinnest (of size)", min: 0.05, max: 1, step: 0.05 },
-  { key: "thinSpeed", label: "Thin speed (screen px/ms)", min: 0.05, max: 4, step: 0.05 },
-  { key: "widthLag", label: "Width lag (ms)", min: 2, max: 300, step: 1 },
+  { key: "thinning", label: "Thinning", min: 0, max: 0.95, step: 0.05 },
+  // the ranges keep min below max
+  { key: "minSpeed", label: "Min speed (screen px/ms)", min: 0, max: 0.45, step: 0.01 },
+  { key: "maxSpeed", label: "Max speed (screen px/ms)", min: 0.5, max: 4, step: 0.05 },
+  { key: "speedWindowPx", label: "Speed window (screen px)", min: 0, max: 32, step: 1 },
+  { key: "spread", label: "Spread (brush sizes)", min: 0, max: 3, step: 0.05 },
+  { key: "pooling", label: "Pooling", min: 0, max: 1, step: 0.01 },
 ];
 
 export function ToolSettings({ tool }: { tool: Tool }) {
@@ -18,16 +21,16 @@ export function ToolSettings({ tool }: { tool: Tool }) {
         <BrushControls brush="brush" />
         <Switch
           label="Pen pressure"
-          on={outlineKnobs.value.pressure === "auto"}
+          on={outlineKnobs.value.penPressure}
           onChange={(on) => {
-            outlineKnobs.value = { ...outlineKnobs.value, pressure: on ? "auto" : "speed" };
+            outlineKnobs.value = { ...outlineKnobs.value, penPressure: on };
           }}
         />
         <KnobSliders values={outlineKnobs} knobs={BRUSH_KNOBS} />
         <ResetKnobs
           values={outlineKnobs}
-          defaults={OUTLINE_DEFAULTS}
-          keys={["pressure", ...BRUSH_KNOBS.map((k) => k.key)]}
+          defaults={outlineDefaults}
+          keys={["penPressure", ...BRUSH_KNOBS.map((k) => k.key)]}
         />
       </>
     );

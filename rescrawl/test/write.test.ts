@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fitCurve } from "../src/fit/curve.ts";
+import { makeFitCurve } from "../src/fit/curve.ts";
 import { decimalsFor, writeCurve } from "../src/write.ts";
 import { RECORDINGS } from "./recordings.ts";
 
@@ -30,14 +30,15 @@ function readPath(d: string): [number, number][] {
 
 test("a path reads back within half a grid step", () => {
   for (const { name, zoom, strokes } of RECORDINGS) {
+    const fit = makeFitCurve({ zoom });
     for (const stroke of strokes) {
-      const curve = fitCurve(stroke, { zoom });
+      const curve = fit(stroke);
       const { nodes } = curve;
       if (nodes.length === 1) continue; // a dot
       const want = nodes.flatMap((a, i) => {
         const b = nodes[i + 1];
         const start = [a.x, a.y];
-        return b === undefined ? [start] : [start, [a.c1x, a.c1y], [a.c2x, a.c2y]];
+        return b == null ? [start] : [start, [a.c1x, a.c1y], [a.c2x, a.c2y]];
       });
       for (const decimals of [0, 1, 3]) {
         const got = readPath(writeCurve(curve, decimals));

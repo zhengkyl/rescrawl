@@ -30,7 +30,7 @@ export function Slider({
         value={value}
         onInput={(e) => onInput(+(e.target as HTMLInputElement).value)}
       />
-      <output>{decimals === undefined ? value : value.toFixed(decimals)}</output>
+      <output>{decimals == null ? value : value.toFixed(decimals)}</output>
     </label>
   );
 }
@@ -88,12 +88,12 @@ export function Segmented<T extends string | number>({
   const id = useId();
   return (
     <div class="segmented">
-      {label !== undefined && <span id={id}>{label}</span>}
+      {label != null && <span id={id}>{label}</span>}
       <div
         class="pill"
         role="group"
-        aria-labelledby={label !== undefined ? id : undefined}
-        aria-label={label === undefined ? ariaLabel : undefined}
+        aria-labelledby={label != null ? id : undefined}
+        aria-label={label == null ? ariaLabel : undefined}
       >
         {options.map((o) => (
           <button
@@ -101,15 +101,15 @@ export function Segmented<T extends string | number>({
             class={o.value === value ? "on" : ""}
             aria-pressed={o.value === value}
             disabled={o.disabled}
-            title={o.title ?? (o.icon !== undefined ? o.label : undefined)}
-            aria-label={o.icon !== undefined ? o.label : undefined}
+            title={o.title ?? (o.icon != null ? o.label : undefined)}
+            aria-label={o.icon != null ? o.label : undefined}
             onClick={(e) => onPick(o.value, e.currentTarget)}
           >
             {o.icon ?? o.label}
           </button>
         ))}
       </div>
-      {hint !== undefined && <p class="hint">{hint}</p>}
+      {hint != null && <p class="hint">{hint}</p>}
     </div>
   );
 }
