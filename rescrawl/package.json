@@ -1,13 +1,48 @@
 {
   "name": "rescrawl",
-  "version": "0.0.1",
+  "version": "0.1.0",
+  "description": "Smooth SVG brush strokes from pointer input, in real time",
+  "keywords": [
+    "bezier",
+    "brush",
+    "curve-fitting",
+    "drawing",
+    "freehand",
+    "ink",
+    "pen",
+    "stroke",
+    "svg"
+  ],
+  "homepage": "https://rescrawl.kylezhe.ng",
+  "bugs": "https://github.com/zhengkyl/rescrawl/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhengkyl/rescrawl.git",
+    "directory": "rescrawl"
+  },
+  "files": [
+    "dist"
+  ],
   "type": "module",
+  "sideEffects": false,
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts"
   },
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
   "scripts": {
-    "dev": "tsc --watch"
+    "dev": "tsc --watch",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "pnpm build"
   },
   "devDependencies": {
     "@types/node": "^22.20.2",
