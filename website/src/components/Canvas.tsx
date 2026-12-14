@@ -9,6 +9,7 @@ import {
   startCurve,
   writeCurve,
 } from "rescrawl";
+import type { Box } from "../bounds";
 import { useApp } from "../context";
 import { ACCENT, ACCENT_LINE, debugShows, LAYERS, SAME_COLOR, SAME_PX, scrub } from "../debug";
 import {
@@ -22,7 +23,7 @@ import {
   split,
   type XY,
 } from "../edit";
-import { type Box, inkBounds, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
+import { inkBounds, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
 import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
 import {
   curveKnobs,
@@ -39,15 +40,22 @@ import { type Layer, prefs } from "../prefs";
 import type { Brush, EditNode, Stroke } from "../stroke";
 import { eventTime, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
-import { brushes, eraser, screenSize, strokeSize } from "./Brushes";
+import { brushes, screenSize, strokeSize } from "./Brushes";
 import { drawInk } from "./drawInk";
 
 const INK_CHUNK = 128; // strokes per band
 const PICK_PX = 8; // screen px from a stroke's edge
+// the eraser's width in screen px, more for a finger
+const ERASER_PX = 12;
+const ERASER_TOUCH_PX = 24;
+// the eraser's trail: its width at the pointer,
+// thinning to nothing at the tail; a point lasts TRAIL_MS
+const TRAIL_MS = 200;
+const TRAIL_OPACITY = 0.15;
 const ERASING_OPACITY = 0.3; // touched, not yet erased
 const GHOST_OPACITY = 0.15; // scrubbed, under the part drawn so far
 const DRAG_PX = 6; // screen px before a click is a drag
-const BOX_PAD_PX = 6; // around the selected ink
+const BOX_PAD_PX = 1; // around the selected ink
 const HIT_PX = 10; // screen px from a node or handle
 const SEGMENT_PX = 12; // screen px wide, to pick a segment
 const DOUBLE_MS = 400; // between the taps of a double tap
@@ -87,7 +95,7 @@ type Action = {
       // with the knobs as the press found them
       live: LiveCurve<{ curve: Curve; outline?: Outline }>;
     }
-  | { kind: "erase"; last: { x: number; y: number } }
+  | { kind: "erase"; last: XY; reach: number }
   | {
       kind: "select";
       from: XY;
@@ -214,33 +222,37 @@ function Ring({ cx, cy, r }: { cx: number | string; cy: number | string; r: numb
   );
 }
 
-function BrushCursor({
+function ToolCursor({
   at,
-  brush,
-  zoom,
-}: {
-  at: Signal<{ x: number; y: number } | null>;
-  brush: Brush;
-  zoom: Signal<number>;
-}) {
-  const p = at.value;
-  if (p == null) return null;
-  return <Ring cx={p.x} cy={p.y} r={screenSize(brush, zoom.value) / 2} />;
-}
-
-function EraserCursor({ at }: { at: Signal<{ x: number; y: number } | null> }) {
-  const p = at.value;
-  if (p == null) return null;
-  return <Ring cx={p.x} cy={p.y} r={eraser.value.size / 2} />;
-}
-
-function SizePreview({
   tool,
   zoom,
 }: {
-  tool: Signal<Brush | "eraser" | null>;
+  at: Signal<{ x: number; y: number } | null>;
+  tool: Brush | "eraser";
   zoom: Signal<number>;
 }) {
+  const p = at.value;
+  if (p == null) return null;
+  const size = tool === "eraser" ? ERASER_PX : screenSize(tool, zoom.value);
+  return <Ring cx={p.x} cy={p.y} r={size / 2} />;
+}
+
+type TrailPoint = { x: number; y: number; t: number };
+
+function EraserTrail({ trail }: { trail: Signal<TrailPoint[]> }) {
+  const ps = trail.value;
+  return (
+    <g opacity={TRAIL_OPACITY} stroke="#8a8580" stroke-linecap="round">
+      {ps.map((p, i) => {
+        const a = ps[Math.max(0, i - 1)];
+        const width = (ERASER_PX * (i + 1)) / ps.length;
+        return <line key={i} x1={a.x} y1={a.y} x2={p.x} y2={p.y} stroke-width={width} />;
+      })}
+    </g>
+  );
+}
+
+function SizePreview({ tool, zoom }: { tool: Signal<Brush | null>; zoom: Signal<number> }) {
   const t = tool.value;
   if (t == null) return null;
   return <Ring cx="50%" cy="50%" r={screenSize(t, zoom.value) / 2} />;
@@ -752,6 +764,8 @@ export function Canvas() {
   const marquee = useSignal<Box | null>(null);
   const erasing = useSignal<Set<Stroke>>(new Set());
   const hover = useSignal<{ x: number; y: number } | null>(null);
+  const trail = useSignal<TrailPoint[]>([]);
+  const trailFrame = useRef<number | null>(null);
   // how far the selection is being dragged, content px
   const moving = useSignal<{ x: number; y: number } | null>(null);
   const draft = useSignal<Draft | null>(null);
@@ -764,6 +778,7 @@ export function Canvas() {
     () => () => {
       if (drawLoopRef.current != null) cancelAnimationFrame(drawLoopRef.current);
       if (hotFrame.current != null) cancelAnimationFrame(hotFrame.current);
+      if (trailFrame.current != null) cancelAnimationFrame(trailFrame.current);
     },
     [],
   );
@@ -818,12 +833,6 @@ export function Canvas() {
     style.backgroundPosition = positions.join(", ");
   });
 
-  // the eraser's ring shows with any cursor setting
-  // and under a finger, since nothing else shows its reach
-  function ringed(e: PointerEvent): boolean {
-    return e.pointerType !== "touch" || tool === "eraser";
-  }
-
   function canvasPoint(e: PointerEvent): { x: number; y: number } {
     const rect = view.svgRef.current!.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -840,9 +849,11 @@ export function Canvas() {
       closing,
     };
     if (tool === "eraser" || e.button === 5) {
-      const erase = { ...press, kind: "erase" as const, last: pt };
+      const width = e.pointerType === "touch" ? ERASER_TOUCH_PX : ERASER_PX;
+      const reach = width / 2 / view.zoom.peek();
+      const erase = { ...press, kind: "erase" as const, last: pt, reach };
       action.current = erase;
-      eraseAlong(erase, pt);
+      eraseAlong(erase, e);
       return;
     }
     if (tool === "select") {
@@ -918,14 +929,29 @@ export function Canvas() {
     drawFrame();
   }
 
-  function eraseAlong(erase: { last: { x: number; y: number } }, to: { x: number; y: number }) {
+  function eraseAlong(erase: { last: XY; reach: number }, e: PointerEvent) {
+    const to = view.svgToContent(e.clientX, e.clientY);
+    extendTrail(e);
     const all = store.strokes.peek();
-    const reach = eraser.peek().size / 2 / view.zoom.peek();
-    const hits = strokesTouched(all, erase.last, to, reach);
+    const hits = strokesTouched(all, erase.last, to, erase.reach);
     erase.last = to;
     const marked = erasing.peek();
     const added = [...hits].map((i) => all[i]).filter((s) => !marked.has(s));
     if (added.length > 0) erasing.value = new Set([...marked, ...added]);
+  }
+
+  // the newest point stays while the eraser is down
+  function extendTrail(e: PointerEvent) {
+    trail.value = [...trail.peek(), { ...canvasPoint(e), t: performance.now() }];
+    if (trailFrame.current == null) trailFrame.current = requestAnimationFrame(fadeTrail);
+  }
+  function fadeTrail() {
+    const now = performance.now();
+    const ps = trail.peek();
+    const held = action.current?.kind === "erase";
+    const kept = ps.filter((p, i) => now - p.t < TRAIL_MS || (held && i === ps.length - 1));
+    if (kept.length < ps.length) trail.value = kept;
+    trailFrame.current = kept.length > 0 ? requestAnimationFrame(fadeTrail) : null;
   }
 
   function endAction() {
@@ -982,7 +1008,7 @@ export function Canvas() {
     const travel = Math.hypot(e.clientX - a.x, e.clientY - a.y);
     if (travel > TAP_PX) a.moved = true;
     const pt = view.svgToContent(e.clientX, e.clientY);
-    if (a.kind === "erase") eraseAlong(a, pt);
+    if (a.kind === "erase") eraseAlong(a, e);
     else if (a.kind === "draw") {
       a.stroke.points.push({ x: pt.x, y: pt.y, t: eventTime(e), ...pressure(e) });
     } else if (a.kind === "edit") {
@@ -1188,10 +1214,10 @@ export function Canvas() {
       ref={view.svgRef}
       id="canvas-svg"
       class={cursor}
-      onPointerDown={(e) => (hover.value = ringed(e) ? canvasPoint(e) : null)}
+      onPointerDown={(e) => (hover.value = e.pointerType !== "touch" ? canvasPoint(e) : null)}
       onPointerMove={(e) => {
         trackHot(e);
-        if (ringed(e)) hover.value = canvasPoint(e);
+        if (e.pointerType !== "touch") hover.value = canvasPoint(e);
       }}
       onPointerLeave={() => {
         hover.value = null;
@@ -1256,10 +1282,10 @@ export function Canvas() {
         )}
         <Marquee box={marquee} />
       </g>
-      {(tool === "pen" || tool === "brush") && prefs.value.cursor !== "crosshair" && (
-        <BrushCursor at={hover} brush={tool} zoom={view.zoom} />
+      {tool !== "select" && tool !== "hand" && prefs.value.cursor !== "crosshair" && (
+        <ToolCursor at={hover} tool={tool} zoom={view.zoom} />
       )}
-      {tool === "eraser" && <EraserCursor at={hover} />}
+      <EraserTrail trail={trail} />
       <SizePreview tool={sizePreview} zoom={view.zoom} />
     </svg>
   );

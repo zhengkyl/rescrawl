@@ -633,11 +633,6 @@ button:not(:disabled, .tool):active,
   /* white and pale inks show on the gray */
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
 }
-/* what the eraser covers, as its canvas ring */
-.ink-dot > .eraser {
-  background: #fff;
-  box-shadow: inset 0 0 0 1px #8a8a8a;
-}
 /* above the tray; placed by Tools.tsx, gray on the white canvas like the other menus */
 .tray-menu {
   position: fixed;

@@ -7,8 +7,9 @@ import {
   writeOutline,
 } from "rescrawl";
 import { type ArcKey, arcKeys, cubicLength, nodeArcs, simplifyArcKeys } from "./arcKeys";
+import { inkBox, union } from "./bounds";
 import { type OutlineKnobs, outlinerFor } from "./ink";
-import { type Stroke, pauseOffsets, strokeEnd, strokeStart } from "./stroke";
+import { pauseOffsets, type Stroke, strokeEnd, strokeStart } from "./stroke";
 
 // `maxPause`: real ms, longer gaps are cut to it
 // `width`, `height`: output px, also the view box
@@ -62,6 +63,7 @@ export type Exported = {
 
 // output px, the mask's soft edge past the outline
 const MASK_PAD = 2;
+const MIN_MARGIN = 0.5; // avoid cutoff at any precision
 
 export function exportSvg(
   strokes: Stroke[],
@@ -69,7 +71,7 @@ export function exportSvg(
   outlineOptions: OutlineKnobs,
   o: ExportOptions,
 ): Exported {
-  const place = placement(strokes, curves, o);
+  const place = placement(inkBounds(strokes, curves, outlineOptions), o);
   const t = timing(strokes, curves, o);
   const method = o.play === "off" ? null : o.method;
   // a coarser tolerance in output px needs a coarser grid
@@ -271,43 +273,27 @@ const media = (query: string, rules: string[]) =>
 
 export type Box = { left: number; top: number; width: number; height: number };
 
-// drawing px, with the stroke width
-export function inkBounds(strokes: Stroke[], curves: Curve[]): Box {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  curves.forEach(({ nodes }, i) => {
-    const half = strokes[i].size / 2;
-    // a curve stays within its control points
-    for (const n of nodes) {
-      for (const [x, y] of [
-        [n.x, n.y],
-        [n.c1x, n.c1y],
-        [n.c2x, n.c2y],
-      ]) {
-        minX = Math.min(minX, x - half);
-        minY = Math.min(minY, y - half);
-        maxX = Math.max(maxX, x + half);
-        maxY = Math.max(maxY, y + half);
-      }
-    }
-  });
-  if (minX > maxX) return { left: 0, top: 0, width: 0, height: 0 };
-  return { left: minX, top: minY, width: maxX - minX, height: maxY - minY };
+// drawing px, the ink as drawn
+export function inkBounds(strokes: Stroke[], curves: Curve[], outlineOptions: OutlineKnobs): Box {
+  const b = union(
+    curves.map((curve, i) =>
+      inkBox(curve, outlinerFor(strokes[i], outlineOptions)?.(curve), strokes[i].size),
+    ),
+  );
+  if (b.x0 > b.x1) return { left: 0, top: 0, width: 0, height: 0 };
+  return { left: b.x0, top: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 };
 }
 
 // drawing px to output px: x * scale + dx
 type Placement = { scale: number; dx: number; dy: number };
 
 // largest that fits inside the margin, centered
-function placement(strokes: Stroke[], curves: Curve[], o: ExportOptions): Placement {
-  const ink = inkBounds(strokes, curves);
-  // a wide margin or empty drawing
-  // would divide by 0
+function placement(ink: Box, o: ExportOptions): Placement {
+  const margin = Math.max(o.margin, MIN_MARGIN);
+
   const scale = Math.min(
-    Math.max(1, o.width - 2 * o.margin) / Math.max(1, ink.width),
-    Math.max(1, o.height - 2 * o.margin) / Math.max(1, ink.height),
+    Math.max(1, o.width - 2 * margin) / Math.max(1, ink.width),
+    Math.max(1, o.height - 2 * margin) / Math.max(1, ink.height),
   );
   return {
     scale,

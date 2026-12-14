@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Tool, useApp } from "../context";
 import type { Brush } from "../stroke";
-import { BrushControls, brushes, eraser, screenSize, SizeSlider, sizeOf } from "./Brushes";
+import { BrushControls, brushes, screenSize } from "./Brushes";
 import { Icon } from "./Icon";
 import { colorName } from "./Swatches";
 import { hasSettings, ToolSettings } from "./ToolSettings";
@@ -116,8 +116,6 @@ function EraserArt() {
   );
 }
 
-// px from the button's top to the tip
-const TIP_Y: Record<Brush | "eraser", number> = { pen: HEADROOM, brush: HEADROOM, eraser: 8 };
 // the chip's top sits this far above the tip
 // whatever its size, so a bigger one grows down
 // behind the tool and the tray
@@ -129,23 +127,16 @@ const CHIP_RIM = 3;
 // the size as drawn at this zoom, in the tool's color
 // part of the held tool's button, so a press on
 // it is a press on the tool
-function InkDot({ tool }: { tool: Brush | "eraser" }) {
+function InkDot({ brush }: { brush: Brush }) {
   const { view } = useApp();
-  const size = screenSize(tool, view.zoom.value);
+  const size = screenSize(brush, view.zoom.value);
   const chip = Math.max(CHIP_MIN, size + 2 * CHIP_RIM);
   return (
     <span
       class="ink-dot"
-      style={{ width: chip, height: chip, top: TIP_Y[tool] - DOT_RISE, marginLeft: -chip / 2 }}
+      style={{ width: chip, height: chip, top: HEADROOM - DOT_RISE, marginLeft: -chip / 2 }}
     >
-      <span
-        class={tool === "eraser" ? "eraser" : undefined}
-        style={{
-          width: size,
-          height: size,
-          background: tool === "eraser" ? undefined : brushes.value[tool].color,
-        }}
-      />
+      <span style={{ width: size, height: size, background: brushes.value[brush].color }} />
     </span>
   );
 }
@@ -303,7 +294,7 @@ export function Tools() {
   }
   // a press picks the tool on the way down, so it
   // lifts at once; a click on it once held opens `p`
-  const picks = (id: Tool, p: Panel) => ({
+  const picks = (id: Tool, p?: Panel) => ({
     // focus stays put, so a key pressed next
     // doesn't ring the button; Tab still reaches it
     onMouseDown: (e: MouseEvent) => e.preventDefault(),
@@ -316,13 +307,13 @@ export function Tools() {
       // keyboard clicks have no press
       const held = e.detail === 0 ? tool === id : wasHeld.current;
       wasHeld.current = false;
-      if (held) toggle(p, e);
+      if (held && p != null) toggle(p, e);
       else if (e.detail === 0) setTool(id);
     },
   });
   const heldTool = () => trayRef.current?.querySelector<HTMLElement>(".tool.on") ?? null;
   const close = () => setPanel(null);
-  const sized = isSlot(tool) ? null : tool;
+  const sized = tool === "pen" || tool === "brush" ? tool : null;
   const slotOn = tool === slot;
 
   return (
@@ -344,34 +335,34 @@ export function Tools() {
           <span class="tray-sep" />
           {TOOLS.map(({ id, title }) => {
             const on = tool === id;
-            const size = sizeOf(id);
-            const label =
-              id === "eraser"
-                ? `${title}. Size ${size}`
-                : `${title}. Size ${size}, ${colorName(brushes.value[id].color)}`;
+            if (id === "eraser") {
+              return (
+                <button
+                  key={id}
+                  class={`tool${on ? " on" : ""}`}
+                  {...picks(id)}
+                  title={title}
+                  aria-label={title}
+                  aria-pressed={on}
+                >
+                  <EraserArt />
+                </button>
+              );
+            }
+            const { size, color } = brushes.value[id];
             return (
               <button
                 key={id}
                 class={`tool${on ? " on" : ""}`}
                 {...picks(id, "ink")}
-                title={
-                  on
-                    ? `${title}. Click again for size${id === "eraser" ? "" : " and color"}`
-                    : title
-                }
-                aria-label={label}
+                title={on ? `${title}. Click again for size and color` : title}
+                aria-label={`${title}. Size ${size}, ${colorName(color)}`}
                 aria-pressed={on}
                 aria-expanded={on ? panel === "ink" : undefined}
                 aria-controls={on ? inkId : undefined}
               >
-                {on && <InkDot tool={id} />}
-                {id === "eraser" ? (
-                  <EraserArt />
-                ) : id === "pen" ? (
-                  <PenArt color={brushes.value.pen.color} />
-                ) : (
-                  <BrushArt color={brushes.value.brush.color} />
-                )}
+                {on && <InkDot brush={id} />}
+                {id === "pen" ? <PenArt color={color} /> : <BrushArt color={color} />}
               </button>
             );
           })}
@@ -426,21 +417,13 @@ export function Tools() {
       <TrayPopover
         id={inkId}
         kind="ink"
-        label={sized === "eraser" ? "Eraser size" : "Size and color"}
+        label="Size and color"
         open={panel === "ink" && sized != null}
         focus={keyed}
         anchor={heldTool}
         onClose={close}
       >
-        {sized === "eraser" ? (
-          <SizeSlider
-            tool="eraser"
-            value={eraser.value.size}
-            onInput={(size) => (eraser.value = { size })}
-          />
-        ) : (
-          sized != null && <BrushControls brush={sized} />
-        )}
+        {sized != null && <BrushControls brush={sized} />}
       </TrayPopover>
       <TrayPopover
         id={settingsId}

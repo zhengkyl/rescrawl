@@ -128,7 +128,10 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     () => (open ? strokes.map((s) => strokeCurve(s, curveOptions)) : null),
     [open, strokes, curveOptions],
   );
-  const ink = useMemo(() => (curves ? inkBounds(strokes, curves) : null), [curves]);
+  const ink = useMemo(
+    () => (curves ? inkBounds(strokes, curves, outlineOptions) : null),
+    [curves, outlineOptions],
+  );
   const out = size ?? {
     width: Math.max(1, Math.ceil(ink?.width ?? 0)),
     height: Math.max(1, Math.ceil(ink?.height ?? 0)),

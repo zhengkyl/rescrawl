@@ -8,7 +8,7 @@ import { letterOf, TYPING } from "../keys";
 import type { Brush, EditNode } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { Actions } from "./Actions";
-import { previewSize, setSizeOf, sizeOf, stepSize } from "./Brushes";
+import { previewSize, stepSize } from "./Brushes";
 import { Canvas } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
 import { Selection } from "./Selection";
@@ -43,7 +43,7 @@ type Spring = { key: string; back: Tool; used: boolean };
 export function Workspace() {
   const store = useStrokes();
   const view = useCanvasView();
-  const sizePreview = useSignal<Brush | "eraser" | null>(null);
+  const sizePreview = useSignal<Brush | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const spring = useRef<Spring | null>(null);
@@ -106,10 +106,10 @@ export function Workspace() {
     store.replace(all.map((s, j) => (j === i ? { ...s, nodes } : s)));
   }
 
-  // [ and ] size the pen, brush or eraser in hand
+  // [ and ] size the pen or brush in hand
   function sizeKey(dir: 1 | -1) {
-    if (tool === "select" || tool === "hand") return;
-    setSizeOf(tool, stepSize(tool, sizeOf(tool), dir));
+    if (tool !== "pen" && tool !== "brush") return;
+    stepSize(tool, dir);
     previewSize(sizePreview, tool);
   }
   // about the middle of the canvas

@@ -14,7 +14,7 @@ export type NodeEdit = { nodes: number[]; segment: { k: number; u: number } | nu
 
 type AppContextValue = {
   view: ReturnType<typeof useCanvasView>;
-  sizePreview: Signal<Brush | "eraser" | null>;
+  sizePreview: Signal<Brush | null>;
   tool: Tool;
   setTool: (tool: Tool) => void;
   // indices into strokes
