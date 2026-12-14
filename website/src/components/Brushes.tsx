@@ -1,11 +1,13 @@
-import { useRef } from "preact/hooks";
+import type { Signal } from "@preact/signals";
 import { useApp } from "../context";
 import { savedSignal } from "../storage";
 import { type Brush, BRUSH_DEFAULTS, type BrushSettings } from "../stroke";
 import { Slider } from "./Controls";
 import { Swatches } from "./Swatches";
 
-const PREVIEW_MS = 600; // after the slider stops
+const PREVIEW_MS = 600; // after the size stops changing
+// each [ or ] press, as a factor
+const SIZE_STEP = 1.2;
 
 export const brushes = savedSignal("rescrawl-brushes-1", BRUSH_DEFAULTS);
 // screen px, at any zoom
@@ -17,7 +19,33 @@ export const SIZE_RANGE: Record<Brush | "eraser", { min: number; max: number; st
   eraser: { min: 4, max: 100, step: 1 },
 };
 
+let previewTimer: number | undefined;
 // the canvas shows the size while it changes
+export function previewSize(sizePreview: Signal<Brush | "eraser" | null>, tool: Brush | "eraser") {
+  sizePreview.value = tool;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => (sizePreview.value = null), PREVIEW_MS);
+}
+
+export function sizeOf(tool: Brush | "eraser"): number {
+  return tool === "eraser" ? eraser.value.size : brushes.value[tool].size;
+}
+
+export function setSizeOf(tool: Brush | "eraser", size: number) {
+  if (tool === "eraser") eraser.value = { size };
+  else brushes.value = { ...brushes.value, [tool]: { ...brushes.value[tool], size } };
+}
+
+// the next whole size up or down, within the tool's range
+export function stepSize(tool: Brush | "eraser", size: number, dir: 1 | -1): number {
+  const { min, max } = SIZE_RANGE[tool];
+  const next =
+    dir > 0
+      ? Math.max(size + 1, Math.round(size * SIZE_STEP))
+      : Math.min(size - 1, Math.round(size / SIZE_STEP));
+  return Math.max(min, Math.min(max, next));
+}
+
 export function SizeSlider({
   tool,
   value,
@@ -28,12 +56,9 @@ export function SizeSlider({
   onInput: (size: number) => void;
 }) {
   const { sizePreview } = useApp();
-  const previewTimer = useRef<number | undefined>(undefined);
   function setSize(v: number) {
     onInput(v);
-    sizePreview.value = tool;
-    clearTimeout(previewTimer.current);
-    previewTimer.current = setTimeout(() => (sizePreview.value = null), PREVIEW_MS);
+    previewSize(sizePreview, tool);
   }
   return <Slider label="Size" {...SIZE_RANGE[tool]} value={value} onInput={setSize} />;
 }

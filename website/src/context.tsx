@@ -5,7 +5,7 @@ import { useContext } from "preact/hooks";
 import type { useCanvasView } from "./hooks/useCanvasView";
 import type { Brush, EditNode } from "./stroke";
 
-export type Tool = Brush | "select" | "eraser";
+export type Tool = Brush | "select" | "eraser" | "hand";
 
 // editing the one selected stroke's nodes
 // `nodes`: the picked ones

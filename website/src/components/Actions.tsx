@@ -5,7 +5,13 @@ import { Icon } from "./Icon";
 import { SettingsMenu } from "./SettingsMenu";
 import { ZoomControl } from "./ZoomControl";
 
-export function Actions({ onExport }: { onExport: () => void }) {
+export function Actions({
+  onExport,
+  onShortcuts,
+}: {
+  onExport: () => void;
+  onShortcuts: () => void;
+}) {
   const { undo, redo } = useApp();
   const store = useStrokes();
   const canUndo = store.past.value.length > 0;
@@ -14,7 +20,7 @@ export function Actions({ onExport }: { onExport: () => void }) {
 
   return (
     <div id="floating-toolbar">
-      <SettingsMenu />
+      <SettingsMenu onShortcuts={onShortcuts} />
       <div class="pill" role="group" aria-label="History">
         <button
           id="btn-undo"

@@ -1,6 +1,5 @@
 import type { Tool } from "../context";
 import { type OutlineKnobs, outlineDefaults, outlineKnobs } from "../ink";
-import { BrushControls, eraser, SizeSlider } from "./Brushes";
 import { Switch } from "./Controls";
 import { type Knob, Knobs, KnobSliders, ResetKnobs } from "./Knobs";
 
@@ -14,44 +13,42 @@ const BRUSH_KNOBS: Knob<OutlineKnobs>[] = [
   { key: "pooling", label: "Pooling", min: 0, max: 1, step: 0.01 },
 ];
 
+// size and color are on the held tool's ink dot
+export const hasSettings = (tool: Tool) => tool !== "eraser" && tool !== "hand";
+
+// the fit knobs shape what the pen and brush draw
 export function ToolSettings({ tool }: { tool: Tool }) {
   if (tool === "brush") {
     return (
       <>
-        <BrushControls brush="brush" />
-        <Switch
-          label="Pen pressure"
-          on={outlineKnobs.value.penPressure}
-          onChange={(on) => {
-            outlineKnobs.value = { ...outlineKnobs.value, penPressure: on };
-          }}
-        />
-        <KnobSliders values={outlineKnobs} knobs={BRUSH_KNOBS} />
-        <ResetKnobs
-          values={outlineKnobs}
-          defaults={outlineDefaults}
-          keys={["penPressure", ...BRUSH_KNOBS.map((k) => k.key)]}
-        />
+        <section>
+          <h2>Width</h2>
+          <Switch
+            label="Pen pressure"
+            on={outlineKnobs.value.penPressure}
+            onChange={(on) => {
+              outlineKnobs.value = { ...outlineKnobs.value, penPressure: on };
+            }}
+          />
+          <KnobSliders values={outlineKnobs} knobs={BRUSH_KNOBS} />
+          <ResetKnobs
+            values={outlineKnobs}
+            defaults={outlineDefaults}
+            keys={["penPressure", ...BRUSH_KNOBS.map((k) => k.key)]}
+          />
+        </section>
+        <Knobs />
       </>
     );
   }
-  if (tool === "pen") return <BrushControls brush="pen" />;
-  if (tool === "eraser") {
+  if (tool === "pen") return <Knobs />;
+  if (tool === "select") {
     return (
       <>
-        <p class="hint">Drag over strokes to erase them.</p>
-        <SizeSlider
-          tool="eraser"
-          value={eraser.value.size}
-          onInput={(size) => (eraser.value = { size })}
-        />
+        <p class="hint">Click or drag to select strokes. Drag inside the box to move them.</p>
+        <Knobs />
       </>
     );
   }
-  return (
-    <>
-      <p class="hint">Click or drag to select strokes. Drag inside the box to move them.</p>
-      <Knobs />
-    </>
-  );
+  return null;
 }

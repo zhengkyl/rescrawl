@@ -1,7 +1,7 @@
 import { useRef } from "preact/hooks";
 import { useApp } from "../context";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
-import { MOD } from "../keys";
+import { MOD, SHIFT } from "../keys";
 import { prefs } from "../prefs";
 import { useStrokes } from "../strokeStore";
 
@@ -40,13 +40,13 @@ export function ZoomControl() {
             title={selected.length === 0 ? "Select strokes with the select tool first" : undefined}
             onClick={then(() => view.fitStrokes(selected.map((i) => strokes[i])))}
           >
-            Zoom to selection
+            Zoom to selection<span class="hint">{SHIFT}2</span>
           </button>
           <button class="ghost" disabled={strokes.length === 0} onClick={then(view.fitToView)}>
-            Zoom to fit
+            Zoom to fit<span class="hint">{SHIFT}1</span>
           </button>
           <button class="ghost" onClick={then(() => view.zoomTo(1))}>
-            Zoom to 100%
+            Zoom to 100%<span class="hint">{SHIFT}0</span>
           </button>
         </div>
       </div>
