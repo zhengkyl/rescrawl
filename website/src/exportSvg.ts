@@ -19,7 +19,7 @@ import { clamp } from "./math";
 // `speed`: relative to how it was drawn
 // `hold`: ms a loop shows the finished drawing
 // `reset`: ms a loop takes to play backwards
-// `shadow`: opacity of the drawing under the ink
+// `ghost`: opacity of the drawing under the ink
 // `timingTolerance`: ms a stroke may stray from its timing
 // "constant" plays each stroke at constant speed
 // `method`: "smil" plays in older browsers
@@ -33,12 +33,12 @@ export type ExportOptions = {
   width: number;
   height: number;
   margin: number;
-  play: "off" | "once" | "loop";
+  play: "none" | "once" | "loop";
   delay: number;
   speed: number;
   hold: number;
   reset: number;
-  shadow: number;
+  ghost: number;
   timingTolerance: number | "constant";
   method: "smil" | "css";
   respectReducedMotion: boolean;
@@ -54,6 +54,7 @@ export type DarkColors = { background: string | null; colors: Record<string, str
 // `width`, `height`: output px
 // `finest`: most natural decimals of any stroke
 // `duration`: ms of one cycle, 0 when still
+// `timeline`: null when still
 export type Exported = {
   svg: string;
   preview: string;
@@ -62,6 +63,17 @@ export type Exported = {
   height: number;
   finest: number;
   duration: number;
+  timeline: Timeline | null;
+};
+
+// ms of playback
+// `delay`, `drawing`, `hold`, `reset`: the phases
+// of one cycle, in order
+export type Timeline = {
+  delay: number;
+  drawing: number;
+  hold: number;
+  reset: number;
 };
 
 // output px, the mask's soft edge past the outline
@@ -76,7 +88,7 @@ export function exportSvg(
 ): Exported {
   const place = placement(inkBounds(strokes, curves, outlineOptions), o);
   const t = timing(strokes, curves, o);
-  const method = o.play === "off" ? null : o.method;
+  const method = o.play === "none" ? null : o.method;
   // a coarser tolerance in output px needs a coarser grid
   const natural = curves.map((c) => decimalsFor(c.tolerance * place.scale));
   const decimals = natural.map((n) => Math.min(o.precision ?? n, n));
@@ -162,20 +174,20 @@ export function exportSvg(
   // ids differ between drawings on one page
   const prefix = `m${hash([...lines.map((l) => l?.d), ...outlines.flat()].join(""))}-`;
   let ids = 0;
-  const shadow = method != null && o.shadow > 0;
+  const ghost = method != null && o.ghost > 0;
 
   // `own`: attributes not set by a group
-  // with a shadow, the paths go in it
+  // with a ghost, the paths go in it
   // and the ink uses them
   function draw(i: number, own: string[]) {
-    const out = { shadow: [] as string[], ink: [] as string[] };
+    const out = { ghost: [] as string[], ink: [] as string[] };
     function add(path: string[], ink: string[] = [], children: string[] = []) {
-      if (!shadow) {
+      if (!ghost) {
         out.ink.push(element("path", [...path, ...ink], children));
         return;
       }
       const id = prefix + ids++;
-      out.shadow.push(element("path", [`id="${id}"`, ...path]));
+      out.ghost.push(element("path", [`id="${id}"`, ...path]));
       out.ink.push(element("use", [`href="#${id}"`, ...ink], children));
     }
 
@@ -233,14 +245,14 @@ export function exportSvg(
     const alone = run.length === 1 && pieces[run[0]].length <= 1;
     const drawn = run.map((i) => draw(i, alone ? own : []));
     const group = (parts: string[]) => (alone ? parts : [element("g", own, parts)]);
-    if (shadow) under.push(...group(drawn.flatMap((d) => d.shadow)));
+    if (ghost) under.push(...group(drawn.flatMap((d) => d.ghost)));
     body.push(...group(drawn.flatMap((d) => d.ink)));
   }
   // one group, so overlaps don't darken
-  const shadowGroup = shadow ? [element("g", [`opacity="${num(o.shadow)}"`], under)] : [];
+  const ghostGroup = ghost ? [element("g", [`opacity="${num(o.ghost)}"`], under)] : [];
   const defs = masks.length > 0 ? [element("defs", [], masks)] : [];
-  // pen strokes with a shadow are uses
-  const drawing = shadow ? "mask path, use:not([mask])" : "path";
+  // pen strokes with a ghost are uses
+  const drawing = ghost ? "mask path, use:not([mask])" : "path";
 
   const backdrop =
     o.background != null || (o.dark != null && o.dark.background != null)
@@ -266,7 +278,7 @@ export function exportSvg(
       ...head(still, scheme),
       ...backdrop.map((e) => e.replace(/^/gm, "  ")),
       `  <g fill="none" stroke-linecap="round" stroke-linejoin="round">`,
-      ...[...defs, ...shadowGroup, ...body].map((e) => e.replace(/^/gm, "    ")),
+      ...[...defs, ...ghostGroup, ...body].map((e) => e.replace(/^/gm, "    ")),
       "  </g>",
       "</svg>",
       "",
@@ -279,6 +291,14 @@ export function exportSvg(
     height: o.height,
     finest: Math.max(0, ...natural),
     duration: method ? t.playTime : 0,
+    timeline: method
+      ? {
+          delay: t.delay / o.speed,
+          drawing: (t.drawn - t.delay) / o.speed,
+          hold: t.hold / o.speed,
+          reset: t.reset / o.speed,
+        }
+      : null,
   };
 }
 
@@ -337,17 +357,23 @@ function placement(ink: Box, o: ExportOptions): Placement {
 }
 
 // ms of drawing time, except `playTime`
+// `delay`: before the first stroke
 // `starts`, `durations`: long pauses capped
 // starts include the delay
 // `keys`: ms from a stroke's start, fraction drawn
+// `drawn`: when the last stroke ends
+// `hold`: 0 without a loop
 // `reset`: backwards play, 0 without one
 // `backwards`: when the reset passes a time
 // `cycle`: one play-through
 // `playTime`: `cycle` in real ms
 type Timing = {
+  delay: number;
   starts: number[];
   durations: number[];
   keys: ArcKey[][];
+  drawn: number;
+  hold: number;
   reset: number;
   backwards: (ms: number) => number;
   cycle: number;
@@ -372,9 +398,12 @@ function timing(strokes: Stroke[], curves: Curve[], o: ExportOptions): Timing {
   const reset = loop ? Math.round(o.reset * o.speed) : 0;
   const cycle = drawn + hold + reset;
   return {
+    delay,
     starts,
     durations,
     keys,
+    drawn,
+    hold,
     reset,
     backwards: (ms) => cycle - (reset * (ms - delay)) / (drawn - delay),
     cycle,

@@ -26,6 +26,5 @@ The demo at [rescrawl.kylezhe.ng](https://rescrawl.kylezhe.ng) is a drawing app 
 ### TODO
 
 - fix fitCubics arguments
-- stroke shadow
 - patterns?
 - shareable url

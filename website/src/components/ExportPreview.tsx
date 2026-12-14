@@ -20,15 +20,18 @@ function zoomAbout(v: View, k: number, px: number, py: number): View {
 }
 
 // shadow root keeps SVG styles out of the page
+// `start`, `children`: the bar's left and right ends
 export function Preview({
   exported,
   dark,
   elapsed,
+  start,
   children,
 }: {
   exported: Exported;
   dark: boolean;
   elapsed: Signal<number>;
+  start: ComponentChildren;
   children: ComponentChildren;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -95,15 +98,18 @@ export function Preview({
   return (
     <>
       <div class="preview-bar">
-        <button
-          class="zoom"
-          title="Zoom to fit"
-          aria-label={`Zoom ${Math.round(scale * 100)}%, zoom to fit`}
-          onClick={() => setView(FIT)}
-        >
-          {Math.round(scale * 100)}%
-        </button>
-        {children}
+        {start}
+        <div class="end">
+          <button
+            class="zoom"
+            title="Zoom to fit"
+            aria-label={`Zoom ${Math.round(scale * 100)}%, zoom to fit`}
+            onClick={() => setView(FIT)}
+          >
+            {Math.round(scale * 100)}%
+          </button>
+          {children}
+        </div>
       </div>
       <div class="export-stage" ref={stageRef} onDblClick={() => setView(FIT)}>
         <div class="fit-area" ref={areaRef} />

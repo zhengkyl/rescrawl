@@ -54,7 +54,7 @@ export function Actions({
           <path d="M14 3v5h5" />
           <path d="M12 18v-7M9 14l3-3 3 3" />
         </Icon>
-        Export SVG
+        Export
       </button>
     </div>
   );
