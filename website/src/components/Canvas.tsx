@@ -42,6 +42,7 @@ import { eventTime, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { brushes, screenSize, strokeSize } from "./Brushes";
 import { drawInk } from "./drawInk";
+import { clamp } from "../math";
 
 const INK_CHUNK = 128; // strokes per band
 const PICK_PX = 8; // screen px from a stroke's edge
@@ -78,7 +79,7 @@ const LINE_ALPHA = 0.05;
 
 function textureFade(px: number): number {
   const u = Math.log(px / FADE_FROM_PX) / Math.log(FADE_TO_PX / FADE_FROM_PX);
-  const c = Math.max(0, Math.min(1, u));
+  const c = clamp(u, 0, 1);
   return c * c * (3 - 2 * c);
 }
 

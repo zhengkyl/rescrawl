@@ -1,6 +1,6 @@
 import type { CubicNode } from "../fit/cubics.ts";
 import type { Curve } from "../fit/curve.ts";
-import { derivative, dist, lerp, point, type XY } from "../math.ts";
+import { clamp, derivative, dist, lerp, point, type XY } from "../math.ts";
 import { type OutlineOptions, resolveOutlineOptions } from "../options.ts";
 
 const MAX_SLOPE = 0.5; // radius/arc length
@@ -90,7 +90,7 @@ function nearest(a: CubicNode, b: CubicNode, p: XY): number {
     const f = (q.x - p.x) * dx + (q.y - p.y) * dy;
     const fp = dx * dx + dy * dy + (q.x - p.x) * ddx + (q.y - p.y) * ddy;
     if (fp <= 0) break;
-    u = Math.max(0, Math.min(1, u - f / fp));
+    u = clamp(u - f / fp, 0, 1);
   }
   return u;
 }

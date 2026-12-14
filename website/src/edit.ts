@@ -1,5 +1,6 @@
 import type { CubicNode, Sample } from "rescrawl";
 import type { EditNode, Stroke } from "./stroke";
+import { clamp } from "./math.ts";
 
 export type XY = { x: number; y: number };
 
@@ -192,7 +193,7 @@ const BEND_END = 0.15;
 // they move as for there, so the point lags.
 // A smooth end's other handle turns to stay opposite
 export function bend(ns: EditNode[], k: number, u: number, dx: number, dy: number): EditNode[] {
-  const [, b1, b2] = bernstein(Math.min(1 - BEND_END, Math.max(BEND_END, u)));
+  const [, b1, b2] = bernstein(clamp(u, BEND_END, 1 - BEND_END));
   const sum = b1 * b1 + b2 * b2;
   const a = ns[k];
   const b = ns[k + 1];
@@ -362,5 +363,5 @@ function newton(c: XY[], p: XY, u: number): number {
   const df = dx * dx + dy * dy + ex * ddx + ey * ddy;
   // past a turning point, a step can go the wrong way
   if (df <= 0) return u;
-  return Math.max(0, Math.min(1, u - f / df));
+  return clamp(u - f / df, 0, 1);
 }

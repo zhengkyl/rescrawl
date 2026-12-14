@@ -1,4 +1,4 @@
-import { clamp11, dist, type XY } from "../math.ts";
+import { clamp, dist, type XY } from "../math.ts";
 import type { Sample } from "./smooth.ts";
 
 const HARD_TURN = Math.PI / 2;
@@ -19,7 +19,7 @@ export function cornerBlend(a: XY, p: XY, b: XY) {
   const sagitta = (long / 2) * Math.tan(turn / 2); // worst case estimate
   // scales from 0 to 1 between (short / 2) and short
   const byBow = (2 * sagitta) / short - 1;
-  return Math.min(1, Math.max(0, byTurn, byBow));
+  return clamp(Math.max(byTurn, byBow), 0, 1);
 }
 
 export function markCorners(samples: Sample[], windowMs: number) {
@@ -34,5 +34,5 @@ export function markCorners(samples: Sample[], windowMs: number) {
 
 function turnAt(a: XY, p: XY, b: XY) {
   const cos = ((p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)) / (dist(a, p) * dist(p, b));
-  return Math.acos(clamp11(cos));
+  return Math.acos(clamp(cos, -1, 1));
 }

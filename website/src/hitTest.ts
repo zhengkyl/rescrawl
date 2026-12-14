@@ -11,6 +11,7 @@ import {
   strokeCurve,
 } from "./ink";
 import type { Stroke } from "./stroke";
+import { clamp } from "./math";
 
 const lines = new WeakMap<Stroke, { options: CurveKnobs; line: XY[] }>();
 
@@ -97,7 +98,7 @@ function distToSegment(p: XY, a: XY, b: XY): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len2 = dx * dx + dy * dy;
-  const f = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  const f = len2 === 0 ? 0 : clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0, 1);
   return Math.hypot(a.x + f * dx - p.x, a.y + f * dy - p.y);
 }
 

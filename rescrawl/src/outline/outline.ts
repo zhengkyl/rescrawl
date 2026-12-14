@@ -1,6 +1,6 @@
 import type { CubicNode } from "../fit/cubics.ts";
 import type { Curve } from "../fit/curve.ts";
-import { chordRule, clamp11, derivative, dist, point } from "../math.ts";
+import { chordRule, clamp, derivative, dist, point } from "../math.ts";
 import type { OutlineOptions, SpeedOptions } from "../options.ts";
 import { makeSpeedPressure } from "./speed.ts";
 import { type Knot, strokeWidth, type Width } from "./width.ts";
@@ -80,7 +80,7 @@ function frame({ ns, w }: Line, k: number, u: number, slope?: number): Frame {
     }
   }
   const at = w.at(k, u);
-  return { x, y, dx, dy, r: at.r, rs: clamp11(slope ?? at.slope) };
+  return { x, y, dx, dy, r: at.r, rs: clamp(slope ?? at.slope, -1, 1) };
 }
 
 // out from the curve along unit (ex, ey), the
@@ -263,7 +263,7 @@ export function makeOutlineCurve(
     };
     for (const knot of w.knots) {
       // how far the contact swings round the disc
-      const lean = Math.asin(clamp11(knot.after)) - Math.asin(clamp11(knot.before));
+      const lean = Math.asin(clamp(knot.after, -1, 1)) - Math.asin(clamp(knot.before, -1, 1));
       if (knot.r * Math.abs(lean) <= curve.tolerance) continue;
       if (knot.u === 0) line.atNode[knot.k] = knot;
       else if (knot.u === 1) line.atNode[knot.k + 1] = knot;

@@ -5,6 +5,7 @@ import { savedSignal } from "../storage";
 import { type Brush, BRUSH_DEFAULTS, type BrushSettings } from "../stroke";
 import { Slider } from "./Controls";
 import { Swatches } from "./Swatches";
+import { clamp } from "../math";
 
 const PREVIEW_MS = 600; // after the size stops changing
 // each [ or ] press, as a factor
@@ -51,7 +52,7 @@ export function stepSize(brush: Brush, dir: 1 | -1) {
     dir > 0
       ? Math.max(size + 1, Math.round(size * SIZE_STEP))
       : Math.min(size - 1, Math.round(size / SIZE_STEP));
-  setBrush(brush, { size: Math.max(min, Math.min(max, next)) });
+  setBrush(brush, { size: clamp(next, min, max) });
 }
 
 export function BrushControls({ brush }: { brush: Brush }) {

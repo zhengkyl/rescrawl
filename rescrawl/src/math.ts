@@ -4,7 +4,11 @@ export type Point = { x: number; y: number; t: number; p?: number };
 export type Cubic = XY & { c1x: number; c1y: number; c2x: number; c2y: number };
 
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-export const clamp11 = (n: number) => (n < -1 ? -1 : n > 1 ? 1 : n);
+export function clamp(n: number, lo: number, hi: number): number {
+  if (n < lo) return lo;
+  if (n > hi) return hi;
+  return n;
+}
 
 // Math.hypot is 3-4x slower
 export const dist = (a: XY, b: XY) => {
@@ -18,7 +22,7 @@ export function chordRule(chord: number, ax: number, ay: number, bx: number, by:
   // apply half angle identity twice
   // cos^2(x/2) = (1 + cos(x)) / 2
   // sec²(x/4) = 2 / (1 + cos(x/2))
-  const half = Math.sqrt((1 + clamp11(ax * bx + ay * by)) / 2);
+  const half = Math.sqrt((1 + clamp(ax * bx + ay * by, -1, 1)) / 2);
   return (chord * 2) / (1 + half);
 }
 

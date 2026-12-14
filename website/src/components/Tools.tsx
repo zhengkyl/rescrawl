@@ -6,6 +6,7 @@ import { BrushControls, brushes, screenSize } from "./Brushes";
 import { Icon } from "./Icon";
 import { colorName } from "./Swatches";
 import { hasSettings, ToolSettings } from "./ToolSettings";
+import { clamp } from "../math";
 
 // room for the nib's keyline, iOS Safari clips overflow
 // style.css lifts include it
@@ -227,7 +228,7 @@ function TrayPopover({
       const bottom = top - GAP;
       menu.style.maxHeight = `min(${bottom - EDGE}px, var(--max-height, 100dvh))`;
       const left = r.left + r.width / 2 - menu.offsetWidth / 2;
-      menu.style.left = `${Math.max(EDGE, Math.min(left, innerWidth - menu.offsetWidth - EDGE))}px`;
+      menu.style.left = `${clamp(left, EDGE, Math.max(EDGE, innerWidth - menu.offsetWidth - EDGE))}px`;
       menu.style.top = `${Math.max(EDGE, bottom - menu.offsetHeight)}px`;
     };
     place();

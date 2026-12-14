@@ -10,6 +10,7 @@ import { type ArcKey, arcKeys, cubicLength, nodeArcs, simplifyArcKeys } from "./
 import { inkBox, union } from "./bounds";
 import { type OutlineKnobs, outlinerFor } from "./ink";
 import { pauseOffsets, type Stroke, strokeEnd, strokeStart } from "./stroke";
+import { clamp } from "./math";
 
 // `maxPause`: real ms, longer gaps are cut to it
 // `width`, `height`: output px, also the view box
@@ -360,7 +361,7 @@ function strokeKeys(nodes: CubicNode[], start: number, duration: number, toleran
     ];
   }
   const scaled = keys.map((k) => ({
-    t: Math.min(duration, Math.max(0, k.t - start)),
+    t: clamp(k.t - start, 0, duration),
     s: k.s / length,
   }));
   scaled[0] = { t: 0, s: 0 };
@@ -374,8 +375,7 @@ type P = [number, number];
 // `a`, `b`: where it starts and ends, as fractions
 // of the stroke, from nodeFractions
 function pieceKeys(keys: ArcKey[], a: number, b: number): ArcKey[] {
-  const share = (s: number) =>
-    b > a ? Math.min(1, Math.max(0, (s - a) / (b - a))) : s > a ? 1 : 0;
+  const share = (s: number) => (b > a ? clamp((s - a) / (b - a), 0, 1) : s > a ? 1 : 0);
   const out: ArcKey[] = [];
   keys.forEach((k, i) => {
     const prev = keys[i - 1];
@@ -496,8 +496,7 @@ const TIME_GRID = 0.2; // multiple of the timing tolerance
 const FINEST_TIME = 1; // ms, when the tolerance is 0 or "constant"
 
 // to split 1 into at least `steps` steps
-const splitDecimals = (steps: number) =>
-  Math.min(MAX_DECIMALS, Math.max(0, Math.ceil(Math.log10(steps))));
+const splitDecimals = (steps: number) => clamp(Math.ceil(Math.log10(steps)), 0, MAX_DECIMALS);
 
 function keyTimeDecimals(playTime: number, tolerance: number | "constant"): number {
   const coarse = tolerance !== "constant" && tolerance > 0;

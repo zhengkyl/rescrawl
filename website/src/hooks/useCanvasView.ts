@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { useStrokes } from "../strokeStore";
 import { inkBounds } from "../hitTest";
 import type { Stroke } from "../stroke";
+import { clamp } from "../math";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 10;
@@ -14,7 +15,7 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2
 
 type View = { panX: number; panY: number; zoom: number };
 
-const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+const clampZoom = (z: number) => clamp(z, MIN_ZOOM, MAX_ZOOM);
 
 // null when missing or broken
 function savedView(): View | null {

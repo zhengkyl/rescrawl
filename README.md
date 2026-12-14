@@ -25,7 +25,6 @@ The demo at [rescrawl.kylezhe.ng](https://rescrawl.kylezhe.ng) is a drawing app 
 
 ### TODO
 
-- clamp function
 - fix fitCubics arguments
 - stroke shadow
 - patterns?

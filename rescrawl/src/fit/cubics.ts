@@ -1,4 +1,4 @@
-import { chordRule, type XY } from "../math.ts";
+import { chordRule, clamp, type XY } from "../math.ts";
 import type { Sample } from "./smooth.ts";
 
 export type CubicNode = {
@@ -274,7 +274,7 @@ export function fitCubics(
           // fp > 0 means a min, otherwise no good
           const f = gapX * velX + gapY * velY;
           const fp = velX * velX + velY * velY + gapX * accX + gapY * accY;
-          if (fp > 0) us[k] = Math.max(0, Math.min(u - f / fp, 1));
+          if (fp > 0) us[k] = clamp(u - f / fp, 0, 1);
 
           const g = hermite(us[k]);
           const gx = combine(g, x[a], taX, x[b], tbX) - heldX[j];

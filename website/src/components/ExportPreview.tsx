@@ -3,6 +3,7 @@ import { type ComponentChildren, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Exported } from "../exportSvg";
 import { useGestures } from "../hooks/useGestures";
+import { clamp } from "../math";
 
 // `zoom`: 1 fits the fit area
 // `x`, `y`: CSS px from the fit area's center to
@@ -13,7 +14,7 @@ const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 64;
 
 function zoomAbout(v: View, k: number, px: number, py: number): View {
-  const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * k));
+  const zoom = clamp(v.zoom * k, ZOOM_MIN, ZOOM_MAX);
   const r = zoom / v.zoom;
   return { zoom, x: px - (px - v.x) * r, y: py - (py - v.y) * r };
 }

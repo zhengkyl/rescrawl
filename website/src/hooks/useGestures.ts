@@ -2,6 +2,7 @@ import type { RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { IS_MAC, TYPING } from "../keys";
 import { prefs } from "../prefs";
+import { clamp } from "../math";
 
 // wheel px to zoom by e, mouse notches hit the cap
 const WHEEL_ZOOM_PX = 100;
@@ -75,10 +76,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
             : 1;
       // trackpad pinches arrive as Ctrl+wheel
       if (e.ctrlKey || prefs.peek().scroll === "mouse") {
-        const k = Math.max(
-          -WHEEL_ZOOM_MAX,
-          Math.min(WHEEL_ZOOM_MAX, (-e.deltaY * unit) / WHEEL_ZOOM_PX),
-        );
+        const k = clamp((-e.deltaY * unit) / WHEEL_ZOOM_PX, -WHEEL_ZOOM_MAX, WHEEL_ZOOM_MAX);
         zoomAt(e.clientX, e.clientY, Math.exp(k));
       } else {
         pan(-e.deltaX * unit, -e.deltaY * unit);
