@@ -1,7 +1,7 @@
 {
   "name": "rescrawl",
   "version": "0.1.0",
-  "description": "Smooth SVG brush strokes from pointer input, in real time",
+  "description": "Smooth SVG brush strokes from pointer input, in real-time",
   "keywords": [
     "bezier",
     "brush",

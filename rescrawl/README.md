@@ -1,8 +1,6 @@
-![handwritten rescrawl](https://raw.githubusercontent.com/zhengkyl/rescrawl/main/examples/rescrawl_hero.svg)
-
 # rescrawl
 
-Smooth SVG brush strokes from pointer input, in real time. [Demo](https://rescrawl.kylezhe.ng)
+Smooth SVG brush strokes from pointer input, in real-time. [Demo](https://rescrawl.kylezhe.ng)
 
 ```sh
 npm install rescrawl
@@ -10,14 +8,37 @@ npm install rescrawl
 
 ## Usage
 
+```
+// create reusuable fitter and outliner per brush
+const fitCurve = makeFitCurve(fitOptions);
+const outlineCurve = makeOutlineCurve(outlineOptions, pressureFromSpeedOptions?);
+
+// start a new curve for every stroke
+const stroke = startCurve(fitCurve, outlineCurve);
+
+// fit and outline every frame
+const { curve, outline } = stroke.draw(points, timestamp);
+// finalize result on pointer up
+const { curve, outline } = stroke.end(points);
+
+// writeCurve(curve) and/or writeOutline(outline) serialize to SVG path string
+```
+
+See code for API specifics.
+
+### Minimal working example
+
 ```ts
 import { makeFitCurve, makeOutlineCurve, startCurve, writeOutline, type Point } from "rescrawl";
 
 const svg = document.querySelector("svg")!;
 
-// make once, reuse for every stroke
-const fit = makeFitCurve();
-const outline = makeOutlineCurve({ minSize: 2, maxSize: 12 });
+const size = 16;
+const minSizeRatio = 0.1;
+
+const fit = makeFitCurve({});
+// passing a defined speedOptions enables simulating pressure
+const outline = makeOutlineCurve({ maxSize: size, minSize: size * minSizeRatio }, {});
 
 svg.addEventListener("pointerdown", (e) => {
   svg.setPointerCapture(e.pointerId);
@@ -39,7 +60,7 @@ svg.addEventListener("pointerdown", (e) => {
     frame = requestAnimationFrame(draw);
   });
 
-  const move = (e: PointerEvent) => points.push(...e.getCoalescedEvents().map(toPoint));
+  const move = (e: PointerEvent) => points.push(toPoint(e));
   const up = () => {
     cancelAnimationFrame(frame);
     path.setAttribute("d", writeOutline(stroke.end(points).outline));
@@ -50,13 +71,5 @@ svg.addEventListener("pointerdown", (e) => {
 });
 ```
 
-Fill the path (`fill="currentColor"`). For a single-width line, skip the outline and stroke `writeCurve(curve)` with round caps and joins.
+For outlined paths, make sure to add a `fill`, and for bare curves, add `stroke-linecap="round"` and `stroke-linejoin="round"`.
 
-## API
-
-- `makeFitCurve(options?)` fits cubic Béziers to points. `zoom` scales the pixel tolerances when drawing on a zoomed canvas.
-- `makeOutlineCurve(options?, speed?)` turns a curve into a filled outline. Width follows `p`, or pen speed if `speed` is given (`{}` for defaults).
-- `startCurve(fit, outline?)` makes a live stroke: `draw(points, now)` while the pointer is down, `end(points)` when lifted.
-- `writeCurve(curve)`, `writeOutline(outline)` write compact SVG path data.
-
-Defaults are exported as `CURVE_DEFAULTS`, `OUTLINE_DEFAULTS` and `SPEED_DEFAULTS`.
