@@ -715,6 +715,71 @@ button:not(:disabled, .tool):active,
   scrollbar-color: var(--track) transparent;
 }
 /* brush, size and color in a row */
+/* a white field: a borderless input that fills the box,
+   gray labels over its padding, so a press anywhere in
+   the box places the cursor or starts a selection
+   --prefix, --suffix: the input's padding, where the
+   labels sit, set by each field to fit them */
+.field {
+  --prefix: 8px;
+  --suffix: 8px;
+  position: relative;
+  height: var(--control);
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--muted);
+  font-size: var(--font-md);
+  cursor: text;
+}
+.field:focus-within {
+  outline: 2px solid var(--accent);
+}
+.field > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.field > span:first-child {
+  left: 8px;
+}
+.field > input + span {
+  left: calc(100% - var(--suffix));
+}
+.field input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  flex: 1;
+  align-self: stretch;
+  width: 0;
+  padding: 0 var(--suffix) 0 var(--prefix);
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+/* away from a label before it, against a unit after */
+.field:has(> span) input {
+  text-align: right;
+}
+/* no spinner arrows; the numbers are typed */
+.field input::-webkit-inner-spin-button,
+.field input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+/* iOS zooms the page into a focused field set smaller than 16px */
+@media (pointer: coarse) {
+  .field input {
+    font-size: 16px;
+  }
+}
+
 #selection .edit {
   display: flex;
   align-items: center;
@@ -723,39 +788,10 @@ button:not(:disabled, .tool):active,
 #selection .segmented {
   flex: 1;
 }
-/* a white field, a gray label inside before the value */
-#selection .field {
-  height: var(--control);
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: var(--radius);
-  background: #fff;
-  color: var(--muted);
-  font-size: var(--font-md);
-  cursor: text;
-}
-#selection .field:focus-within {
-  outline: 2px solid var(--accent);
-}
-#selection .field input {
-  appearance: textfield;
-  -moz-appearance: textfield;
-  width: 48px;
-  padding: 0;
-  border: none;
-  outline: none;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: right;
-}
-/* no spinner arrows; the numbers are typed */
-#selection .field input::-webkit-inner-spin-button,
-#selection .field input::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
+/* Size, then a short number */
+#selection .edit .field {
+  --prefix: 44px;
+  width: 100px;
 }
 #selection .swatch {
   flex: none;
@@ -832,11 +868,6 @@ button:not(:disabled, .tool):active,
 #selection .sample .field {
   flex: 1;
   min-width: 0;
-}
-#selection .sample .field input {
-  flex: 1;
-  width: 0;
-  text-align: left;
 }
 #selection .sample-status {
   overflow-wrap: anywhere;
@@ -927,13 +958,6 @@ button:not(:disabled, .tool):active,
   #selection {
     top: calc(var(--inset-top) + 44px);
     max-height: calc(100% - 200px);
-  }
-}
-
-/* iOS zooms the page into a focused field set smaller than 16px */
-@media (pointer: coarse) {
-  #selection .field input {
-    font-size: 16px;
   }
 }
 
@@ -1301,39 +1325,11 @@ button:not(:disabled, .tool):active,
   display: flex;
   gap: 8px;
 }
-/* a white field, a gray .svg after the name */
+/* the name ends where .svg starts */
 #export-dialog .download .field {
+  --suffix: 36px;
   flex: 1;
   min-width: 0;
-  height: var(--control);
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius);
-  background: #fff;
-  color: var(--muted);
-  font-size: var(--font-md);
-  cursor: text;
-}
-#export-dialog .download .field:focus-within {
-  outline: 2px solid var(--accent);
-}
-#export-dialog .download .field input {
-  flex: 1;
-  width: 0;
-  padding: 0;
-  border: none;
-  outline: none;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: right;
-}
-/* iOS zooms the page into a focused field set smaller than 16px */
-@media (pointer: coarse) {
-  #export-dialog .download .field input {
-    font-size: 16px;
-  }
 }
 /* wide settings, as on the stacked layout, fit it on one line */
 @container settings (min-width: 440px) {
@@ -1399,43 +1395,13 @@ button:not(:disabled, .tool):active,
   gap: 4px;
   color: var(--muted);
 }
-/* a white field with a gray W or H inside, before the number */
+/* W or H, then the number */
 #export-dialog .size-row .field {
+  --prefix: 28px;
   flex: 1;
   width: 0;
-  height: var(--control);
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: var(--radius);
-  background: #fff;
-  font-size: var(--font-md);
-  cursor: text;
-}
-#export-dialog .size-row .field:focus-within {
-  outline: 2px solid var(--accent);
-}
-#export-dialog .size-row .field span {
-  color: var(--muted);
-}
-/* no spinner arrows; the numbers are typed */
-#export-dialog .size-row input::-webkit-inner-spin-button,
-#export-dialog .size-row input::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
 }
 #export-dialog .size-row input {
-  appearance: textfield;
-  -moz-appearance: textfield;
-  flex: 1;
-  width: 0;
-  padding: 0;
-  border: none;
-  outline: none;
-  background: none;
-  color: var(--ink);
-  font: inherit;
   font-variant-numeric: tabular-nums;
 }
 #export-dialog .size-row.auto input:not(:focus) {

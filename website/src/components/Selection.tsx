@@ -289,8 +289,9 @@ export function Selection() {
           onPick={(brush) => change({ brush })}
         />
         <label class="field" title="Size of the selected strokes">
-          Size
+          <span aria-hidden="true">Size</span>
           <input
+            aria-label="Size"
             type="number"
             min="0"
             step="any"
