@@ -19,6 +19,7 @@ import { clamp } from "./math";
 // `speed`: relative to how it was drawn
 // `hold`: ms a loop shows the finished drawing
 // `reset`: ms a loop takes to play backwards
+// `shadow`: opacity of the drawing under the ink
 // `timingTolerance`: ms a stroke may stray from its timing
 // "constant" plays each stroke at constant speed
 // `method`: "smil" plays in older browsers
@@ -37,6 +38,7 @@ export type ExportOptions = {
   speed: number;
   hold: number;
   reset: number;
+  shadow: number;
   timingTolerance: number | "constant";
   method: "smil" | "css";
   respectReducedMotion: boolean;
@@ -99,12 +101,10 @@ export function exportSvg(
     ];
   }
 
-  // a stroked line, drawn along as `keys` say
-  // `own`: attributes not set by a group
-  function line(i: number, nodes: CubicNode[], keys: ArcKey[], own: string[]): string {
-    const { d, length } = pathData({ nodes, tolerance: curves[i].tolerance }, decimals[i], place);
-    const attributes = [`d="${d}"`, ...own];
-    if (method == null) return element("path", attributes);
+  // attributes and children that draw a line
+  // along as `keys` say, `length` in output px
+  // CSS also needs pathLength="1" on the path
+  function animation(i: number, length: number, keys: ArcKey[]): [string[], string[]] {
     const grid = 10 ** decimals[i];
     if (method === "css") {
       // steps of at most one grid step
@@ -113,19 +113,12 @@ export function exportSvg(
         (k) =>
           `${fixed(k.s, drawnDecimals)} ${fixed((100 * k.t) / t.cycle, Math.max(0, timeDecimals - 2))}%`,
       );
-      attributes.push(
-        `pathLength="1"`,
-        `style="animation-timing-function: linear(${dedupe(points).join(", ")})"`,
-      );
-      return element("path", attributes);
+      return [[`style="animation-timing-function: linear(${dedupe(points).join(", ")})"`], []];
     }
     // the dash covers the path, the gap is twice that
     // offset by the dash hides it, offset 0 shows it
     // on the grid, or rounding down would show a dot
     const dash = Math.ceil((length + 0.1) * grid) / grid;
-    attributes.push(
-      `stroke-dasharray="${fixed(dash, decimals[i])} ${fixed(2 * dash, decimals[i])}"`,
-    );
     const pairs = dedupe(
       keys.map(
         (k) => `${fixed(dash * (1 - k.s), decimals[i])};${fixed(k.t / t.cycle, timeDecimals)}`,
@@ -139,9 +132,17 @@ export function exportSvg(
       ...(o.play === "loop" ? [`repeatCount="indefinite"`] : []),
       `fill="freeze"`,
     ]);
-    return element("path", attributes, [animate]);
+    return [
+      [`stroke-dasharray="${fixed(dash, decimals[i])} ${fixed(2 * dash, decimals[i])}"`],
+      [animate],
+    ];
   }
+  const pathLength = method === "css" ? [`pathLength="1"`] : [];
 
+  // pen strokes, none for a brush
+  const lines = curves.map((c, i) =>
+    strokes[i].brush === "pen" ? pathData(c, decimals[i], place) : null,
+  );
   // a brush fills pieces, each uncovered by a mask
   // drawn along the piece's centerline
   // cut where a mask, reaching past the stroke by
@@ -159,8 +160,32 @@ export function exportSvg(
     }),
   );
   // ids differ between drawings on one page
-  const prefix = `m${hash(outlines.flat().join(""))}-`;
-  function brush(i: number, own: string[]): string[] {
+  const prefix = `m${hash([...lines.map((l) => l?.d), ...outlines.flat()].join(""))}-`;
+  let ids = 0;
+  const shadow = method != null && o.shadow > 0;
+
+  // `own`: attributes not set by a group
+  // with a shadow, the paths go in it
+  // and the ink uses them
+  function draw(i: number, own: string[]) {
+    const out = { shadow: [] as string[], ink: [] as string[] };
+    function add(path: string[], ink: string[] = [], children: string[] = []) {
+      if (!shadow) {
+        out.ink.push(element("path", [...path, ...ink], children));
+        return;
+      }
+      const id = prefix + ids++;
+      out.shadow.push(element("path", [`id="${id}"`, ...path]));
+      out.ink.push(element("use", [`href="#${id}"`, ...ink], children));
+    }
+
+    const line = lines[i];
+    if (line != null) {
+      const path = [`d="${line.d}"`, ...own];
+      if (method == null) add(path);
+      else add([...path, ...pathLength], ...animation(i, line.length, cycleKeys(i)));
+      return out;
+    }
     const curve = curves[i];
     const ends = nodeFractions(curve.nodes);
     const keys = cycleKeys(i);
@@ -168,20 +193,25 @@ export function exportSvg(
       `stroke="white"`,
       `stroke-width="${num(strokes[i].size * place.scale + MASK_PAD)}"`,
     ];
-    return pieces[i].map((p, j) => {
-      const d = outlines[i][j];
-      if (method == null) return element("path", [`d="${d}"`, ...own]);
-      const id = prefix + masks.length;
+    pieces[i].forEach((p, j) => {
+      const path = [`d="${outlines[i][j]}"`, ...own];
+      if (method == null) return add(path);
+      const id = prefix + ids++;
       // one piece draws as the stroke does
       const share = pieces[i].length === 1 ? keys : pieceKeys(keys, ends[p.from], ends[p.to]);
       const nodes = curve.nodes.slice(p.from, p.to + 1);
-      masks.push(element("mask", [`id="${id}"`], [line(i, nodes, share, maskPaint)]));
-      return element("path", [`d="${d}"`, ...own, `mask="url(#${id})"`]);
+      const { d, length } = pathData({ nodes, tolerance: curve.tolerance }, decimals[i], place);
+      const [attributes, children] = animation(i, length, share);
+      const centerline = element(
+        "path",
+        [`d="${d}"`, ...maskPaint, ...pathLength, ...attributes],
+        children,
+      );
+      masks.push(element("mask", [`id="${id}"`], [centerline]));
+      add(path, [`mask="url(#${id})"`]);
     });
+    return out;
   }
-
-  const draw = (i: number, own: string[]) =>
-    strokes[i].brush === "pen" ? [line(i, curves[i].nodes, cycleKeys(i), own)] : brush(i, own);
 
   // group neighbors painted alike
   // others would change the paint order
@@ -196,18 +226,21 @@ export function exportSvg(
     if (run != null && paint(strokes[run[0]]).join() === paint(stroke).join()) run.push(i);
     else runs.push([i]);
   });
-  const body = runs.flatMap((run) => {
+  const under: string[] = [];
+  const body: string[] = [];
+  for (const run of runs) {
     const own = paint(strokes[run[0]]);
-    if (run.length === 1 && pieces[run[0]].length <= 1) return draw(run[0], own);
-    return [
-      element(
-        "g",
-        own,
-        run.flatMap((i) => draw(i, [])),
-      ),
-    ];
-  });
+    const alone = run.length === 1 && pieces[run[0]].length <= 1;
+    const drawn = run.map((i) => draw(i, alone ? own : []));
+    const group = (parts: string[]) => (alone ? parts : [element("g", own, parts)]);
+    if (shadow) under.push(...group(drawn.flatMap((d) => d.shadow)));
+    body.push(...group(drawn.flatMap((d) => d.ink)));
+  }
+  // one group, so overlaps don't darken
+  const shadowGroup = shadow ? [element("g", [`opacity="${num(o.shadow)}"`], under)] : [];
   const defs = masks.length > 0 ? [element("defs", [], masks)] : [];
+  // pen strokes with a shadow are uses
+  const drawing = shadow ? "mask path, use:not([mask])" : "path";
 
   const backdrop =
     o.background != null || (o.dark != null && o.dark.background != null)
@@ -219,8 +252,8 @@ export function exportSvg(
   // `scheme`: "auto" follows the viewer's
   function head(still: boolean, scheme: "auto" | "light" | "dark"): string[] {
     const rules = [
-      ...(method === "css" ? cssAnimation(t, o) : []),
-      ...(method && still && o.respectReducedMotion ? reducedMotion(method) : []),
+      ...(method === "css" ? cssAnimation(t, o, drawing) : []),
+      ...(method && still && o.respectReducedMotion ? reducedMotion(method, drawing) : []),
       ...(scheme === "auto" ? media("prefers-color-scheme: dark", dark) : []),
       ...(scheme === "dark" ? dark : []),
     ];
@@ -233,7 +266,7 @@ export function exportSvg(
       ...head(still, scheme),
       ...backdrop.map((e) => e.replace(/^/gm, "  ")),
       `  <g fill="none" stroke-linecap="round" stroke-linejoin="round">`,
-      ...[...defs, ...body].map((e) => e.replace(/^/gm, "    ")),
+      ...[...defs, ...shadowGroup, ...body].map((e) => e.replace(/^/gm, "    ")),
       "  </g>",
       "</svg>",
       "",
@@ -451,10 +484,10 @@ function pathData(
   return { d: writeCurve(placed, decimals), length };
 }
 
-// every path plays the same keyframes
+// lines that `selector` picks play the same keyframes
 // linear() easing sets the timing
 // pathLength="1", offset 1 hides, offset 0 shows
-function cssAnimation(t: Timing, o: ExportOptions): string[] {
+function cssAnimation(t: Timing, o: ExportOptions, selector: string): string[] {
   return [
     "@keyframes draw {",
     "  from {",
@@ -464,7 +497,7 @@ function cssAnimation(t: Timing, o: ExportOptions): string[] {
     "    stroke-dashoffset: 0px;",
     "  }",
     "}",
-    "path {",
+    `${selector} {`,
     "  stroke-dasharray: 1 2;",
     `  animation: draw ${t.playTime}ms linear ${o.play === "loop" ? "infinite" : "forwards"};`,
     "}",
@@ -473,11 +506,11 @@ function cssAnimation(t: Timing, o: ExportOptions): string[] {
 
 // shows the drawing finished
 // !important beats SMIL's animated values
-function reducedMotion(method: "smil" | "css"): string[] {
+function reducedMotion(method: "smil" | "css", selector: string): string[] {
   const rules =
     method === "css"
-      ? ["path {", "  animation: none;", "}"]
-      : ["path {", "  stroke-dashoffset: 0 !important;", "}"];
+      ? [`${selector} {`, "  animation: none;", "}"]
+      : [`${selector} {`, "  stroke-dashoffset: 0 !important;", "}"];
   return media("prefers-reduced-motion: reduce", rules);
 }
 

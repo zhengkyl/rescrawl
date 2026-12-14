@@ -34,6 +34,7 @@ const DEFAULTS: Settings = {
   delay: 1000,
   hold: 5000,
   reset: 1000,
+  shadow: 0,
   timingTolerance: 25,
   method: "smil",
   respectReducedMotion: true,
@@ -89,7 +90,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const all = store.strokes.value;
   const ref = useRef<HTMLDialogElement>(null);
   const set = (patch: Partial<Settings>) => (settings.value = { ...settings.value, ...patch });
-  const { play, delay, speed, hold, reset, method } = settings.value;
+  const { play, delay, speed, hold, reset, shadow, method } = settings.value;
   const { size, margin, precision, background, darkMode, light, title, svgName } = overrides.value;
   const titleStem = stem(title, DEFAULT_TITLE);
   const override = (patch: Partial<ExportOverrides>) => {
@@ -387,6 +388,14 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       options={SPEEDS.map((v) => ({ value: v, label: `${v}x` }))}
                       value={speed}
                       onPick={(v) => set({ speed: v })}
+                    />
+                    <Slider
+                      label="Shadow (%)"
+                      min={0}
+                      max={50}
+                      step={1}
+                      value={Math.round(shadow * 100)}
+                      onInput={(v) => set({ shadow: v / 100 })}
                     />
                     <TimeSlider label="Start delay" ms={delay} onInput={(v) => set({ delay: v })} />
                     {play === "loop" && (
