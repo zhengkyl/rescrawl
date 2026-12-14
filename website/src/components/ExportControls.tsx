@@ -9,7 +9,7 @@ const FORMATS: { value: Format; label: string; ready: boolean }[] = [
   { value: "svg", label: "SVG", ready: true },
   { value: "gif", label: "GIF", ready: false },
   { value: "mp4", label: "MP4", ready: false },
-  { value: "png", label: "PNG", ready: false },
+  { value: "png", label: "PNG", ready: true },
 ];
 
 export function FormatMenu({ value, onPick }: { value: Format; onPick: (format: Format) => void }) {

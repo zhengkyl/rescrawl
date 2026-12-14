@@ -1,6 +1,7 @@
 import { type Signal, useSignalEffect } from "@preact/signals";
 import { type ComponentChildren, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Frames } from "../exportFrames";
 import type { Exported } from "../exportSvg";
 import { useGestures } from "../hooks/useGestures";
 import { clamp } from "../math";
@@ -19,26 +20,26 @@ function zoomAbout(v: View, k: number, px: number, py: number): View {
   return { zoom, x: px - (px - v.x) * r, y: py - (py - v.y) * r };
 }
 
-// shadow root keeps SVG styles out of the page
+// `width`, `height`: output px
+// `raster`: the frame holds the file's pixels
 // `start`, `children`: the bar's left and right ends
 export function Preview({
-  exported,
-  dark,
-  elapsed,
+  width,
+  height,
+  raster,
   start,
+  frame,
   children,
 }: {
-  exported: Exported;
-  dark: boolean;
-  elapsed: Signal<number>;
+  width: number;
+  height: number;
+  raster?: boolean;
   start: ComponentChildren;
+  frame: ComponentChildren;
   children: ComponentChildren;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
-  const hostRef = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const animations = useRef<Animation[]>([]);
   // stage px, clear of the controls over it
   const [area, setArea] = useState({ x: 0, y: 0, w: 0, h: 0 });
   const [view, setView] = useState(FIT);
@@ -67,6 +68,62 @@ export function Preview({
     return () => observer.disconnect();
   }, []);
 
+  // 1 px on each side for the outline
+  const fit = Math.min((area.w - 2) / width, (area.h - 2) / height);
+  const scale = Math.max(0, fit) * view.zoom;
+  const w = width * scale;
+  const h = height * scale;
+  // square pixels once each covers 2 device px
+  const pixelated = raster && scale * devicePixelRatio >= 2;
+  return (
+    <>
+      <div class="preview-bar">
+        {start}
+        <div class="end">
+          <button
+            class="zoom"
+            title="Zoom to fit"
+            aria-label={`Zoom ${Math.round(scale * 100)}%, zoom to fit`}
+            onClick={() => setView(FIT)}
+          >
+            {Math.round(scale * 100)}%
+          </button>
+          {children}
+        </div>
+      </div>
+      <div class="export-stage" ref={stageRef} onDblClick={() => setView(FIT)}>
+        <div class="fit-area" ref={areaRef} />
+        <div
+          class="export-frame"
+          style={{
+            width: `${w}px`,
+            height: `${h}px`,
+            left: `${area.x + area.w / 2 + view.x - w / 2}px`,
+            top: `${area.y + area.h / 2 + view.y - h / 2}px`,
+            imageRendering: pixelated ? "pixelated" : undefined,
+          }}
+        >
+          {frame}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// shadow root keeps SVG styles out of the page
+export function SvgFrame({
+  exported,
+  dark,
+  elapsed,
+}: {
+  exported: Exported;
+  dark: boolean;
+  elapsed: Signal<number>;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const animations = useRef<Animation[]>([]);
+
   // stop just before the end, where a loop wraps
   function seek(t: number) {
     const at = Math.min(t, exported.duration - 0.01);
@@ -90,42 +147,14 @@ export function Preview({
 
   useSignalEffect(() => seek(elapsed.value));
 
-  // 1 px on each side for the outline
-  const fit = Math.min((area.w - 2) / exported.width, (area.h - 2) / exported.height);
-  const scale = Math.max(0, fit) * view.zoom;
-  const w = exported.width * scale;
-  const h = exported.height * scale;
-  return (
-    <>
-      <div class="preview-bar">
-        {start}
-        <div class="end">
-          <button
-            class="zoom"
-            title="Zoom to fit"
-            aria-label={`Zoom ${Math.round(scale * 100)}%, zoom to fit`}
-            onClick={() => setView(FIT)}
-          >
-            {Math.round(scale * 100)}%
-          </button>
-          {children}
-        </div>
-      </div>
-      <div class="export-stage" ref={stageRef} onDblClick={() => setView(FIT)}>
-        <div class="fit-area" ref={areaRef} />
-        <div
-          class="export-frame"
-          ref={hostRef}
-          style={{
-            width: `${w}px`,
-            height: `${h}px`,
-            left: `${area.x + area.w / 2 + view.x - w / 2}px`,
-            top: `${area.y + area.h / 2 + view.y - h / 2}px`,
-          }}
-        />
-      </div>
-    </>
-  );
+  return <div ref={hostRef} />;
+}
+
+// the file's pixels
+export function CanvasFrame({ frames }: { frames: Frames }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => frames.draw(ref.current!.getContext("2d")!, 0), [frames]);
+  return <canvas ref={ref} width={frames.width} height={frames.height} />;
 }
 
 const TOKEN = /(<\/?\w+|\/?>)|([\w:-]+)="([^"]*)"|([\w-]+)(?=: )/g;

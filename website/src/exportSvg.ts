@@ -94,25 +94,6 @@ export function exportSvg(
   const decimals = natural.map((n) => Math.min(o.precision ?? n, n));
   const timeDecimals = keyTimeDecimals(t.playTime, o.timingTolerance);
 
-  // `t`: ms of drawing time
-  // `s`: fraction of the stroke drawn
-  // a reset retracts it at constant speed
-  function cycleKeys(i: number): ArcKey[] {
-    const start = t.starts[i];
-    const end = start + t.durations[i];
-    return [
-      { t: 0, s: 0 },
-      ...t.keys[i].map((k) => ({ t: start + k.t, s: k.s })),
-      ...(t.reset > 0
-        ? [
-            { t: t.backwards(end), s: 1 },
-            { t: t.backwards(start), s: 0 },
-            { t: t.cycle, s: 0 },
-          ]
-        : [{ t: t.cycle, s: 1 }]),
-    ];
-  }
-
   // attributes and children that draw a line
   // along as `keys` say, `length` in output px
   // CSS also needs pathLength="1" on the path
@@ -195,12 +176,12 @@ export function exportSvg(
     if (line != null) {
       const path = [`d="${line.d}"`, ...own];
       if (method == null) add(path);
-      else add([...path, ...pathLength], ...animation(i, line.length, cycleKeys(i)));
+      else add([...path, ...pathLength], ...animation(i, line.length, cycleKeys(t, i)));
       return out;
     }
     const curve = curves[i];
     const ends = nodeFractions(curve.nodes);
-    const keys = cycleKeys(i);
+    const keys = cycleKeys(t, i);
     const maskPaint = [
       `stroke="white"`,
       `stroke-width="${num(strokes[i].size * place.scale + MASK_PAD)}"`,
@@ -291,14 +272,7 @@ export function exportSvg(
     height: o.height,
     finest: Math.max(0, ...natural),
     duration: method ? t.playTime : 0,
-    timeline: method
-      ? {
-          delay: t.delay / o.speed,
-          drawing: (t.drawn - t.delay) / o.speed,
-          hold: t.hold / o.speed,
-          reset: t.reset / o.speed,
-        }
-      : null,
+    timeline: method ? timeline(t, o.speed) : null,
   };
 }
 
@@ -342,7 +316,10 @@ export function inkBounds(strokes: Stroke[], curves: Curve[], outlineOptions: Ou
 type Placement = { scale: number; dx: number; dy: number };
 
 // largest that fits inside the margin, centered
-function placement(ink: Box, o: ExportOptions): Placement {
+export function placement(
+  ink: Box,
+  o: Pick<ExportOptions, "width" | "height" | "margin">,
+): Placement {
   const margin = Math.max(o.margin, MIN_MARGIN);
 
   const scale = Math.min(
@@ -380,7 +357,14 @@ type Timing = {
   playTime: number;
 };
 
-function timing(strokes: Stroke[], curves: Curve[], o: ExportOptions): Timing {
+export function timing(
+  strokes: Stroke[],
+  curves: Curve[],
+  o: Pick<
+    ExportOptions,
+    "maxPause" | "play" | "delay" | "speed" | "hold" | "reset" | "timingTolerance"
+  >,
+): Timing {
   // real ms to drawing time
   const offsets = pauseOffsets(strokes, o.maxPause * o.speed);
   // SMIL has no backwards fill, so a delay
@@ -410,6 +394,33 @@ function timing(strokes: Stroke[], curves: Curve[], o: ExportOptions): Timing {
     playTime: Math.round(cycle / o.speed),
   };
 }
+
+// `t`: ms of drawing time
+// `s`: fraction of stroke `i` drawn
+// a reset retracts it at constant speed
+export function cycleKeys(t: Timing, i: number): ArcKey[] {
+  const start = t.starts[i];
+  const end = start + t.durations[i];
+  return [
+    { t: 0, s: 0 },
+    ...t.keys[i].map((k) => ({ t: start + k.t, s: k.s })),
+    ...(t.reset > 0
+      ? [
+          { t: t.backwards(end), s: 1 },
+          { t: t.backwards(start), s: 0 },
+          { t: t.cycle, s: 0 },
+        ]
+      : [{ t: t.cycle, s: 1 }]),
+  ];
+}
+
+// the phases in real ms
+export const timeline = (t: Timing, speed: number): Timeline => ({
+  delay: t.delay / speed,
+  drawing: (t.drawn - t.delay) / speed,
+  hold: t.hold / speed,
+  reset: t.reset / speed,
+});
 
 // constant speed keeps the stroke's duration
 // a dot has no length, so it draws in one step

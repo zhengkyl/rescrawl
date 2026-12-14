@@ -10,6 +10,7 @@ import {
   overrides,
   stem,
 } from "../exportOverrides";
+import { encodePng, exportFrames, type Frames } from "../exportFrames";
 import { type DarkColors, type ExportOptions, exportSvg, inkBounds } from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { curveKnobs, outlineKnobs, strokeCurve } from "../ink";
@@ -17,7 +18,7 @@ import { savedSignal } from "../storage";
 import { useStrokes } from "../strokeStore";
 import { Segmented, Slider, Switch } from "./Controls";
 import { CopyButton, type Format, FormatMenu, Size } from "./ExportControls";
-import { Preview, highlight } from "./ExportPreview";
+import { CanvasFrame, Preview, SvgFrame, highlight } from "./ExportPreview";
 import { ExportTimeline, PhaseFields, type PhaseName } from "./ExportTimeline";
 import { Icon } from "./Icon";
 import { SwatchMenu } from "./Swatches";
@@ -86,20 +87,26 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const panelRef = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<Settings>) => (settings.value = { ...settings.value, ...patch });
   const { format, play, speed, delay, hold, reset, maxPause, ghost, method } = settings.value;
-  const animated = play !== "none";
-  const { size, margin, precision, background, darkMode, light, title, svgName } = overrides.value;
+  const svg = format === "svg";
+  const animated = svg && play !== "none";
+  const loop = animated && play === "loop";
+  const { size, margin, precision, background, darkMode, light, title, fileName } = overrides.value;
   const titleStem = stem(title, DEFAULT_TITLE);
   const override = (patch: Partial<ExportOverrides>) => {
     overrides.value = { ...overrides.value, ...patch };
   };
   const [scope, setScope] = useState<"all" | "selected">("all");
   const [view, setView] = useState<"preview" | "code">("preview");
-  const [scheme, setScheme] = useState<"light" | "dark">("light");
+  const [page, setPage] = useState<"light" | "dark">("light");
   const [locked, setLocked] = useState(true);
   const [tab, setTab] = useState<Tab>("image");
   // a new object for each press, to flash again
   const [flash, setFlash] = useState<{ phase: PhaseName } | null>(null);
-  const tabs: Tab[] = animated ? ["image", "timing", "svg"] : ["image", "svg"];
+  const tabs = [
+    "image" as const,
+    ...(animated ? ["timing" as const] : []),
+    ...(svg ? ["svg" as const] : []),
+  ];
   const shown = tabs.includes(tab) ? tab : "image";
 
   const strokes = useMemo(
@@ -108,14 +115,15 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   );
   const drawnColors = useMemo(() => [...new Set(strokes.map((s) => s.color))], [strokes]);
   const lightColor = (drawn: string) => light[drawn] ?? drawn;
+  // a PNG holds one scheme
   const dark = useMemo<DarkColors | null>(() => {
-    if (!darkMode) return null;
+    if (!svg || !darkMode) return null;
     const { dark, darkBackground = background } = overrides.value;
     return {
       background: darkBackground,
       colors: Object.fromEntries(drawnColors.map((c) => [c, dark[c] ?? lightColor(c)])),
     };
-  }, [overrides.value, drawnColors]);
+  }, [overrides.value, drawnColors, svg]);
   // the curves as drawn on the canvas
   const curves = useMemo(
     () => (open ? strokes.map((s) => strokeCurve(s, curveOptions)) : null),
@@ -130,7 +138,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     height: Math.max(1, Math.ceil(ink?.height ?? 0)),
   };
   const exported = useMemo(() => {
-    if (curves == null) return null;
+    if (curves == null || !svg) return null;
     const { width, height } = out;
     return exportSvg(strokes, curves, outlineOptions, {
       ...settings.value,
@@ -143,15 +151,28 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       precision,
     });
   }, [curves, outlineOptions, settings.value, overrides.value, dark, out.width, out.height]);
+  const frames = useMemo(() => {
+    if (curves == null || format !== "png") return null;
+    return exportFrames(strokes, curves, outlineOptions, {
+      ...settings.value,
+      play: "none",
+      width: out.width,
+      height: out.height,
+      margin,
+      background,
+      colors: light,
+    });
+  }, [curves, outlineOptions, settings.value, margin, background, light, out.width, out.height]);
   const finest = exported?.finest ?? 0;
   const code = useMemo(() => (exported ? highlight(exported.svg) : null), [exported]);
   const gzipped = useGzipBytes(exported?.svg ?? "");
 
   const duration = useSignal(0);
-  const clock = usePlayhead(duration, play === "loop");
+  const clock = usePlayhead(duration, loop);
   useEffect(() => {
     duration.value = exported?.duration ?? 0;
   }, [exported]);
+  const pngBytes = usePngBytes(frames);
 
   // before paint, the content is already gone
   useLayoutEffect(() => {
@@ -165,12 +186,13 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     else if (!open && dialog.open) dialog.close();
   }, [open]);
 
+  // after the duration's effect, so it plays to the new end
   useEffect(() => {
     if (open) {
       clock.seek(0);
       clock.startPlayback();
     } else clock.pause();
-  }, [open]);
+  }, [open, format]);
 
   useEffect(() => {
     if (flash == null) return;
@@ -192,7 +214,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   }
 
   function resetTab() {
-    if (shown === "image") override({ ...NO_OVERRIDES, precision, title, svgName });
+    if (shown === "image") override({ ...NO_OVERRIDES, precision, title, fileName });
     else if (shown === "timing") {
       const { speed, maxPause, ghost, delay, hold, reset } = DEFAULTS;
       set({ speed, maxPause, ghost, delay, hold, reset });
@@ -200,6 +222,14 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       const { method, timingTolerance, respectReducedMotion } = DEFAULTS;
       set({ method, timingTolerance, respectReducedMotion });
       override({ precision: NO_OVERRIDES.precision });
+    }
+  }
+
+  function save() {
+    const name = `${stem(fileName, titleStem)}.${format}`;
+    if (exported) download(name, "image/svg+xml", exported.svg);
+    else if (frames) {
+      encodePng(frames).then((png) => download(name, "image/png", png));
     }
   }
 
@@ -237,12 +267,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         if (e.target === ref.current) onClose();
       }}
     >
-      {exported && (
+      {curves && (
         <div class="export-content">
           <div class="export-format">
             <FormatMenu value={format} onPick={(next) => set({ format: next })} />
             {close()}
-            {format === "svg" && (
+            {svg && (
               <>
                 <span aria-hidden="true">Animation</span>
                 <Segmented
@@ -261,14 +291,25 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               </>
             )}
           </div>
-          <div class={`export-main ${view === "preview" ? scheme : ""}`}>
-            {view === "preview" ? (
+          <div class={`export-main ${view === "preview" || !exported ? page : ""}`}>
+            {view === "preview" || !exported ? (
               <div class="export-preview">
                 <Preview
-                  exported={exported}
-                  dark={scheme === "dark"}
-                  elapsed={clock.elapsed}
-                  start={codeToggle}
+                  width={out.width}
+                  height={out.height}
+                  raster={frames != null}
+                  start={exported && codeToggle}
+                  frame={
+                    exported ? (
+                      <SvgFrame
+                        exported={exported}
+                        dark={page === "dark"}
+                        elapsed={clock.elapsed}
+                      />
+                    ) : (
+                      frames && <CanvasFrame frames={frames} />
+                    )
+                  }
                 >
                   <Segmented
                     ariaLabel="Preview page"
@@ -276,18 +317,18 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       { value: "light" as const, label: "Light page", icon: SUN },
                       { value: "dark" as const, label: "Dark page", icon: MOON },
                     ]}
-                    value={scheme}
+                    value={page}
                     onPick={(next, button) => {
-                      if (next !== scheme) blotTransition(button, () => setScheme(next));
+                      if (next !== page) blotTransition(button, () => setPage(next));
                     }}
                   />
                   {close()}
                 </Preview>
-                {exported.timeline && (
+                {exported?.timeline && (
                   <ExportTimeline
                     clock={clock}
                     timeline={exported.timeline}
-                    loop={play === "loop"}
+                    loop={loop}
                     onPhase={(phase) => {
                       setTab("timing");
                       setFlash({ phase });
@@ -366,12 +407,14 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                   <div class="colors">
                     <div class="colors-head">
                       <span>Colors</span>
-                      <Switch
-                        label="Light/Dark"
-                        title="Viewers in dark mode see the dark colors"
-                        on={darkMode}
-                        onChange={(v) => override({ darkMode: v })}
-                      />
+                      {svg && (
+                        <Switch
+                          label="Light/Dark"
+                          title="Viewers in dark mode see the dark colors"
+                          on={darkMode}
+                          onChange={(v) => override({ darkMode: v })}
+                        />
+                      )}
                     </div>
                     {dark && <span class="scheme">Light</span>}
                     <div class="swatches">
@@ -436,7 +479,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     delay={delay}
                     hold={hold}
                     reset={reset}
-                    loop={play === "loop"}
+                    loop={loop}
                     onPhase={(phase, ms) => set({ [phase]: ms })}
                   />
                   <Slider
@@ -519,27 +562,28 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             </div>
             <div class="download">
               <p class="sizes">
-                {formatSize(bytes(exported.svg))} raw ·{" "}
-                {gzipped == null ? "…" : formatSize(gzipped)} gzipped
+                {exported ? (
+                  <>
+                    {formatSize(bytes(exported.svg))} raw ·{" "}
+                    {gzipped == null ? "…" : formatSize(gzipped)} gzipped
+                  </>
+                ) : (
+                  frames && (pngBytes == null ? "…" : formatSize(pngBytes))
+                )}
               </p>
               <div class="save">
                 <label class="field">
                   <input
                     type="text"
-                    value={svgName}
+                    value={fileName}
                     placeholder={titleStem}
                     aria-label="File name"
                     spellcheck={false}
-                    onInput={(e) => override({ svgName: e.currentTarget.value })}
+                    onInput={(e) => override({ fileName: e.currentTarget.value })}
                   />
-                  <span aria-hidden="true">.svg</span>
+                  <span aria-hidden="true">.{format}</span>
                 </label>
-                <button
-                  class="primary"
-                  onClick={() =>
-                    download(`${stem(svgName, titleStem)}.svg`, "image/svg+xml", exported.svg)
-                  }
-                >
+                <button class="primary" onClick={save}>
                   Download
                 </button>
               </div>
@@ -549,6 +593,23 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       )}
     </dialog>
   );
+}
+
+// null while encoding
+function usePngBytes(frames: Frames | null): number | null {
+  const [size, setSize] = useState<number | null>(null);
+  useEffect(() => {
+    let current = true;
+    setSize(null);
+    if (frames == null) return;
+    encodePng(frames).then((png) => {
+      if (current) setSize(png.size);
+    });
+    return () => {
+      current = false;
+    };
+  }, [frames]);
+  return size;
 }
 
 // null while computing
