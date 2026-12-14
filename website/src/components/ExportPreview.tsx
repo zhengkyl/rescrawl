@@ -1,9 +1,10 @@
 import { type Signal, useSignalEffect } from "@preact/signals";
 import { type ComponentChildren, type JSX } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Frames } from "../exportFrames";
 import type { Exported } from "../exportSvg";
 import { useGestures } from "../hooks/useGestures";
+import type { Playhead } from "../hooks/usePlayhead";
 import { clamp } from "../math";
 
 // `zoom`: 1 fits the fit area
@@ -151,10 +152,36 @@ export function SvgFrame({
 }
 
 // the file's pixels
-export function CanvasFrame({ frames }: { frames: Frames }) {
+export function CanvasFrame({ frames, elapsed }: { frames: Frames; elapsed: Signal<number> }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => frames.draw(ref.current!.getContext("2d")!, 0), [frames]);
+  const draw = (ms: number) => frames.draw(ref.current!.getContext("2d")!, ms);
+  useLayoutEffect(() => draw(elapsed.peek()), [frames]);
+  useSignalEffect(() => draw(elapsed.value));
   return <canvas ref={ref} width={frames.width} height={frames.height} />;
+}
+
+// plays along with the playhead, and seeks to it
+// when paused or out of step
+export function VideoFrame({ file, clock, loop }: { file: Blob; clock: Playhead; loop: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const url = useMemo(() => URL.createObjectURL(file), [file]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const { elapsed, isPlaying } = clock;
+
+  useEffect(() => {
+    const video = ref.current!;
+    // a pause before it starts rejects
+    if (isPlaying) video.play().catch(() => {});
+    else video.pause();
+  }, [isPlaying, url]);
+
+  useSignalEffect(() => {
+    const s = elapsed.value / 1000;
+    const video = ref.current!;
+    if (video.paused || Math.abs(video.currentTime - s) > 0.1) video.currentTime = s;
+  });
+
+  return <video ref={ref} src={url} muted playsInline loop={loop} />;
 }
 
 const TOKEN = /(<\/?\w+|\/?>)|([\w:-]+)="([^"]*)"|([\w-]+)(?=: )/g;

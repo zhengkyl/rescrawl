@@ -37,8 +37,8 @@ export const NO_OVERRIDES: ExportOverrides = {
 export const DEFAULT_TITLE = "untitled drawing";
 
 // a file name without its extension
-// a typed .svg, .png or .scrawl isn't doubled
+// a typed format extension or .scrawl isn't doubled
 export const stem = (name: string, fallback: string) =>
-  name.trim().replace(/\.(svg|png|scrawl)$/i, "") || fallback;
+  name.trim().replace(/\.(svg|png|gif|mp4|scrawl)$/i, "") || fallback;
 
 export const overrides = savedSignal<ExportOverrides>("rescrawl-overrides-1", NO_OVERRIDES);

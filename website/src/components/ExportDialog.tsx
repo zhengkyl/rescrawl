@@ -1,8 +1,10 @@
-import { useSignal } from "@preact/signals";
+import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { blotTransition } from "../blot";
 import { useApp } from "../context";
 import { download } from "../download";
+import { type Encoded, encodeGif, encodeMp4 } from "../encode";
+import { encodePng, exportFrames, type Frames } from "../exportFrames";
 import {
   DEFAULT_TITLE,
   type ExportOverrides,
@@ -10,15 +12,21 @@ import {
   overrides,
   stem,
 } from "../exportOverrides";
-import { encodePng, exportFrames, type Frames } from "../exportFrames";
-import { type DarkColors, type ExportOptions, exportSvg, inkBounds } from "../exportSvg";
+import {
+  type DarkColors,
+  type ExportOptions,
+  exportSvg,
+  inkBounds,
+  type Timeline,
+} from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { curveKnobs, outlineKnobs, strokeCurve } from "../ink";
 import { savedSignal } from "../storage";
+import type { Stroke } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { Segmented, Slider, Switch } from "./Controls";
 import { CopyButton, type Format, FormatMenu, Size } from "./ExportControls";
-import { CanvasFrame, Preview, SvgFrame, highlight } from "./ExportPreview";
+import { CanvasFrame, highlight, Preview, SvgFrame, VideoFrame } from "./ExportPreview";
 import { ExportTimeline, PhaseFields, type PhaseName } from "./ExportTimeline";
 import { Icon } from "./Icon";
 import { SwatchMenu } from "./Swatches";
@@ -27,9 +35,11 @@ import { SwatchMenu } from "./Swatches";
 type Settings = Omit<
   ExportOptions,
   "width" | "height" | "margin" | "background" | "colors" | "dark" | "precision"
-> & { format: Format };
+> & { format: Format; gifFps: number; mp4Fps: number };
 const DEFAULTS: Settings = {
   format: "svg",
+  gifFps: 25,
+  mp4Fps: 30,
   maxPause: 2000,
   play: "loop",
   speed: 1,
@@ -43,6 +53,8 @@ const DEFAULTS: Settings = {
 };
 const settings = savedSignal("rescrawl-export-6", DEFAULTS);
 const SPEEDS = [1, 2, 4, 8];
+// GIF delays come in 10 ms steps
+const FRAME_RATES = { gif: [10, 20, 25, 50], mp4: [24, 30, 60] };
 const TIMING_TOLERANCES = [0, 25, 50, 100, "constant"] as const;
 const METHOD_HINTS = {
   smil: "Maximum compatibility with legacy browsers and other SVG renderers.",
@@ -86,11 +98,18 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const ref = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<Settings>) => (settings.value = { ...settings.value, ...patch });
-  const { format, play, speed, delay, hold, reset, maxPause, ghost, method } = settings.value;
+  const { format, speed, delay, hold, reset, maxPause, ghost, method } = settings.value;
   const svg = format === "svg";
-  const animated = svg && play !== "none";
-  const loop = animated && play === "loop";
+  // the formats that always play
+  const moving = format === "gif" || format === "mp4";
+  const picked = settings.value.play;
+  const play = svg ? picked : moving ? (picked === "none" ? "loop" : picked) : "none";
+  const animated = play !== "none";
+  const loop = play === "loop";
+  const fps = format === "gif" ? settings.value.gifFps : settings.value.mp4Fps;
   const { size, margin, precision, background, darkMode, light, title, fileName } = overrides.value;
+  // MP4 frames are opaque, white when unset
+  const fill = format === "mp4" ? (background ?? "#ffffff") : background;
   const titleStem = stem(title, DEFAULT_TITLE);
   const override = (patch: Partial<ExportOverrides>) => {
     overrides.value = { ...overrides.value, ...patch };
@@ -115,7 +134,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   );
   const drawnColors = useMemo(() => [...new Set(strokes.map((s) => s.color))], [strokes]);
   const lightColor = (drawn: string) => light[drawn] ?? drawn;
-  // a PNG holds one scheme
+  // a raster file holds one scheme
   const dark = useMemo<DarkColors | null>(() => {
     if (!svg || !darkMode) return null;
     const { dark, darkBackground = background } = overrides.value;
@@ -152,27 +171,53 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     });
   }, [curves, outlineOptions, settings.value, overrides.value, dark, out.width, out.height]);
   const frames = useMemo(() => {
-    if (curves == null || format !== "png") return null;
+    if (curves == null || svg) return null;
+    // H.264 takes even sizes
+    const even = (n: number) => (format === "mp4" ? n + (n % 2) : n);
     return exportFrames(strokes, curves, outlineOptions, {
       ...settings.value,
-      play: "none",
-      width: out.width,
-      height: out.height,
+      play,
+      width: even(out.width),
+      height: even(out.height),
       margin,
-      background,
+      background: fill,
       colors: light,
     });
-  }, [curves, outlineOptions, settings.value, margin, background, light, out.width, out.height]);
+  }, [curves, outlineOptions, settings.value, margin, fill, light, out.width, out.height]);
+  const playback = exported ?? frames;
   const finest = exported?.finest ?? 0;
   const code = useMemo(() => (exported ? highlight(exported.svg) : null), [exported]);
   const gzipped = useGzipBytes(exported?.svg ?? "");
 
   const duration = useSignal(0);
   const clock = usePlayhead(duration, loop);
-  useEffect(() => {
-    duration.value = exported?.duration ?? 0;
-  }, [exported]);
-  const pngBytes = usePngBytes(frames);
+  const before = useRef<{ timeline: Timeline | null; strokes: Stroke[] }>({
+    timeline: null,
+    strokes,
+  });
+  // before paint, so new frames don't show at the old time
+  useLayoutEffect(() => {
+    const timeline = playback?.timeline ?? null;
+    const was = before.current;
+    before.current = { timeline, strokes };
+    duration.value = playback?.duration ?? 0;
+    if (timeline == null) clock.seek(0);
+    // a new timeline or other strokes start over
+    else if (was.timeline == null || was.strokes !== strokes) {
+      clock.seek(0);
+      clock.startPlayback();
+    } else {
+      const ms = clock.elapsed.peek();
+      const next = Math.min(remap(was.timeline, timeline, ms), duration.value);
+      if (next !== ms) {
+        clock.seek(next);
+        // playing from the end of a once preview starts over
+        if (clock.isPlaying && (loop || next < duration.value)) clock.startPlayback();
+      }
+    }
+  }, [playback]);
+  const pngBytes = usePngBytes(format === "png" ? frames : null);
+  const { encoded, error, progress } = useEncoded(moving ? frames : null, format, fps, loop);
 
   // before paint, the content is already gone
   useLayoutEffect(() => {
@@ -185,14 +230,6 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (open && !dialog.open) dialog.showModal();
     else if (!open && dialog.open) dialog.close();
   }, [open]);
-
-  // after the duration's effect, so it plays to the new end
-  useEffect(() => {
-    if (open) {
-      clock.seek(0);
-      clock.startPlayback();
-    } else clock.pause();
-  }, [open, format]);
 
   useEffect(() => {
     if (flash == null) return;
@@ -216,8 +253,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   function resetTab() {
     if (shown === "image") override({ ...NO_OVERRIDES, precision, title, fileName });
     else if (shown === "timing") {
-      const { speed, maxPause, ghost, delay, hold, reset } = DEFAULTS;
-      set({ speed, maxPause, ghost, delay, hold, reset });
+      const { speed, maxPause, ghost, delay, hold, reset, gifFps, mp4Fps } = DEFAULTS;
+      set({ speed, maxPause, ghost, delay, hold, reset, gifFps, mp4Fps });
     } else {
       const { method, timingTolerance, respectReducedMotion } = DEFAULTS;
       set({ method, timingTolerance, respectReducedMotion });
@@ -228,9 +265,20 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   function save() {
     const name = `${stem(fileName, titleStem)}.${format}`;
     if (exported) download(name, "image/svg+xml", exported.svg);
-    else if (frames) {
+    else if (encoded) download(name, encoded.file.type, encoded.file);
+    else if (format === "png" && frames) {
       encodePng(frames).then((png) => download(name, "image/png", png));
     }
+  }
+
+  // a GIF or MP4 once encoded, drawn live before
+  function frame() {
+    if (exported) {
+      return <SvgFrame exported={exported} dark={page === "dark"} elapsed={clock.elapsed} />;
+    }
+    if (encoded?.frames) return <CanvasFrame frames={encoded.frames} elapsed={clock.elapsed} />;
+    if (encoded) return <VideoFrame file={encoded.file} clock={clock} loop={loop} />;
+    return frames && <CanvasFrame frames={frames} elapsed={clock.elapsed} />;
   }
 
   // one in the top bar on a phone, one in the panel's
@@ -272,13 +320,13 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           <div class="export-format">
             <FormatMenu value={format} onPick={(next) => set({ format: next })} />
             {close()}
-            {svg && (
+            {(svg || moving) && (
               <>
                 <span aria-hidden="true">Animation</span>
                 <Segmented
                   ariaLabel="Animation"
                   options={[
-                    { value: "none" as const, label: "None" },
+                    ...(svg ? [{ value: "none" as const, label: "None" }] : []),
                     { value: "once" as const, label: "Once" },
                     { value: "loop" as const, label: "Loop" },
                   ]}
@@ -295,21 +343,17 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             {view === "preview" || !exported ? (
               <div class="export-preview">
                 <Preview
-                  width={out.width}
-                  height={out.height}
-                  raster={frames != null}
-                  start={exported && codeToggle}
-                  frame={
-                    exported ? (
-                      <SvgFrame
-                        exported={exported}
-                        dark={page === "dark"}
-                        elapsed={clock.elapsed}
-                      />
-                    ) : (
-                      frames && <CanvasFrame frames={frames} />
-                    )
+                  width={frames?.width ?? out.width}
+                  height={frames?.height ?? out.height}
+                  raster={!svg}
+                  start={
+                    exported
+                      ? codeToggle
+                      : moving && (
+                          <span class="file-state">{encoded ? "Final file" : "Live preview"}</span>
+                        )
                   }
+                  frame={frame()}
                 >
                   <Segmented
                     ariaLabel="Preview page"
@@ -324,10 +368,10 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                   />
                   {close()}
                 </Preview>
-                {exported?.timeline && (
+                {playback?.timeline && (
                   <ExportTimeline
                     clock={clock}
-                    timeline={exported.timeline}
+                    timeline={playback.timeline}
                     loop={loop}
                     onPhase={(phase) => {
                       setTab("timing");
@@ -420,9 +464,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     <div class="swatches">
                       <SwatchMenu
                         label="Background"
-                        value={background}
+                        value={fill}
                         onPick={(v) => override({ background: v })}
-                        onClear={() => override({ background: null })}
+                        onClear={
+                          format === "mp4" ? undefined : () => override({ background: null })
+                        }
                       />
                       <span class="divider" />
                       <div class="strokes">
@@ -475,6 +521,14 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       onPick={(v) => set({ speed: v })}
                     />
                   </div>
+                  {moving && (
+                    <Segmented
+                      label="Frame rate (fps)"
+                      options={FRAME_RATES[format].map((v) => ({ value: v, label: String(v) }))}
+                      value={fps}
+                      onPick={(v) => set(format === "gif" ? { gifFps: v } : { mp4Fps: v })}
+                    />
+                  )}
                   <PhaseFields
                     delay={delay}
                     hold={hold}
@@ -500,7 +554,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       value={Math.round(ghost * 100)}
                       onInput={(v) => set({ ghost: v / 100 })}
                     />
-                    <p class="hint">Shows a faint copy of the finished drawing.</p>
+                    <p class="hint">
+                      {format === "gif" && fill == null
+                        ? "Does not work with transparent GIFs. Set a background color in Image."
+                        : "Shows a faint copy of the finished drawing."}
+                    </p>
                   </div>
                 </>
               )}
@@ -567,6 +625,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     {formatSize(bytes(exported.svg))} raw ·{" "}
                     {gzipped == null ? "…" : formatSize(gzipped)} gzipped
                   </>
+                ) : moving ? (
+                  encoded ? (
+                    formatSize(encoded.file.size)
+                  ) : (
+                    (error ?? <Encoding progress={progress} />)
+                  )
                 ) : (
                   frames && (pngBytes == null ? "…" : formatSize(pngBytes))
                 )}
@@ -583,7 +647,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                   />
                   <span aria-hidden="true">.{format}</span>
                 </label>
-                <button class="primary" onClick={save}>
+                <button class="primary" onClick={save} disabled={moving && encoded == null}>
                   Download
                 </button>
               </div>
@@ -592,6 +656,68 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         </div>
       )}
     </dialog>
+  );
+}
+
+// a GIF or MP4 of `frames`, encoded again a moment
+// after they change
+// `progress`: the fraction done while encoding
+function useEncoded(frames: Frames | null, format: Format, fps: number, loop: boolean) {
+  const progress = useSignal(0);
+  const [encoded, setEncoded] = useState<Encoded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setEncoded(null);
+    setError(null);
+    progress.value = 0;
+    if (frames == null) return;
+    const encode = format === "gif" ? encodeGif : encodeMp4;
+    const controller = new AbortController();
+    const { signal } = controller;
+    // sliders send changes in a stream
+    const timer = setTimeout(() => {
+      encode({ frames, fps, loop, signal, onProgress: (done) => (progress.value = done) }).then(
+        (result) => {
+          if (!signal.aborted) setEncoded(result);
+        },
+        (e) => {
+          if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
+        },
+      );
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [frames, format, fps, loop]);
+  return { encoded, error, progress };
+}
+
+const PHASES = ["delay", "drawing", "hold", "reset"] as const;
+
+// `ms` on a changed timeline: the same offset into its
+// phase, or the phase's start if that phase changed
+// length; past the end is in the last phase
+function remap(was: Timeline, now: Timeline, ms: number): number {
+  let from = 0;
+  let to = 0;
+  for (const [i, p] of PHASES.entries()) {
+    const last = PHASES.slice(i + 1).every((q) => was[q] === 0);
+    if (ms < from + was[p] || last) return now[p] === was[p] ? to + ms - from : to;
+    from += was[p];
+    to += now[p];
+  }
+  return 0;
+}
+
+// reads `progress` here, so the dialog doesn't
+// render for each frame
+function Encoding({ progress }: { progress: Signal<number> }) {
+  return (
+    <span class="encoding">
+      Encoding {Math.round(progress.value * 100)}%
+      <progress value={progress.value} aria-label="Encoding" />
+    </span>
   );
 }
 
@@ -629,7 +755,12 @@ function useGzipBytes(text: string): number | null {
 }
 
 const bytes = (text: string) => new Blob([text]).size;
-const formatSize = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
+const formatSize = (n: number) =>
+  n < 1024
+    ? `${n} B`
+    : n < 1024 ** 2
+      ? `${(n / 1024).toFixed(1)} KB`
+      : `${(n / 1024 ** 2).toFixed(1)} MB`;
 
 async function gzipBytes(text: string): Promise<number> {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));

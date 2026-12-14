@@ -4,12 +4,11 @@ import { Icon } from "./Icon";
 
 export type Format = "svg" | "gif" | "mp4" | "png";
 
-// `ready`: false until it can be exported
-const FORMATS: { value: Format; label: string; ready: boolean }[] = [
-  { value: "svg", label: "SVG", ready: true },
-  { value: "gif", label: "GIF", ready: false },
-  { value: "mp4", label: "MP4", ready: false },
-  { value: "png", label: "PNG", ready: true },
+const FORMATS: { value: Format; label: string }[] = [
+  { value: "svg", label: "SVG" },
+  { value: "gif", label: "GIF" },
+  { value: "mp4", label: "MP4" },
+  { value: "png", label: "PNG" },
 ];
 
 export function FormatMenu({ value, onPick }: { value: Format; onPick: (format: Format) => void }) {
@@ -39,8 +38,6 @@ export function FormatMenu({ value, onPick }: { value: Format; onPick: (format: 
               key={f.value}
               class="ghost"
               aria-pressed={f.value === value}
-              disabled={!f.ready}
-              title={f.ready ? undefined : "Not available yet"}
               onClick={() => {
                 onPick(f.value);
                 menuRef.current?.hidePopover();

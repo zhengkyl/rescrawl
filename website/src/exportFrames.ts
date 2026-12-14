@@ -34,12 +34,15 @@ type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 // `duration`, `timeline`: as in Exported
 // `draw`: the frame `ms` into a cycle,
 // the finished drawing when still
+// `progress`: the fraction drawn of each stroke at
+// `ms`; frames with the same progress look the same
 export type Frames = {
   width: number;
   height: number;
   duration: number;
   timeline: Timeline | null;
   draw: (ctx: Context, ms: number) => void;
+  progress: (ms: number) => number[];
 };
 
 // A stroke in progress is the final curve cut at the
@@ -96,6 +99,12 @@ export function exportFrames(
     ctx.restore();
   }
 
+  function progress(ms: number) {
+    if (!animated) return curves.map(() => 1);
+    const now = t.playTime > 0 ? clamp(ms / t.playTime, 0, 1) * t.cycle : t.cycle;
+    return keys.map((k) => along(k, "t", now));
+  }
+
   // the same for every frame
   let ghost: OffscreenCanvas | null = null;
 
@@ -104,6 +113,7 @@ export function exportFrames(
     height,
     duration: animated ? t.playTime : 0,
     timeline: animated ? timeline(t, o.speed) : null,
+    progress,
     draw(ctx, ms) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, width, height);
@@ -111,12 +121,7 @@ export function exportFrames(
         ctx.fillStyle = o.background;
         ctx.fillRect(0, 0, width, height);
       }
-      if (!animated) {
-        ctx.setTransform(...transform);
-        curves.forEach((_, i) => paint(ctx, i, 1));
-        return;
-      }
-      if (o.ghost > 0) {
+      if (animated && o.ghost > 0) {
         if (ghost == null) {
           ghost = new OffscreenCanvas(width, height);
           const g = ghost.getContext("2d")!;
@@ -128,9 +133,9 @@ export function exportFrames(
         ctx.drawImage(ghost, 0, 0);
         ctx.globalAlpha = 1;
       }
-      const now = t.playTime > 0 ? clamp(ms / t.playTime, 0, 1) * t.cycle : t.cycle;
+      const fs = progress(ms);
       ctx.setTransform(...transform);
-      curves.forEach((_, i) => paint(ctx, i, along(keys[i], "t", now)));
+      curves.forEach((_, i) => paint(ctx, i, fs[i]));
     },
   };
 }

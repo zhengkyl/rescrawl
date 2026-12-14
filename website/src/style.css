@@ -223,6 +223,10 @@ dialog {
   background: var(--accent);
   color: #fff;
 }
+.primary:disabled {
+  background: var(--fill);
+  color: var(--disabled);
+}
 /* the tool settings scroll, so it must not shrink */
 .reset {
   flex: none;
@@ -1378,6 +1382,32 @@ button:not(:disabled, .tool):active,
   font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
 }
+/* the bar takes the rest of the line */
+#export-dialog .download .encoding {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+#export-dialog .download progress {
+  flex: 1;
+  width: 0;
+  height: 4px;
+  border: none;
+  border-radius: 2px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--fill);
+}
+#export-dialog .download progress::-webkit-progress-bar {
+  background: var(--fill);
+}
+#export-dialog .download progress::-webkit-progress-value {
+  background: var(--accent);
+}
+#export-dialog .download progress::-moz-progress-bar {
+  background: var(--accent);
+}
 /* the name field takes what the button leaves */
 #export-dialog .download .save {
   display: flex;
@@ -1541,6 +1571,17 @@ button:not(:disabled, .tool):active,
 #export-dialog .code-toggle[aria-pressed="true"] {
   background: var(--accent);
   color: #fff;
+}
+/* whether a GIF or MP4 preview is the file yet */
+#export-dialog .file-state {
+  height: var(--control);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius);
+  background: var(--fill);
+  color: var(--ink);
+  white-space: nowrap;
 }
 #export-dialog .preview-bar .zoom {
   min-width: 56px;
@@ -1753,10 +1794,13 @@ button:not(:disabled, .tool):active,
 #export-dialog .export-stage[data-hand="zoom"] {
   cursor: zoom-in;
 }
-/* outline of the SVG's view box */
+/* the file's area, with a faint checkerboard under
+   its clear pixels on either page */
 #export-dialog .export-frame {
   position: absolute;
   outline: 1px dashed var(--accent);
+  background: repeating-conic-gradient(rgb(128 128 128 / 0.12) 0 25%, transparent 0 50%);
+  background-size: 16px 16px;
 }
 #export-dialog .export-frame > * {
   display: block;

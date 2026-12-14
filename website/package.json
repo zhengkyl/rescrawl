@@ -9,6 +9,8 @@
   },
   "dependencies": {
     "@preact/signals": "^2.11.0",
+    "gifenc": "^1.0.3",
+    "mediabunny": "^1.66.7",
     "preact": "^10.26.9",
     "rescrawl": "workspace:*"
   },
