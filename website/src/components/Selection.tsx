@@ -292,16 +292,14 @@ export function Selection() {
           Size
           <input
             type="number"
-            min="1"
-            max="60"
-            step="1"
+            min="0"
+            step="any"
             value={size ?? ""}
             placeholder="mixed"
-            inputMode="numeric"
+            inputMode="decimal"
             onChange={(e) => {
-              // whole sizes, typed ones too
-              const v = Math.round(+(e.target as HTMLInputElement).value);
-              if (v >= 1) change({ size: v });
+              const v = +(e.target as HTMLInputElement).value;
+              if (v > 0) change({ size: v });
             }}
           />
         </label>

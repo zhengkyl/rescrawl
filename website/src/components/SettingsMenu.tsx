@@ -3,7 +3,14 @@ import { useApp } from "../context";
 import { download } from "../download";
 import { DEFAULT_TITLE, NO_OVERRIDES, overrides, stem } from "../exportOverrides";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
-import { type CursorStyle, type Prefs, prefs, type ScrollDevice, type Texture } from "../prefs";
+import {
+  type BrushScaling,
+  type CursorStyle,
+  type Prefs,
+  prefs,
+  type ScrollDevice,
+  type Texture,
+} from "../prefs";
 import { fromScrawl, toScrawl } from "../scrawl";
 import { useStrokes } from "../strokeStore";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
@@ -50,6 +57,11 @@ const TEXTURES: { value: Texture; label: string }[] = [
 const SCROLL_DEVICES: { value: ScrollDevice; label: string }[] = [
   { value: "trackpad", label: "Trackpad" },
   { value: "mouse", label: "Mouse" },
+];
+
+const BRUSH_SCALINGS: { value: BrushScaling; label: string }[] = [
+  { value: "canvas", label: "Canvas" },
+  { value: "screen", label: "Screen" },
 ];
 
 const CURSORS: { value: CursorStyle; label: string; crosshair: boolean; circle: boolean }[] = [
@@ -204,6 +216,15 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
             }))}
             value={prefs.value.cursor}
             onPick={(v) => set({ cursor: v })}
+          />
+        </section>
+        <section>
+          <h2>Brush size scaling</h2>
+          <Segmented
+            ariaLabel="Brush size scaling"
+            options={BRUSH_SCALINGS}
+            value={prefs.value.brushScaling}
+            onPick={(v) => set({ brushScaling: v })}
           />
         </section>
         <section>

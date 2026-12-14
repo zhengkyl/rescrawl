@@ -39,7 +39,7 @@ import { type Layer, prefs } from "../prefs";
 import type { Brush, EditNode, Stroke } from "../stroke";
 import { eventTime, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
-import { brushes, eraser } from "./Brushes";
+import { brushes, eraser, screenSize, strokeSize } from "./Brushes";
 import { drawInk } from "./drawInk";
 
 const INK_CHUNK = 128; // strokes per band
@@ -216,16 +216,16 @@ function Ring({ cx, cy, r }: { cx: number | string; cy: number | string; r: numb
 
 function BrushCursor({
   at,
-  size,
+  brush,
   zoom,
 }: {
   at: Signal<{ x: number; y: number } | null>;
-  size: number;
+  brush: Brush;
   zoom: Signal<number>;
 }) {
   const p = at.value;
   if (p == null) return null;
-  return <Ring cx={p.x} cy={p.y} r={(size * zoom.value) / 2} />;
+  return <Ring cx={p.x} cy={p.y} r={screenSize(brush, zoom.value) / 2} />;
 }
 
 function EraserCursor({ at }: { at: Signal<{ x: number; y: number } | null> }) {
@@ -243,8 +243,7 @@ function SizePreview({
 }) {
   const t = tool.value;
   if (t == null) return null;
-  const px = t === "eraser" ? eraser.value.size : brushes.value[t].size * zoom.value;
-  return <Ring cx="50%" cy="50%" r={px / 2} />;
+  return <Ring cx="50%" cy="50%" r={screenSize(t, zoom.value) / 2} />;
 }
 
 // a mouse reports a fixed 0.5
@@ -903,6 +902,7 @@ export function Canvas() {
       zoom: Math.round(view.zoom.peek() * 100) / 100, // round for easier serializing
       brush: tool,
       ...brushes.value[tool],
+      size: strokeSize(tool, view.zoom.peek()),
       pointer: e.pointerType,
       dpr: window.devicePixelRatio,
     };
@@ -1257,7 +1257,7 @@ export function Canvas() {
         <Marquee box={marquee} />
       </g>
       {(tool === "pen" || tool === "brush") && prefs.value.cursor !== "crosshair" && (
-        <BrushCursor at={hover} size={brushes.value[tool].size} zoom={view.zoom} />
+        <BrushCursor at={hover} brush={tool} zoom={view.zoom} />
       )}
       {tool === "eraser" && <EraserCursor at={hover} />}
       <SizePreview tool={sizePreview} zoom={view.zoom} />

@@ -1,5 +1,6 @@
 import type { Signal } from "@preact/signals";
 import { useApp } from "../context";
+import { prefs } from "../prefs";
 import { savedSignal } from "../storage";
 import { type Brush, BRUSH_DEFAULTS, type BrushSettings } from "../stroke";
 import { Slider } from "./Controls";
@@ -34,6 +35,20 @@ export function sizeOf(tool: Brush | "eraser"): number {
 export function setSizeOf(tool: Brush | "eraser", size: number) {
   if (tool === "eraser") eraser.value = { size };
   else brushes.value = { ...brushes.value, [tool]: { ...brushes.value[tool], size } };
+}
+
+// the size on screen at this zoom
+// the eraser's size is always screen px
+export function screenSize(tool: Brush | "eraser", zoom: number): number {
+  const size = sizeOf(tool);
+  return tool === "eraser" || prefs.value.brushScaling === "screen" ? size : size * zoom;
+}
+
+// a new stroke's size in drawing px, rounded for the
+// saved file
+export function strokeSize(brush: Brush, zoom: number): number {
+  const { size } = brushes.peek()[brush];
+  return prefs.peek().brushScaling === "screen" ? Number((size / zoom).toPrecision(3)) : size;
 }
 
 // the next whole size up or down, within the tool's range

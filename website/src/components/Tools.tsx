@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Tool, useApp } from "../context";
 import type { Brush } from "../stroke";
-import { BrushControls, brushes, eraser, SizeSlider, sizeOf } from "./Brushes";
+import { BrushControls, brushes, eraser, screenSize, SizeSlider, sizeOf } from "./Brushes";
 import { Icon } from "./Icon";
 import { colorName } from "./Swatches";
 import { hasSettings, ToolSettings } from "./ToolSettings";
@@ -126,11 +126,12 @@ const CHIP_MIN = 20;
 // the chip's rim around a big dot
 const CHIP_RIM = 3;
 
-// the size as drawn at 100%, in the tool's color
+// the size as drawn at this zoom, in the tool's color
 // part of the held tool's button, so a press on
 // it is a press on the tool
 function InkDot({ tool }: { tool: Brush | "eraser" }) {
-  const size = sizeOf(tool);
+  const { view } = useApp();
+  const size = screenSize(tool, view.zoom.value);
   const chip = Math.max(CHIP_MIN, size + 2 * CHIP_RIM);
   return (
     <span
