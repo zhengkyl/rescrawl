@@ -11,7 +11,7 @@ import {
 } from "./exportSvg";
 import { type OutlineKnobs, outlinerFor } from "./ink";
 import { clamp } from "./math";
-import type { Stroke } from "./stroke";
+import { type Stroke, strokeStart } from "./stroke";
 
 export type FrameOptions = Pick<
   ExportOptions,
@@ -34,8 +34,8 @@ type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 // `duration`, `timeline`: as in Exported
 // `draw`: the frame `ms` into a cycle,
 // the finished drawing when still
-// `progress`: the fraction drawn of each stroke at
-// `ms`; frames with the same progress look the same
+// `progress`: the fraction of each stroke's time drawn
+// at `ms`; frames with the same progress look the same
 export type Frames = {
   width: number;
   height: number;
@@ -48,7 +48,8 @@ export type Frames = {
 // A stroke in progress is the final curve cut at the
 // pen, with the samples taken by then. Its outline is
 // clipped to the final one, so the ink stays inside
-// where it ends up.
+// where it ends up. A pool grows while the pen rests.
+// The reset retracts the curve with its pools full.
 export function exportFrames(
   strokes: Stroke[],
   curves: Curve[],
@@ -72,14 +73,19 @@ export function exportFrames(
   const keys = curves.map((_, i) => cycleKeys(t, i));
   const arcs = curves.map((c) => nodeArcs(c.nodes));
   const times = curves.map((c) => arcKeys(c.nodes));
+  const begins = strokes.map(strokeStart);
+  // a rest changes a stroke where its ink pools
+  const pools = outliners.map((outliner) => outliner != null && outlineOptions.pooling > 0);
+  // the fraction of stroke `i`'s time at `time`
+  const fraction = (i: number, time: number) => clamp((time - begins[i]) / t.durations[i], 0, 1);
 
-  // `f`: fraction of stroke `i` drawn
+  // `f`: fraction of stroke `i`'s time drawn
   function paint(ctx: Context, i: number, f: number) {
     if (f <= 0) return;
     const stroke = strokes[i];
     const color = o.colors[stroke.color] ?? stroke.color;
     const outliner = outliners[i];
-    const cut = () => cutCurve(curves[i], arcs[i], times[i], f);
+    const cut = () => cutCurve(curves[i], arcs[i], times[i], begins[i] + f * t.durations[i]);
     if (outliner == null) {
       ctx.strokeStyle = color;
       ctx.lineWidth = stroke.size;
@@ -102,7 +108,20 @@ export function exportFrames(
   function progress(ms: number) {
     if (!animated) return curves.map(() => 1);
     const now = t.playTime > 0 ? clamp(ms / t.playTime, 0, 1) * t.cycle : t.cycle;
-    return keys.map((k) => along(k, "t", now));
+    return curves.map((_, i) => {
+      if (now <= t.drawn) {
+        const f = clamp((now - t.starts[i]) / t.durations[i], 0, 1);
+        if (pools[i] || f <= 0 || f >= 1) return f;
+        // the end of a rest, so the frames during it match
+        const arc = along(times[i], "t", begins[i] + f * t.durations[i]);
+        return fraction(i, along(times[i], "s", arc));
+      }
+      // the reset's place along the stroke, as a time
+      const s = along(keys[i], "t", now);
+      const total = arcs[i][arcs[i].length - 1];
+      if (s <= 0 || s >= 1 || total === 0) return s;
+      return fraction(i, along(times[i], "s", s * total));
+    });
   }
 
   // the same for every frame
@@ -176,18 +195,19 @@ function before(a: CubicNode, b: CubicNode, u: number): [P, P, P, P] {
   return [p0, p01, p012, p0123];
 }
 
-// the curve as far as the pen got by fraction `f`
-// of its length, with the samples taken by then
+// the curve as far as the pen got by `time`, with the
+// samples taken by then; the last one's stay ends by
+// `time`, so its pool is the size it was then
 // `arcs`: from nodeArcs, `times`: from arcKeys
-function cutCurve(curve: Curve, arcs: number[], times: ArcKey[], f: number): Curve {
+function cutCurve(curve: Curve, arcs: number[], times: ArcKey[], time: number): Curve {
   const ns = curve.nodes;
+  const taken = curve.samples.filter((sample) => sample.t <= time);
+  const last = taken.pop() ?? curve.samples[0];
+  const samples = [...taken, { ...last, stay: clamp(time - last.t, 0, last.stay) }];
   const total = arcs[arcs.length - 1];
   // a dot has no length
-  if (ns.length < 2 || total === 0) return curve;
-  const s = f * total;
-  const time = along(times, "s", s);
-  const taken = curve.samples.filter((sample) => sample.t <= time);
-  const samples = taken.length > 0 ? taken : curve.samples.slice(0, 1);
+  if (ns.length < 2 || total === 0) return { ...curve, samples };
+  const s = along(times, "t", time);
   let k = 0;
   while (k + 2 < ns.length && arcs[k + 1] <= s) k++;
   const within = s - arcs[k];
