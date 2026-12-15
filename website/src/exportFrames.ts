@@ -1,5 +1,6 @@
 import type { CubicNode, Curve, Outline } from "rescrawl";
 import { type ArcKey, arcKeys, cubicLength, nodeArcs } from "./arcKeys";
+import { type Box, inkBox, union } from "./bounds";
 import {
   cycleKeys,
   type ExportOptions,
@@ -36,6 +37,10 @@ type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 // the finished drawing when still
 // `progress`: the fraction of each stroke's time drawn
 // at `ms`; frames with the same progress look the same
+// `updater`: draws frames on `ctx` in any order, each
+// over the one before: it redraws the strokes that
+// changed and returns the box redrawn, output px, null
+// for none; the first draws the whole frame
 export type Frames = {
   width: number;
   height: number;
@@ -43,6 +48,7 @@ export type Frames = {
   timeline: Timeline | null;
   draw: (ctx: Context, ms: number) => void;
   progress: (ms: number) => number[];
+  updater: (ctx: Context) => (ms: number) => Box | null;
 };
 
 // A stroke in progress is the final curve cut at the
@@ -66,9 +72,22 @@ export function exportFrames(
   const dot = 0.01 / scale;
 
   const outliners = strokes.map((s) => outlinerFor(s, outlineOptions));
+  const outlines = curves.map((c, i) => outliners[i]?.(c));
   const finished = curves.map((c, i) => {
-    const outliner = outliners[i];
-    return outliner == null ? linePath(c.nodes, dot) : outlinePath(outliner(c));
+    const outline = outlines[i];
+    return outline == null ? linePath(c.nodes, dot) : outlinePath(outline);
+  });
+  // output px that hold a stroke's ink at any time,
+  // out a px for antialiasing; null off the frame
+  const boxes = curves.map((c, i) => {
+    const b = inkBox(c, outlines[i], strokes[i].size);
+    const box = {
+      x0: Math.max(0, Math.floor(b.x0 * scale + dx) - 1),
+      y0: Math.max(0, Math.floor(b.y0 * scale + dy) - 1),
+      x1: Math.min(width, Math.ceil(b.x1 * scale + dx) + 1),
+      y1: Math.min(height, Math.ceil(b.y1 * scale + dy) + 1),
+    };
+    return box.x0 < box.x1 && box.y0 < box.y1 ? box : null;
   });
   const keys = curves.map((_, i) => cycleKeys(t, i));
   const arcs = curves.map((c) => nodeArcs(c.nodes));
@@ -127,34 +146,77 @@ export function exportFrames(
   // the same for every frame
   let ghost: OffscreenCanvas | null = null;
 
+  const full = { x0: 0, y0: 0, x1: width, y1: height };
+
+  // `box` of the frame with each stroke drawn to its
+  // fraction in `fs`; strokes that meet it draw whole
+  function render(ctx: Context, fs: number[], box: Box) {
+    const { x0, y0, x1, y1 } = box;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+    if (o.background != null) {
+      ctx.fillStyle = o.background;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
+    if (animated && o.ghost > 0) {
+      // faded as one layer, so overlaps don't darken,
+      // and once, so a box of it draws as the whole
+      if (ghost == null) {
+        const ink = new OffscreenCanvas(width, height);
+        const g = ink.getContext("2d")!;
+        g.setTransform(...transform);
+        curves.forEach((_, i) => paint(g, i, 1));
+        ghost = new OffscreenCanvas(width, height);
+        const faded = ghost.getContext("2d")!;
+        faded.globalAlpha = o.ghost;
+        faded.drawImage(ink, 0, 0);
+      }
+      ctx.drawImage(ghost, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+    }
+    ctx.setTransform(...transform);
+    curves.forEach((_, i) => {
+      const b = boxes[i];
+      if (b != null && b.x0 < x1 && b.x1 > x0 && b.y0 < y1 && b.y1 > y0) paint(ctx, i, fs[i]);
+    });
+  }
+
   return {
     width,
     height,
     duration: animated ? t.playTime : 0,
     timeline: animated ? timeline(t, o.speed) : null,
     progress,
-    draw(ctx, ms) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, width, height);
-      if (o.background != null) {
-        ctx.fillStyle = o.background;
-        ctx.fillRect(0, 0, width, height);
-      }
-      if (animated && o.ghost > 0) {
-        if (ghost == null) {
-          ghost = new OffscreenCanvas(width, height);
-          const g = ghost.getContext("2d")!;
-          g.setTransform(...transform);
-          curves.forEach((_, i) => paint(g, i, 1));
+    draw: (ctx, ms) => render(ctx, progress(ms), full),
+    updater(ctx) {
+      // boxes are drawn here and copied over: clipping
+      // strokes to a box changes their antialiasing.
+      // All frames draw here, on the CPU, so they
+      // rasterize alike.
+      const layer = new OffscreenCanvas(width, height).getContext("2d", {
+        willReadFrequently: true,
+      })!;
+      let drawn: number[] | null = null;
+      return (ms) => {
+        const fs = progress(ms);
+        const before = drawn;
+        drawn = fs;
+        let box: Box = full;
+        if (before != null) {
+          const changed: Box[] = [];
+          fs.forEach((f, i) => {
+            const b = boxes[i];
+            if (f !== before[i] && b != null) changed.push(b);
+          });
+          if (changed.length === 0) return null;
+          box = union(changed);
         }
-        // one layer, so overlaps don't darken
-        ctx.globalAlpha = o.ghost;
-        ctx.drawImage(ghost, 0, 0);
-        ctx.globalAlpha = 1;
-      }
-      const fs = progress(ms);
-      ctx.setTransform(...transform);
-      curves.forEach((_, i) => paint(ctx, i, fs[i]));
+        render(layer, fs, box);
+        const { x0, y0, x1, y1 } = box;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.drawImage(layer.canvas, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+        return box;
+      };
     },
   };
 }

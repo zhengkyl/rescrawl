@@ -1,3 +1,4 @@
+import { type Box, union } from "./bounds";
 import type { Frames } from "./exportFrames";
 import { clamp } from "./math";
 
@@ -32,12 +33,18 @@ function schedule(frames: Frames, fps: number, loop: boolean) {
   };
 }
 
-// lets the page respond between frames
+// lets the page respond between frames; a message
+// comes back sooner than a timer, which waits 4 ms
+// once timers nest
 function pacer() {
+  const { port1, port2 } = new MessageChannel();
   let last = performance.now();
   return async () => {
     if (performance.now() - last < 16) return;
-    await new Promise((resolve) => setTimeout(resolve));
+    await new Promise((resolve) => {
+      port1.onmessage = resolve;
+      port2.postMessage(null);
+    });
     last = performance.now();
   };
 }
@@ -90,11 +97,13 @@ export async function encodeGif({ frames, fps, loop, onProgress, signal }: Job):
 
   const gif = GIFEncoder();
   let written = 0;
+  // `box`: where the frame goes, output px
   // `dispose`: 1 keeps the frame under the next one,
-  // 2 clears it first
-  type Frame = { index: Uint8Array; delay: number; dispose: number };
-  const write = ({ index, delay, dispose }: Frame) =>
-    gif.writeFrame(index, width, height, {
+  // 2 clears its box first
+  type Frame = { index: Uint8Array; box: Box; delay: number; dispose: number };
+  const write = ({ index, box, delay, dispose }: Frame) => {
+    const start = gif.bytesView().length;
+    gif.writeFrame(index, box.x1 - box.x0, box.y1 - box.y0, {
       palette: written++ === 0 ? [...palette, [0, 0, 0]] : undefined,
       delay,
       repeat: loop ? 0 : -1,
@@ -102,79 +111,144 @@ export async function encodeGif({ frames, fps, loop, onProgress, signal }: Job):
       transparentIndex: clear,
       dispose,
     });
+    if (box.x0 === 0 && box.y0 === 0) return;
+    // gifenc puts each frame at 0, 0; its image
+    // descriptor follows the 8 byte control extension
+    const bytes = gif.bytesView();
+    const descriptor = start + 8;
+    if (bytes[descriptor] !== 0x2c) throw new Error("Unexpected GIF frame layout.");
+    bytes.set([box.x0 & 0xff, box.x0 >> 8, box.y0 & 0xff, box.y0 >> 8], descriptor + 1);
+  };
+  const full = { x0: 0, y0: 0, x1: width, y1: height };
+  // an empty box, and `include` grows a box to hold
+  // a pixel
+  const empty = () => ({ x0: width, y0: height, x1: 0, y1: 0 });
+  const include = (box: Box, x: number, y: number) => {
+    box.x0 = Math.min(box.x0, x);
+    box.y0 = Math.min(box.y0, y);
+    box.x1 = Math.max(box.x1, x + 1);
+    box.y1 = Math.max(box.y1, y + 1);
+  };
+  // `index` over `box` placed in `to`, clear around it
+  const grow = (index: Uint8Array, box: Box, to: Box) => {
+    const w = box.x1 - box.x0;
+    const out = new Uint8Array((to.x1 - to.x0) * (to.y1 - to.y0)).fill(clear);
+    for (let y = box.y0; y < box.y1; y++) {
+      const row = (y - box.y0) * w;
+      out.set(index.subarray(row, row + w), (y - to.y0) * (to.x1 - to.x0) + box.x0 - to.x0);
+    }
+    return out;
+  };
   const turn = pacer();
-  let first = new Uint8Array(0);
-  let previous: Uint8Array | null = null;
-  let drawn = "";
+  const update = frames.updater(ctx);
+  // the index of each pixel after the last frame
+  const screen = new Uint8Array(width * height);
+  // the pixels of `screen` within `box`
+  const crop = (box: Box) => {
+    const w = box.x1 - box.x0;
+    const out = new Uint8Array(w * (box.y1 - box.y0));
+    for (let y = box.y0; y < box.y1; y++) {
+      out.set(screen.subarray(y * width + box.x0, y * width + box.x1), (y - box.y0) * w);
+    }
+    return out;
+  };
   // the pixels each new look changes, for the preview
   // `lookOf`: the looks frame `k` has gone through
   const looks: { at: Uint32Array; from: Uint8Array; to: Uint8Array }[] = [];
   const lookOf = new Int32Array(count);
   const changes = new Uint32Array(width * height);
+  const from = new Uint8Array(width * height);
   // the coverage of each pixel when its look last
   // changed. While strokes are drawn, a pixel whose
   // coverage drops keeps its look: the tip of a stroke
   // in progress can thin, and a GIF clears a pixel only
-  // with a whole frame. The finished drawing is exact.
+  // by clearing a box and drawing it again. The
+  // finished drawing is exact.
   const held = new Uint8Array(width * height);
+  // around the pixels that kept their look, to look at
+  // again once no stroke is drawn
+  let kept = empty();
+  // the first frame, whole
+  update(at(0));
+  const whole = ctx.getImageData(0, 0, width, height).data;
+  const first = indices(whole);
+  screen.set(first);
+  for (let i = 0; i < held.length; i++) held[i] = whole[4 * i + 3];
   // written once a later frame differs, so frames
   // that match add to its delay
-  let pending: Frame = { index: new Uint8Array(0), delay: 0, dispose: 1 };
-  for (let k = 0; k < count; k++) {
+  let pending: Frame = { index: first, box: full, delay: length(0), dispose: 1 };
+  onProgress(1 / count);
+  for (let k = 1; k < count; k++) {
     signal.throwIfAborted();
-    const fs = frames.progress(at(k));
-    const progress = fs.join();
-    if (previous != null && progress === drawn) pending.delay += length(k);
+    const redrawn = update(at(k));
+    const drawing = at(k) < done && frames.progress(at(k)).some((f) => f < 1);
+    let box = redrawn;
+    if (!drawing && kept.x0 < kept.x1) {
+      box = redrawn == null ? kept : union([redrawn, kept]);
+      kept = empty();
+    }
+    if (box == null) pending.delay += length(k);
     else {
-      const data = image(at(k)).data;
+      const w = box.x1 - box.x0;
+      const data = ctx.getImageData(box.x0, box.y0, w, box.y1 - box.y0).data;
       const index = indices(data);
-      if (previous == null) {
-        first = index;
-        for (let i = 0; i < held.length; i++) held[i] = data[4 * i + 3];
-        pending = { index, delay: length(k), dispose: 1 };
-      } else {
-        const drawing = at(k) < done && fs.some((f) => f < 1);
-        const delta = new Uint8Array(index.length);
-        let n = 0;
-        let leaves = false;
-        for (let i = 0; i < index.length; i++) {
-          const coverage = data[4 * i + 3];
-          if (drawing && index[i] !== previous[i] && coverage < held[i]) index[i] = previous[i];
-          if (index[i] === previous[i]) delta[i] = clear;
-          else {
-            held[i] = coverage;
-            delta[i] = index[i];
-            changes[n++] = i;
-            if (index[i] === clear) leaves = true;
+      // the box of the pixels that change
+      const moved = empty();
+      let n = 0;
+      let leaves = false;
+      for (let y = box.y0; y < box.y1; y++) {
+        for (let x = box.x0; x < box.x1; x++) {
+          const i = y * width + x;
+          const j = (y - box.y0) * w + x - box.x0;
+          const coverage = data[4 * j + 3];
+          if (index[j] === screen[i]) continue;
+          if (drawing && coverage < held[i]) {
+            include(kept, x, y);
+            continue;
           }
+          held[i] = coverage;
+          changes[n] = i;
+          from[n++] = screen[i];
+          screen[i] = index[j];
+          if (index[j] === clear) leaves = true;
+          include(moved, x, y);
         }
-        if (n > 0) {
-          const at = changes.slice(0, n);
-          const before = previous;
-          const from = Uint8Array.from(at, (i) => before[i]);
-          looks.push({ at, from, to: Uint8Array.from(at, (i) => index[i]) });
-        }
-        // a clear pixel over the frame before shows it,
-        // so ink that leaves clears that frame, and this
-        // one is written whole
-        if (leaves) {
-          pending.dispose = 2;
-          write(pending);
-          pending = { index, delay: length(k), dispose: 1 };
-        } else if (n > 0) {
-          write(pending);
-          pending = { index: delta, delay: length(k), dispose: 1 };
-        } else pending.delay += length(k);
       }
-      previous = index;
-      drawn = progress;
+      if (n === 0) pending.delay += length(k);
+      else {
+        const changed = changes.slice(0, n);
+        const to = Uint8Array.from(changed, (i) => screen[i]);
+        looks.push({ at: changed, from: from.slice(0, n), to });
+        // a clear pixel over the frame before shows it,
+        // so ink that leaves clears the box of that
+        // frame, grown to cover the ink, and this frame
+        // fills the box again
+        if (leaves) {
+          const both = union([pending.box, moved]);
+          const grown = grow(pending.index, pending.box, both);
+          write({ ...pending, index: grown, box: both, dispose: 2 });
+          pending = { index: crop(both), box: both, delay: length(k), dispose: 1 };
+        } else {
+          write(pending);
+          const mw = moved.x1 - moved.x0;
+          const delta = new Uint8Array(mw * (moved.y1 - moved.y0)).fill(clear);
+          for (const i of changed) {
+            const y = Math.floor(i / width);
+            delta[(y - moved.y0) * mw + i - y * width - moved.x0] = screen[i];
+          }
+          pending = { index: delta, box: moved, delay: length(k), dispose: 1 };
+        }
+      }
     }
     lookOf[k] = looks.length;
     onProgress((k + 1) / count);
     await turn();
   }
   // so the next pass starts clear
-  if (loop) pending.dispose = 2;
+  if (loop) {
+    const grown = grow(pending.index, pending.box, full);
+    pending = { ...pending, index: grown, box: full, dispose: 2 };
+  }
   write(pending);
   gif.finish();
 
@@ -222,7 +296,7 @@ export async function encodeMp4({ frames, fps, loop, onProgress, signal }: Job):
     throw new Error("This browser can't encode MP4 video.");
   }
   const canvas = new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext("2d")!;
+  const update = frames.updater(canvas.getContext("2d")!);
   const target = new BufferTarget();
   const output = new Output({
     format: new Mp4OutputFormat({ fastStart: "in-memory" }),
@@ -242,7 +316,7 @@ export async function encodeMp4({ frames, fps, loop, onProgress, signal }: Job):
   try {
     for (let k = 0; k < count; k++) {
       signal.throwIfAborted();
-      frames.draw(ctx, at(k));
+      update(at(k));
       await source.add(at(k) / 1000, length(k) / 1000);
       onProgress((k + 1) / count);
       await turn();

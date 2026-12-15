@@ -24,5 +24,7 @@ declare module "gifenc" {
     ): void;
     finish(): void;
     bytes(): Uint8Array<ArrayBuffer>;
+    // the bytes so far, without a copy
+    bytesView(): Uint8Array;
   };
 }
