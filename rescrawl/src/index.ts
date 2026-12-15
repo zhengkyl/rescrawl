@@ -12,10 +12,13 @@ export {
   type SpeedOptions,
 } from "./options.ts";
 export {
+  type Ink,
   makeOutlineCurve,
   type Outline,
   type OutlineCurve,
+  outlineInk,
   type OutlineNode,
   type OutlineShape,
 } from "./outline/outline.ts";
+export { finalWidth, makeWidths, type WidthPoint } from "./outline/width.ts";
 export { decimalsFor, writeCurve, writeOutline } from "./write.ts";

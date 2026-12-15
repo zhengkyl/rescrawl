@@ -12,7 +12,7 @@ export type ScrollDevice = "trackpad" | "mouse";
 export type BrushScaling = "canvas" | "screen";
 
 // what debug mode draws over selected strokes
-export type Layer = "points" | "samples" | "nodes" | "handles" | "outlineNodes" | "outlineHandles";
+export type Layer = "nodes" | "handles" | "outlineNodes" | "outlineHandles";
 
 export type Prefs = {
   cursor: CursorStyle;
@@ -30,5 +30,5 @@ export const prefs = savedSignal<Prefs>("rescrawl-prefs-1", {
   scroll: "trackpad",
   brushScaling: "canvas",
   debug: false,
-  layers: ["points", "samples"],
+  layers: ["nodes", "handles"],
 });

@@ -1,4 +1,4 @@
-// Draws rescrawl_steps.svg from rescrawl_steps.scrawl
+// Draws rescrawl_steps.svg from rescrawl_steps.rawscrawl
 import { readFileSync, writeFileSync } from "node:fs";
 import {
   type CubicNode,
@@ -16,9 +16,8 @@ import {
 const DIR = new URL("./", import.meta.url);
 const NAME = "rescrawl_steps";
 
-// strokes in the app's format,
-// see website/src/scrawl.ts
-const lines = readFileSync(new URL(`${NAME}.scrawl`, DIR), "utf8")
+// the pen's input, see website/src/recording.ts
+const lines = readFileSync(new URL(`${NAME}.rawscrawl`, DIR), "utf8")
   .split("\n")
   .filter((l) => l.trim() !== "");
 const header = lines.find((l) => l.startsWith("#") && l.includes("=")) ?? "";

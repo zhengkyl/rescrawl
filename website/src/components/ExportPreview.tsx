@@ -154,7 +154,14 @@ export function SvgFrame({
 // the file's pixels
 export function CanvasFrame({ frames, elapsed }: { frames: Frames; elapsed: Signal<number> }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const draw = (ms: number) => frames.draw(ref.current!.getContext("2d")!, ms);
+  // redraws what changed since the last frame drawn
+  const updater = useRef<{ frames: Frames; update: (ms: number) => unknown } | null>(null);
+  const draw = (ms: number) => {
+    if (updater.current?.frames !== frames) {
+      updater.current = { frames, update: frames.updater(ref.current!.getContext("2d")!) };
+    }
+    updater.current.update(ms);
+  };
   useLayoutEffect(() => draw(elapsed.peek()), [frames]);
   useSignalEffect(() => draw(elapsed.value));
   return <canvas ref={ref} width={frames.width} height={frames.height} />;

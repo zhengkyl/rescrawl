@@ -3,7 +3,7 @@ import { createContext } from "preact";
 import type { MutableRef } from "preact/hooks";
 import { useContext } from "preact/hooks";
 import type { useCanvasView } from "./hooks/useCanvasView";
-import type { Brush, EditNode } from "./stroke";
+import type { Brush, Stroke } from "./stroke";
 
 export type Tool = Brush | "select" | "eraser" | "hand";
 
@@ -25,9 +25,8 @@ type AppContextValue = {
   nodeEdit: Signal<NodeEdit | null>;
   // edits with these nodes picked, or stops with null
   editNodes: (nodes: number[] | null) => void;
-  // sets the one selected stroke's nodes, from the fit's
-  // until it's edited, or back to the fit with undefined
-  editCurve: (op: (nodes: EditNode[]) => EditNode[] | undefined) => void;
+  // for the one selected stroke
+  editStroke: (op: (stroke: Stroke) => Stroke) => void;
   undo: () => void;
   redo: () => void;
   // press that closed something

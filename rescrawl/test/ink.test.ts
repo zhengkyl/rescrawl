@@ -4,17 +4,18 @@ import type { CubicNode } from "../src/fit/cubics.ts";
 import { type Curve, makeFitCurve } from "../src/fit/curve.ts";
 import type { Sample } from "../src/fit/smooth.ts";
 import { dist, type Point } from "../src/math.ts";
-import { CURVE_DEFAULTS, type CurveOptions } from "../src/options.ts";
+import { CURVE_DEFAULTS, type CurveOptions, OUTLINE_DEFAULTS } from "../src/options.ts";
 import { makeOutlineCurve, type OutlineNode } from "../src/outline/outline.ts";
 import { makeSpeedPressure } from "../src/outline/speed.ts";
-import { strokeWidth, type Width } from "../src/outline/width.ts";
+import { makeWidths, radiusAlong, type Width } from "../src/outline/width.ts";
 import { writeCurve, writeOutline } from "../src/write.ts";
 import { startCurve } from "../src/live.ts";
 import { frames, RECORDINGS } from "./recordings.ts";
 
 const fit = makeFitCurve();
 const press = makeSpeedPressure();
-const width = strokeWidth();
+const widths = makeWidths();
+const width = (curve: Curve) => radiusAlong(curve.nodes, widths(curve), OUTLINE_DEFAULTS.maxSize);
 const brush = makeOutlineCurve();
 
 // as the app draws it: a pen's own pressure, else
@@ -221,6 +222,28 @@ describe("pen pressure", () => {
     assert.equal(height(press(fit(at(0)))), fromSpeed);
     assert.equal(height(press(fit(at(1)))), fromSpeed);
   });
+});
+
+// thinned to keep fewer points
+test("thinned widths draw within their tolerance", () => {
+  const size = OUTLINE_DEFAULTS.maxSize;
+  for (const { name, zoom, pointer, strokes } of RECORDINGS) {
+    const tolerance = 0.1 / zoom;
+    for (const stroke of strokes) {
+      const curve = pressing(pointer === "pen")(makeFitCurve({ zoom })(stroke));
+      const all = widths(curve);
+      const some = widths(curve, tolerance);
+      assert.ok(some.length <= all.length);
+      const want = radiusAlong(curve.nodes, all, size);
+      const got = radiusAlong(curve.nodes, some, size);
+      for (let k = 0; k + 1 < curve.nodes.length; k++) {
+        for (const u of [0, 0.25, 0.5, 0.75, 1]) {
+          const off = 2 * Math.abs(got.at(k, u).r - want.at(k, u).r);
+          assert.ok(off <= tolerance + 1e-9, `${name}: ${off} px off at ${k + u}`);
+        }
+      }
+    }
+  }
 });
 
 test("the outline joins every piece", () => {

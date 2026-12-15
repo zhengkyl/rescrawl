@@ -3,9 +3,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { AppContext, type NodeEdit, type Tool } from "../context";
 import { moveNodes, moveStrokes, remove } from "../edit";
 import { useCanvasView } from "../hooks/useCanvasView";
-import { curveKnobs, nodesOf } from "../ink";
 import { letterOf, TYPING } from "../keys";
-import type { Brush, EditNode } from "../stroke";
+import type { Brush, Stroke } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { Actions } from "./Actions";
 import { previewSize, stepSize } from "./Brushes";
@@ -81,7 +80,7 @@ export function Workspace() {
     }
     const edit = nodeEdit.peek();
     if (edit == null) return;
-    const n = nodesOf(after[selected[0]], curveKnobs.peek()).length;
+    const n = after[selected[0]].nodes.length;
     const { segment } = edit;
     nodeEdit.value = {
       nodes: edit.nodes.filter((k) => k < n),
@@ -96,14 +95,13 @@ export function Workspace() {
     store.replace(store.strokes.value.filter((_, i) => !gone.has(i)));
     setSelected([]);
   }
-  function editCurve(op: (nodes: EditNode[]) => EditNode[] | undefined) {
+  function editStroke(op: (stroke: Stroke) => Stroke) {
     if (selected.length !== 1) return;
     const i = selected[0];
     const all = store.strokes.value;
-    const before = nodesOf(all[i], curveKnobs.value);
-    const nodes = op(before);
-    if (nodes === before) return;
-    store.replace(all.map((s, j) => (j === i ? { ...s, nodes } : s)));
+    const edited = op(all[i]);
+    if (edited === all[i]) return;
+    store.replace(all.map((s, j) => (j === i ? edited : s)));
   }
 
   // [ and ] size the pen or brush in hand
@@ -143,7 +141,7 @@ export function Workspace() {
       e.preventDefault();
       if (edit == null) deleteSelected();
       else if (picks.length > 0) {
-        editCurve((ns) => remove(ns, picks));
+        editStroke((s) => remove(s, picks));
         editNodes([]);
       }
       return;
@@ -154,7 +152,10 @@ export function Workspace() {
     if (arrow != null && picks.length > 0 && !taken) {
       e.preventDefault();
       const step = (e.shiftKey ? NUDGE_SHIFT_PX : NUDGE_PX) / view.zoom.peek();
-      editCurve((ns) => moveNodes(ns, picks, arrow[0] * step, arrow[1] * step));
+      editStroke((s) => ({
+        ...s,
+        nodes: moveNodes(s.nodes, picks, arrow[0] * step, arrow[1] * step),
+      }));
       return;
     }
     // with no nodes being edited, the selected strokes move
@@ -199,7 +200,7 @@ export function Workspace() {
     if (key === "a" && !e.shiftKey) {
       e.preventDefault();
       if (edit != null) {
-        const n = nodesOf(store.strokes.value[selected[0]], curveKnobs.value).length;
+        const n = store.strokes.value[selected[0]].nodes.length;
         editNodes([...Array(n).keys()]);
         return;
       }
@@ -264,7 +265,7 @@ export function Workspace() {
         deleteSelected,
         nodeEdit,
         editNodes,
-        editCurve,
+        editStroke,
         undo,
         redo,
         closingPress,

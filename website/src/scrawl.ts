@@ -1,50 +1,40 @@
-import { BRUSH_DEFAULTS, type EditNode, type Point, type Stroke } from "./stroke.ts";
+import type { WidthPoint } from "rescrawl";
+import type { Stroke, StrokeNode } from "./stroke.ts";
 
-// .scrawl files: one stroke per line, made of points separated by ";".
-// a point is x,y,t followed by optional fields (pressure, tiltX, tiltY)
-// first point of stroke is absolute, rest are relative
-// "#" starts a comment/directive line like "# brush=… size=… color=… zoom=…"
-// pointer and dpr say what input drew the strokes.
-// they hold until the next directive line,
-// so a directive line without them means unknown
-// "~" starts the curve of the stroke above, edited by
-// hand: nodes separated by ";", each x,y,t, then the
-// handles in and out relative to it, then flags,
-// "c" for a corner and "e" for edited.
-// x,y,t are relative to the last node's,
-// the first t to the stroke's first point
+// .scrawl files, see ../scrawl-format.md
 //
-//   # scrawl 1
-//   # brush=brush size=16 color=#000000 zoom=1 pointer=mouse dpr=1.25
-//   12.5,40.25,1764301234567.8;2.5,1.75,16.7;3,1.5,16.6
-//   ~12.5,40.25,0,0,0,1.5,0.5;5.5,3.5,33.3,-1,-1,0,0,ce
+//   # scrawl 2
+//   # size=16 color=#000000 zoom=1
+//   x,y,t,inX,inY,outX,outY[,dur][,c];…
+//   ~place,width[,ms,width]…;…
 
-// 1 / precision
-const XY = 100;
-const T = 10;
-const P = 1000;
+const FORMAT = "# scrawl 2";
 
-type Style = Pick<Stroke, "brush" | "size" | "color" | "zoom" | "pointer" | "dpr">;
+// 1 / precision of places
+const PLACE = 1000;
 
-// each stroke's lines after its directive line,
+// 1 / precision, a power of 10 at most `step`
+const gridOf = (step: number) => 10 ** Math.max(0, Math.ceil(Math.log10(1 / step)));
+
+// screen px
+const XY_STEP = 0.02;
+const WIDTH_STEP = 0.04;
+
+// each stroke's lines after its "#" line,
 // kept, as finished strokes never change
 const written = new WeakMap<Stroke, string>();
 
 export function toScrawl(strokes: Stroke[]): string {
-  let out = "# scrawl 1\n";
+  let out = `${FORMAT}\n`;
   let style = "";
   for (const s of strokes) {
-    let next = `# brush=${s.brush} size=${s.size} color=${s.color} zoom=${s.zoom}`;
-    // pointerType is "" when the browser can't tell
-    if (s.pointer) next += ` pointer=${s.pointer}`;
-    if (s.dpr != null) next += ` dpr=${s.dpr}`;
-    next += "\n";
+    const next = `# size=${s.size} color=${s.color} zoom=${s.zoom}\n`;
     if (next !== style) out += next;
     style = next;
     let lines = written.get(s);
     if (lines == null) {
-      lines = `${writePoints(s.points)}\n`;
-      if (s.nodes != null) lines += `~${writeNodes(s.nodes, s.points[0].t)}\n`;
+      lines = `${writeNodes(s)}\n`;
+      if (s.widths != null) lines += `~${writeWidths(s.widths, s.size * s.zoom)}\n`;
       written.set(s, lines);
     }
     out += lines;
@@ -52,171 +42,149 @@ export function toScrawl(strokes: Stroke[]): string {
   return out;
 }
 
-function writePoints(points: Point[]): string {
-  const withP = points.every((p) => p.p != null);
-  let prevX = 0;
-  let prevY = 0;
-  let prevT = 0;
-  let prevP = 0;
-  return points
-    .map((pt) => {
-      const x = Math.round(pt.x * XY);
-      const y = Math.round(pt.y * XY);
-      const t = Math.round(pt.t * T);
-      let values = (x - prevX) / XY + "," + (y - prevY) / XY + "," + (t - prevT) / T;
-      prevX = x;
-      prevY = y;
-      prevT = t;
-      if (withP) {
-        const p = Math.round(pt.p! * P);
-        values += "," + (p - prevP) / P;
-        prevP = p;
-      }
-      return values;
-    })
-    .join(";");
+// whole grid steps from the last value, so rounding
+// doesn't add up
+function stepper(grid: number) {
+  let last = 0;
+  return (v: number) => {
+    const at = Math.round(v * grid);
+    const step = at - last;
+    last = at;
+    return step / grid;
+  };
 }
 
-function writeNodes(nodes: EditNode[], start: number): string {
-  let prevX = 0;
-  let prevY = 0;
-  let prevT = Math.round(start * T);
+function writeNodes({ nodes, zoom }: Stroke): string {
+  const grid = gridOf(XY_STEP / zoom);
+  const x = stepper(grid);
+  const y = stepper(grid);
+  const t = stepper(1);
+  const off = (v: number, from: number) => (Math.round(v * grid) - Math.round(from * grid)) / grid;
   return nodes
     .map((n) => {
-      const x = Math.round(n.x * XY);
-      const y = Math.round(n.y * XY);
-      const t = Math.round(n.t * T);
-      const values = [
-        (x - prevX) / XY,
-        (y - prevY) / XY,
-        (t - prevT) / T,
-        (Math.round(n.ix * XY) - x) / XY,
-        (Math.round(n.iy * XY) - y) / XY,
-        (Math.round(n.ox * XY) - x) / XY,
-        (Math.round(n.oy * XY) - y) / XY,
-      ];
-      prevX = x;
-      prevY = y;
-      prevT = t;
-      const flags = (n.corner ? "c" : "") + (n.edited ? "e" : "");
-      return values.join(",") + (flags === "" ? "" : `,${flags}`);
+      const values: (number | string)[] = [x(n.x), y(n.y), t(n.t)];
+      values.push(off(n.ix, n.x), off(n.iy, n.y), off(n.ox, n.x), off(n.oy, n.y));
+      const dur = Math.round(n.t + n.dur) - Math.round(n.t);
+      if (dur > 0) values.push(dur);
+      if (n.corner) values.push("c");
+      return values.join(",");
     })
     .join(";");
 }
 
-function readNodes(line: string, start: number, fail: (why: string) => never): EditNode[] {
-  const nodes: EditNode[] = [];
+// `px`: the size on screen
+function writeWidths(widths: WidthPoint[], px: number): string {
+  const at = stepper(PLACE);
+  const w = stepper(gridOf(WIDTH_STEP / px));
+  return widths
+    .map((p) => {
+      const values = [at(p.at), w(p.w)];
+      const t = stepper(1);
+      for (const g of p.grow ?? []) values.push(t(g.t), w(g.w));
+      return values.join(",");
+    })
+    .join(";");
+}
+
+type Fail = (why: string) => never;
+
+function numbers(token: string, fail: Fail): number[] {
+  return token.split(",").map((value) => {
+    const n = Number(value);
+    if (value.trim() === "" || !Number.isFinite(n)) fail(`"${token}" isn't all numbers`);
+    return n;
+  });
+}
+
+function readNodes(line: string, fail: Fail): StrokeNode[] {
   let x = 0;
   let y = 0;
-  let t = start;
-  for (const token of line.split(";")) {
-    const values = token.split(",");
-    const flags = values.length === 8 ? values.pop()! : "";
-    const [dx, dy, dt, ix, iy, ox, oy] = values.map(Number);
-    if (values.length !== 7 || !values.every((v) => v !== "" && Number.isFinite(Number(v)))) {
+  let t = 0;
+  return line.split(";").map((token, i) => {
+    const corner = token.endsWith(",c");
+    const values = numbers(corner ? token.slice(0, -2) : token, fail);
+    if (values.length !== 7 && values.length !== 8) {
       fail(`node "${token}" isn't x,y,t and 4 handle numbers`);
     }
-    if (!/^c?e?$/.test(flags)) fail(`node flags "${flags}" aren't "c", "e" or "ce"`);
-    // widths are looked up in time order
-    if (dt < 0) fail(`node "${token}" goes back in time`);
+    const [dx, dy, dt, ix, iy, ox, oy, dur = 0] = values;
+    // playback follows the nodes in time
+    if ((i > 0 && dt < 0) || dur < 0) fail(`node "${token}" goes back in time`);
     x += dx;
     y += dy;
     t += dt;
-    nodes.push({
-      x,
-      y,
-      t,
-      ix: x + ix,
-      iy: y + iy,
-      ox: x + ox,
-      oy: y + oy,
-      corner: flags.includes("c"),
-      edited: flags.includes("e"),
-    });
-  }
-  return nodes;
+    return { x, y, t, dur, ix: x + ix, iy: y + iy, ox: x + ox, oy: y + oy, corner };
+  });
+}
+
+// `last`: the last node's index
+function readWidths(line: string, last: number, fail: Fail): WidthPoint[] {
+  let at = 0;
+  let w = 0;
+  return line.split(";").map((token) => {
+    const [step, dw, ...rest] = numbers(token, fail);
+    if (dw == null || rest.length % 2 > 0) fail(`width "${token}" isn't in pairs`);
+    if (step < 0) fail(`width "${token}" goes back along the line`);
+    // a sum of fractions falls just off the node
+    at = Math.round((at + step) * PLACE) / PLACE;
+    if (at > last) fail(`width "${token}" is past the last node`);
+    const widen = (by: number) => {
+      w += by;
+      // outlines could come out thousands wide
+      if (w < -1e-6 || w > 1 + 1e-6) fail(`width ${w} isn't from 0 to 1`);
+      return w;
+    };
+    const point: WidthPoint = { at, w: widen(dw) };
+    let t = 0;
+    for (let i = 0; i < rest.length; i += 2) {
+      if (rest[i] < 0) fail(`width "${token}" goes back in time`);
+      t += rest[i];
+      (point.grow ??= []).push({ t, w: widen(rest[i + 1]) });
+    }
+    return point;
+  });
 }
 
 export function fromScrawl(text: string): Stroke[] {
-  const style: Style = { brush: "pen", ...BRUSH_DEFAULTS.pen, zoom: 1 };
   const strokes: Stroke[] = [];
+  let style: Pick<Stroke, "size" | "color" | "zoom"> | null = null;
+  let first = true;
   for (const [i, raw] of text.split("\n").entries()) {
     const line = raw.trim();
     if (line === "") continue;
 
-    const fail = (why: string): never => {
+    const fail: Fail = (why) => {
       throw new Error(`line ${i + 1}: ${why}`);
     };
+    if (first) {
+      if (line !== FORMAT) fail(`a drawing starts with "${FORMAT}"`);
+      first = false;
+      continue;
+    }
     if (line.startsWith("#")) {
-      const tokens = line
-        .slice(1)
-        .trim()
-        .split(/\s+/)
-        .map((token) => token.split("="));
-      // a directive line restates the input
-      if (tokens.some(([, value]) => value != null)) {
-        delete style.pointer;
-        delete style.dpr;
-      }
-      for (const [key, value] of tokens) {
-        if (value == null) continue;
-
-        if (key === "brush") {
-          if (value !== "pen" && value !== "brush") fail(`unknown brush "${value}"`);
-          style.brush = value as Style["brush"];
-        } else if (key === "size" || key === "zoom" || key === "dpr") {
-          const n = Number(value);
-          if (!(Number.isFinite(n) && n > 0)) fail(`${key} must be a positive number`);
-          style[key] = n;
-        } else if (key === "color") {
-          // exports write color unescaped
-          if (!/^#[0-9a-f]{6}$/i.test(value)) fail(`color "${value}" isn't #rrggbb`);
-          style.color = value;
-        } else if (key === "pointer" && value !== "") {
-          style.pointer = value;
-        }
-      }
+      // a comment sets nothing
+      if (!/\w=/.test(line)) continue;
+      const values = new Map(
+        line.split(/\s+/).map((token) => token.split("=", 2) as [string, string]),
+      );
+      const positive = (key: string) => {
+        const n = Number(values.get(key));
+        if (!(Number.isFinite(n) && n > 0)) fail(`${key} must be a positive number`);
+        return n;
+      };
+      const color = values.get("color") ?? "";
+      // exports write color unescaped
+      if (!/^#[0-9a-f]{6}$/i.test(color)) fail(`color "${color}" isn't #rrggbb`);
+      style = { size: positive("size"), color, zoom: positive("zoom") };
       continue;
     }
     if (line.startsWith("~")) {
       const above = strokes[strokes.length - 1];
-      if (above == null || above.nodes != null) {
-        fail("a curve line needs a stroke above");
-      }
-      above.nodes = readNodes(line.slice(1), above.points[0].t, fail);
+      if (above == null || above.widths != null) fail("widths need a stroke above");
+      above.widths = readWidths(line.slice(1), above.nodes.length - 1, fail);
       continue;
     }
-
-    const points: Point[] = [];
-    let x = 0;
-    let y = 0;
-    let t = 0;
-    let p = 0;
-    for (const token of line.split(";")) {
-      const values = token.split(",");
-      const withP = values.length >= 4;
-      const dx = Number(values[0]);
-      const dy = Number(values[1]);
-      const dt = Number(values[2]);
-      const dp = withP ? Number(values[3]) : 0;
-      if (
-        !Number.isFinite(dx) ||
-        !Number.isFinite(dy) ||
-        !Number.isFinite(dt) ||
-        !Number.isFinite(dp)
-      ) {
-        fail(`"${token}" isn't at least x,y,t and all numeric`);
-      }
-      x += dx;
-      y += dy;
-      t += dt;
-      p += dp;
-      // PointerEvent.pressure, where the old app stored
-      // 0 to 8192 and outlines came out thousands wide
-      if (withP && (p < -0.001 || p > 1.001)) fail(`pressure ${p} isn't from 0 to 1`);
-      points.push(withP ? { x, y, t, p } : { x, y, t });
-    }
-    strokes.push({ points, ...style });
+    if (style == null) fail("a stroke needs a size, color and zoom above");
+    strokes.push({ nodes: readNodes(line, fail), ...style! });
   }
   return strokes;
 }

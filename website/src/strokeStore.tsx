@@ -6,7 +6,7 @@ import { NO_OVERRIDES, overrides } from "./exportOverrides";
 import { fromScrawl, toScrawl } from "./scrawl";
 import type { Stroke } from "./stroke";
 
-const STROKES_STORAGE_KEY = "rescrawl-strokes-1";
+const STROKES_STORAGE_KEY = "rescrawl-strokes-2";
 
 const MAX_UNDO = 200;
 

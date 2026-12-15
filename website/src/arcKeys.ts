@@ -31,6 +31,41 @@ export function nodeArcs(ns: CubicNode[]): number[] {
   return at;
 }
 
+const lerp = (a: P, b: P, u: number): P => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+
+// the part of the segment before `u`
+export function before(a: CubicNode, b: CubicNode, u: number): [P, P, P, P] {
+  const p0: P = [a.x, a.y];
+  const p1: P = [a.c1x, a.c1y];
+  const p2: P = [a.c2x, a.c2y];
+  const p3: P = [b.x, b.y];
+  const p01 = lerp(p0, p1, u);
+  const p12 = lerp(p1, p2, u);
+  const p012 = lerp(p01, p12, u);
+  const p0123 = lerp(p012, lerp(p12, lerp(p2, p3, u), u), u);
+  return [p0, p01, p012, p0123];
+}
+
+// arc length from the start to a node index + u
+// `arcs`: from nodeArcs
+export function arcAt(ns: CubicNode[], arcs: number[], at: number): number {
+  const k = Math.floor(at);
+  if (k === at) return arcs[k];
+  return arcs[k] + cubicLength(...before(ns[k], ns[k + 1], at - k));
+}
+
+// the u where the segment is `length` long
+export function uAfter(a: CubicNode, b: CubicNode, length: number): number {
+  let lo = 0;
+  let hi = 1;
+  for (let j = 0; j < 16; j++) {
+    const u = (lo + hi) / 2;
+    if (cubicLength(...before(a, b, u)) < length) lo = u;
+    else hi = u;
+  }
+  return (lo + hi) / 2;
+}
+
 // `t`: ms, `s`: arc length drawn by then
 export type ArcKey = { t: number; s: number };
 
@@ -50,6 +85,18 @@ export function arcKeys(ns: CubicNode[]): ArcKey[] {
     }
   });
   return keys;
+}
+
+// `keys` in order of `by`, the other value at `at`
+// where `by` repeats, the last key's
+export function along(keys: ArcKey[], by: "t" | "s", at: number): number {
+  const other = by === "t" ? "s" : "t";
+  let j = 0;
+  while (j + 1 < keys.length && keys[j + 1][by] <= at) j++;
+  const a = keys[j];
+  const b = keys[j + 1];
+  if (b == null || b[by] === a[by]) return a[other];
+  return a[other] + ((at - a[by]) / (b[by] - a[by])) * (b[other] - a[other]);
 }
 
 // Douglas-Peucker, errors in ms

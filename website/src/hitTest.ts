@@ -1,30 +1,20 @@
 import type { OutlineNode } from "rescrawl";
 import { type Box, inkBox, union } from "./bounds";
 import { flatten, type XY } from "./edit";
-import {
-  type CurveKnobs,
-  curveKnobs,
-  nodesOf,
-  type OutlineKnobs,
-  outlineKnobs,
-  outlinerFor,
-  strokeCurve,
-} from "./ink";
+import { lineOf, outlineOf } from "./ink";
 import type { Stroke } from "./stroke";
 import { clamp } from "./math";
 
-const lines = new WeakMap<Stroke, { options: CurveKnobs; line: XY[] }>();
+const flats = new WeakMap<Stroke, XY[]>();
 
-// the curve as drawn, since smoothing and edits move it
-// off the points
-function lineOf(s: Stroke): XY[] {
-  const options = curveKnobs.value;
-  const kept = lines.get(s);
-  if (kept != null && kept.options === options) return kept.line;
-  const ns = nodesOf(s, options);
-  const line = flatten(ns, 0, ns.length - 1, 1);
-  lines.set(s, { options, line });
-  return line;
+// the stroke's line as points
+function flatOf(s: Stroke): XY[] {
+  let flat = flats.get(s);
+  if (flat == null) {
+    flat = flatten(s.nodes, 0, s.nodes.length - 1, 1);
+    flats.set(s, flat);
+  }
+  return flat;
 }
 
 const boxes = new WeakMap<XY[], Box>();
@@ -48,22 +38,18 @@ function boxOf(line: XY[]): Box {
 // the pen
 type Drawn = { rings: XY[][] | null; box: Box };
 
-const drawn = new WeakMap<Stroke, { curve: CurveKnobs; outline: OutlineKnobs; drawn: Drawn }>();
+const drawn = new WeakMap<Stroke, Drawn>();
 
 function drawnOf(s: Stroke): Drawn {
-  const curveOptions = curveKnobs.value;
-  const outlineOptions = outlineKnobs.value;
-  const kept = drawn.get(s);
-  if (kept != null && kept.curve === curveOptions && kept.outline === outlineOptions) {
-    return kept.drawn;
+  let d = drawn.get(s);
+  if (d == null) {
+    const outline = outlineOf(s);
+    d = {
+      rings: outline?.shapes.map((shape) => ring(shape.nodes)) ?? null,
+      box: inkBox(lineOf(s), outline, s.size),
+    };
+    drawn.set(s, d);
   }
-  const curve = strokeCurve(s, curveOptions);
-  const outline = outlinerFor(s, outlineOptions)?.(curve);
-  const d = {
-    rings: outline?.shapes.map((shape) => ring(shape.nodes)) ?? null,
-    box: inkBox(curve, outline, s.size),
-  };
-  drawn.set(s, { curve: curveOptions, outline: outlineOptions, drawn: d });
   return d;
 }
 
@@ -142,7 +128,7 @@ const overlaps = (a: Box, b: Box) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y
 
 // the line's box out by half the size, which holds a
 // brush's outline too, without building it
-const roughBox = (s: Stroke) => grow(boxOf(lineOf(s)), s.size / 2);
+const roughBox = (s: Stroke) => grow(boxOf(flatOf(s)), s.size / 2);
 
 // from the segment ab to the ink, 0 inside it
 // Infinity when it's further than `reach` from the
@@ -158,7 +144,7 @@ function gapToInk(s: Stroke, a: XY, b: XY, reach: number): number {
     if (inside(rings, a) || inside(rings, b)) return 0;
     return Math.min(...rings.map((r) => gapToLine(r, a, b)));
   }
-  return Math.max(0, gapToLine(lineOf(s), a, b) - s.size / 2);
+  return Math.max(0, gapToLine(flatOf(s), a, b) - s.size / 2);
 }
 
 function gapToLine(line: XY[], a: XY, b: XY): number {
@@ -232,7 +218,7 @@ export function strokesInBox(strokes: Stroke[], box: Box): number[] {
     const { rings } = drawnOf(s);
     const hit =
       rings == null
-        ? lineInBox(lineOf(s), grow(box, s.size / 2))
+        ? lineInBox(flatOf(s), grow(box, s.size / 2))
         : rings.some((r) => lineInBox(r, box)) || inside(rings, { x: box.x0, y: box.y0 });
     if (hit) hits.push(i);
   });

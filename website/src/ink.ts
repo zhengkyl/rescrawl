@@ -4,103 +4,137 @@ import {
   type CurveOptions,
   makeFitCurve,
   makeOutlineCurve,
+  makeWidths,
   type Outline,
-  type OutlineCurve,
   OUTLINE_DEFAULTS,
+  outlineInk,
+  type Point,
   SPEED_DEFAULTS,
+  startCurve,
   writeCurve,
   writeOutline,
 } from "rescrawl";
+import { PRESSURE_CURVES, type PressureCurve, SIZE_CURVES, type SizeCurve } from "./curves";
 import { fromCubics, toCubics } from "./edit";
+import { keepInput } from "./recentInput";
 import { savedSignal } from "./storage";
-import type { EditNode, Point, Stroke } from "./stroke";
+import type { Brush, Stroke } from "./stroke";
 
+// the settings draw new strokes, finished ones keep
+// what they made
 // zoom and size come from each stroke
 export type CurveKnobs = Omit<CurveOptions, "zoom">;
 const { zoom: _zoom, ...curveDefaults } = CURVE_DEFAULTS;
 
 // `penPressure`: a pen's own, else from speed
-// `thinning`: 0 to 1, minSize is size × (1 − thinning)
+// `minSize`: 0 to 1, of the stroke's size
 export type OutlineKnobs = {
   penPressure: boolean;
-  thinning: number;
+  minSize: number;
+  sizeCurve: SizeCurve;
   minSpeed: number;
   maxSpeed: number;
+  pressureCurve: PressureCurve;
   speedWindowPx: number;
-  spread: number;
+  taper: number;
   pooling: number;
 };
 export const outlineDefaults: OutlineKnobs = {
   penPressure: true,
-  thinning: 1 - OUTLINE_DEFAULTS.minSize / OUTLINE_DEFAULTS.maxSize,
+  minSize: OUTLINE_DEFAULTS.minSize / OUTLINE_DEFAULTS.maxSize,
+  sizeCurve: "linear",
   minSpeed: SPEED_DEFAULTS.minSpeed,
   maxSpeed: SPEED_DEFAULTS.maxSpeed,
+  pressureCurve: "linear",
   speedWindowPx: SPEED_DEFAULTS.windowPx,
-  spread: OUTLINE_DEFAULTS.spread,
+  taper: OUTLINE_DEFAULTS.taper,
   pooling: OUTLINE_DEFAULTS.pooling,
 };
 
 // bump when a knob's meaning, default or range changes
 export const curveKnobs = savedSignal<CurveKnobs>("rescrawl-curve-8", curveDefaults);
-export const outlineKnobs = savedSignal<OutlineKnobs>("rescrawl-outline-5", outlineDefaults);
+export const outlineKnobs = savedSignal<OutlineKnobs>("rescrawl-outline-6", outlineDefaults);
 
-// none for the pen, which strokes the curve
-// a pen's own pressure, else from speed
-export function outlinerFor(stroke: Stroke, k: OutlineKnobs): OutlineCurve | undefined {
-  if (stroke.brush === "pen") return undefined;
-  const { size } = stroke;
-  return makeOutlineCurve(
-    {
-      minSize: size * (1 - k.thinning),
-      maxSize: size,
-      spread: k.spread,
-      pooling: k.pooling,
-    },
-    k.penPressure && stroke.pointer === "pen"
+// screen px at the zoom a stroke was drawn at: how far
+// its outline may be off its widths, and the saved
+// widths off the ones drawn
+const OUTLINE_PX = 0.5;
+const WIDTH_PX = 0.1;
+
+type Look = Pick<Stroke, "size" | "color" | "zoom">;
+
+// Draws a stroke with the settings as the press found
+// them, the pen's as a line of one width. `end` makes the
+// finished stroke.
+// `pointer`: what drew it, PointerEvent.pointerType
+export function startStroke(brush: Brush, look: Look, pointer: string) {
+  const k = outlineKnobs.value;
+  const knobs = { ...curveKnobs.value, ...k };
+  const fit = makeFitCurve({ ...curveKnobs.value, zoom: look.zoom });
+  const options = {
+    minSize: look.size * k.minSize,
+    maxSize: look.size,
+    sizeCurve: SIZE_CURVES[k.sizeCurve].at,
+    taper: k.taper,
+    pooling: k.pooling,
+  };
+  const speed =
+    k.penPressure && pointer === "pen"
       ? undefined
-      : { minSpeed: k.minSpeed, maxSpeed: k.maxSpeed, windowPx: k.speedWindowPx },
-  );
+      : {
+          minSpeed: k.minSpeed,
+          maxSpeed: k.maxSpeed,
+          pressureCurve: PRESSURE_CURVES[k.pressureCurve].at,
+          windowPx: k.speedWindowPx,
+        };
+  const live = startCurve(fit, brush === "pen" ? undefined : makeOutlineCurve(options, speed));
+  return {
+    draw(points: Point[], now: number): string {
+      const { curve, outline } = live.draw(points, now);
+      return outline == null ? writeCurve(curve) : writeOutline(outline);
+    },
+    end(points: Point[]): Stroke {
+      const { curve } = live.end(points);
+      const stroke: Stroke = { ...look, nodes: fromCubics(curve.nodes) };
+      if (brush === "brush") {
+        stroke.widths = makeWidths(options, speed)(curve, WIDTH_PX / look.zoom);
+      }
+      keepInput(stroke, { ...look, brush, points, pointer, dpr: devicePixelRatio, knobs });
+      return stroke;
+    },
+  };
 }
 
-// finished strokes' fits, by their points, which an
-// edit, a new color or size keeps
-const fits = new WeakMap<Point[], { options: CurveKnobs; zoom: number; curve: Curve }>();
+type Line = Pick<Curve, "nodes" | "tolerance">;
 
-// the library's fit, even where the stroke was edited
-// now: the pen is still down
-export function fitStroke(stroke: Stroke, options: CurveKnobs, now?: number) {
-  const { points, zoom } = stroke;
-  const fit = makeFitCurve({ ...options, zoom });
-  if (now != null) return fit(points, now);
-  const kept = fits.get(points);
-  if (kept != null && kept.options === options && kept.zoom === zoom) return kept.curve;
-  const curve = fit(points);
-  fits.set(points, { options, zoom, curve });
-  return curve;
+const lines = new WeakMap<Stroke, Line>();
+
+// the stroke's line as the library draws it
+export function lineOf(stroke: Stroke): Line {
+  let line = lines.get(stroke);
+  if (line == null) {
+    line = { nodes: toCubics(stroke.nodes), tolerance: OUTLINE_PX / stroke.zoom };
+    lines.set(stroke, line);
+  }
+  return line;
 }
 
-// the fit with nodes edited by hand,
-// its samples set the widths
-export function editedCurve(fit: Curve, nodes: EditNode[]): Curve {
-  return { ...fit, nodes: toCubics(nodes, fit.samples), settled: nodes.length };
+// none for a line of one width
+// `cutWidth`: see outlineInk
+export function outlineOf(stroke: Stroke, cutWidth?: number): Outline | undefined {
+  const { widths, size } = stroke;
+  return widths && outlineInk({ ...lineOf(stroke), widths }, size, cutWidth);
 }
 
-// an edit starts from the fit's
-export function nodesOf(stroke: Stroke, options: CurveKnobs): EditNode[] {
-  return stroke.nodes ?? fromCubics(fitStroke(stroke, options).nodes);
-}
+const paths = new WeakMap<Stroke, string>();
 
-// what the stroke draws
-export function strokeCurve(stroke: Stroke, options: CurveKnobs): Curve {
-  const fit = fitStroke(stroke, options);
-  return stroke.nodes == null ? fit : editedCurve(fit, stroke.nodes);
-}
-
-// the pen strokes the curve, a brush fills the outline
-export function writeInk({ curve, outline }: { curve: Curve; outline?: Outline }): string {
-  return outline == null ? writeCurve(curve) : writeOutline(outline);
-}
-
-export function writeStroke(stroke: Stroke, curve: Curve, options: OutlineKnobs): string {
-  return writeInk({ curve, outline: outlinerFor(stroke, options)?.(curve) });
+// to stroke the line, or fill the outline
+export function pathOf(stroke: Stroke): string {
+  let path = paths.get(stroke);
+  if (path == null) {
+    const outline = outlineOf(stroke);
+    path = outline == null ? writeCurve(lineOf(stroke)) : writeOutline(outline);
+    paths.set(stroke, path);
+  }
+  return path;
 }

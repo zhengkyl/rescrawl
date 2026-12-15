@@ -1,83 +1,92 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { fromScrawl, toScrawl } from "../src/scrawl.ts";
-import type { Stroke } from "../src/stroke.ts";
+import type { Stroke, StrokeNode } from "../src/stroke.ts";
 
 const START = 1764301234567.8;
-const pen: Stroke = {
-  brush: "pen",
-  size: 8,
-  color: "#000000",
-  zoom: 1.25,
-  pointer: "pen",
-  dpr: 1.3636363636363635,
-  points: [
-    { x: 12.5, y: -40.25, t: START },
-    { x: 14.25, y: -37.5, t: START + 16.7 },
-    { x: 17.25, y: -36, t: START + 33.3 },
-  ],
-};
+
+// a rest, a corner and an end handle on its node
+const nodes: StrokeNode[] = [
+  { x: 12.5, y: -40.25, t: START, ix: 12.5, iy: -40.25, ox: 13, oy: -39.5 },
+  { x: 14.25, y: -37.5, t: START + 16.7, ix: 13.5, iy: -38, ox: 15, oy: -37.75 },
+  { x: 17.25, y: -36, t: START + 333.3, ix: 16, iy: -36.5, ox: 17.25, oy: -36 },
+].map((n, k) => ({ ...n, dur: k === 1 ? 250.2 : 0, corner: k === 1 }));
+
+const pen: Stroke = { nodes, size: 8, color: "#000000", zoom: 1.25 };
 const brush: Stroke = {
-  brush: "brush",
+  nodes,
+  widths: [
+    { at: 0, w: 0.25 },
+    { at: 0.6123, w: 0.1 },
+    {
+      at: 1,
+      w: 0.125,
+      grow: [
+        { t: 50, w: 0.125 },
+        { t: 250, w: 1 },
+      ],
+    },
+    { at: 2, w: 0 },
+  ],
   size: 24,
   color: "#ff8800",
   zoom: 0.5,
-  points: [
-    { x: 0, y: 0, t: START + 900, p: 0 },
-    { x: 0.01, y: -0.01, t: START + 900.1, p: 0.001 },
-    { x: 1, y: 1, t: START + 1000, p: 1 },
-  ],
 };
-// a corner, an end handle on its node, and one edited
-const edited: Stroke = {
-  ...pen,
-  nodes: [
-    { x: 12.5, y: -40.25, t: START, ix: 12.5, iy: -40.25, ox: 13, oy: -39.5 },
-    { x: 14.25, y: -37.5, t: START + 16.7, ix: 13.5, iy: -38, ox: 15, oy: -37.75 },
-    { x: 17.25, y: -36, t: START + 33.3, ix: 16, iy: -36.5, ox: 17.25, oy: -36 },
-  ].map((n, k) => ({ ...n, corner: k === 1, edited: k === 2 })),
+const dot: Stroke = {
+  nodes: [{ x: 1, y: 2, t: START, dur: 80, ix: 1, iy: 2, ox: 1, oy: 2, corner: false }],
+  widths: [{ at: 0, w: 0.5 }],
+  size: 16,
+  color: "#000000",
+  zoom: 1,
 };
 // off the grid, so rounding could add up
-const long: Stroke = {
-  ...pen,
-  points: Array.from({ length: 2000 }, (_, i) => ({
-    x: i / 3,
-    y: Math.sin(i) / 7,
-    t: START + i * 16.66,
-  })),
-};
+const long = (zoom: number): Stroke => ({
+  nodes: Array.from({ length: 2000 }, (_, i) => {
+    const x = i / 3 / zoom;
+    const y = Math.sin(i) / 7 / zoom;
+    const t = START + i * 16.66;
+    return { x, y, t, dur: 0, ix: x - 0.1, iy: y, ox: x + 0.1, oy: y, corner: false };
+  }),
+  widths: Array.from({ length: 5000 }, (_, i) => ({ at: i / 2.6, w: 0.5 + Math.sin(i) / 3 })),
+  size: 16 / zoom,
+  color: "#000000",
+  zoom,
+});
 
+// within half a step of what's saved
 function close(got: Stroke[], want: Stroke[]) {
   assert.equal(got.length, want.length);
-  got.forEach(({ points, nodes, ...style }, i) => {
-    const { points: wantPoints, nodes: wantNodes, ...wantStyle } = want[i];
-    assert.deepEqual(style, wantStyle);
-    assert.equal(nodes?.length, wantNodes?.length);
-    nodes?.forEach((n, j) => {
-      const m = wantNodes![j];
+  got.forEach((a, i) => {
+    const b = want[i];
+    assert.deepEqual([a.size, a.color, a.zoom], [b.size, b.color, b.zoom]);
+    const px = 0.01 / b.zoom + 1e-6;
+    assert.equal(a.nodes.length, b.nodes.length);
+    a.nodes.forEach((n, j) => {
+      const m = b.nodes[j];
       for (const key of ["x", "y", "ix", "iy", "ox", "oy"] as const) {
-        assert.ok(Math.abs(n[key] - m[key]) < 0.0051, `${key} of node ${j}`);
+        assert.ok(Math.abs(n[key] - m[key]) <= px, `${key} of node ${j}`);
       }
-      assert.ok(Math.abs(n.t - m.t) < 0.06, `t of node ${j}`);
+      assert.ok(Math.abs(n.t - m.t) < 0.51, `t of node ${j}`);
+      assert.ok(Math.abs(n.t + n.dur - m.t - m.dur) < 0.51, `dur of node ${j}`);
       assert.equal(n.corner, m.corner);
-      assert.equal(n.edited, m.edited);
     });
-    assert.equal(points.length, wantPoints.length);
-    points.forEach((p, j) => {
-      const q = wantPoints[j];
-      assert.ok(Math.abs(p.x - q.x) < 0.0051, `x of ${j}`);
-      assert.ok(Math.abs(p.y - q.y) < 0.0051, `y of ${j}`);
-      // adding up the steps is a little off too
-      assert.ok(Math.abs(p.t - q.t) < 0.06, `t of ${j}`);
-      assert.equal(p.p == null, q.p == null);
-      if (q.p != null) assert.ok(Math.abs(p.p! - q.p) < 0.00051, `p of ${j}`);
+    assert.equal(a.widths?.length, b.widths?.length);
+    const part = 0.02 / (b.size * b.zoom) + 1e-6;
+    a.widths?.forEach((p, j) => {
+      const q = b.widths![j];
+      assert.ok(Math.abs(p.at - q.at) < 0.00051, `place of width ${j}`);
+      assert.ok(Math.abs(p.w - q.w) <= part, `width ${j}`);
+      assert.equal(p.grow?.length, q.grow?.length);
+      p.grow?.forEach((g, m) => {
+        assert.ok(Math.abs(g.t - q.grow![m].t) < 0.51, `growth time of width ${j}`);
+        assert.ok(Math.abs(g.w - q.grow![m].w) <= part, `growth of width ${j}`);
+      });
     });
   });
 }
 
 describe("a saved drawing", () => {
-  // the brush strokes' input is unknown
-  const drawing = [pen, brush, edited, brush, long, pen];
+  const drawing = [pen, brush, dot, brush, long(1), long(0.1), long(40), pen];
   test("reads back", () => close(fromScrawl(toScrawl(drawing)), drawing));
   test("saved again is the same text", () => {
     const text = toScrawl(drawing);
@@ -89,31 +98,38 @@ describe("a saved drawing", () => {
   });
 });
 
-test("the input holds until the next directive line", () => {
-  const text = "# pointer=pen dpr=2\n1,2,3\n# a comment\n1,2,3\n# size=4\n1,2,3";
-  const [a, b, c] = fromScrawl(text);
-  assert.equal(a.pointer, "pen");
-  assert.equal(b.dpr, 2);
-  assert.equal(c.pointer, undefined);
-  assert.equal(c.dpr, undefined);
+test("comments can be anywhere after the first line", () => {
+  const [head, ...lines] = toScrawl([brush, pen]).trimEnd().split("\n");
+  const note = "# drawn on a tablet, size 16";
+  const text = [head, ...lines.flatMap((line) => [note, line]), note].join("\n");
+  assert.deepEqual(fromScrawl(text), fromScrawl(toScrawl([brush, pen])));
 });
 
 test("a file that isn't a drawing is refused, with the line", () => {
-  assert.throws(() => fromScrawl("# scrawl 1\nhello"), /line 2/);
-  assert.throws(() => fromScrawl("1,2"), /line 1/);
-  assert.throws(() => fromScrawl("# size=0"), /size/);
-  assert.throws(() => fromScrawl("# dpr=0"), /dpr/);
-  assert.throws(() => fromScrawl("1,2,3,0.5;0,0,16,4096"), /pressure/);
-  assert.throws(() => fromScrawl("# brush=crayon"), /brush/);
-  assert.throws(() => fromScrawl('# color="><script>'), /color/);
-});
-
-test("a curve line is refused without a stroke above, or with a bad node", () => {
+  const read = (...lines: string[]) => fromScrawl(["# scrawl 2", ...lines].join("\n"));
+  const style = "# size=4 color=#000000 zoom=1";
   const node = "1,2,0,0,0,0,0";
-  assert.throws(() => fromScrawl(`~${node}`), /line 1.*stroke above/);
-  assert.throws(() => fromScrawl(`1,2,3\n~${node}\n~${node}`), /line 3.*stroke above/);
-  assert.throws(() => fromScrawl("1,2,3\n~1,2,0,0,0,0"), /handle numbers/);
-  assert.throws(() => fromScrawl("1,2,3\n~"), /handle numbers/);
-  assert.throws(() => fromScrawl(`1,2,3\n~${node};1,1,-1,0,0,0,0`), /back in time/);
-  assert.throws(() => fromScrawl(`1,2,3\n~${node},x`), /flags/);
+
+  assert.throws(() => fromScrawl("# rawscrawl 1\n1,2,3"), /line 1.*starts with/);
+  assert.throws(() => read("# size=0 color=#000000 zoom=1"), /line 2.*size/);
+  assert.throws(() => read("# size=4 color=#000000"), /zoom/);
+  assert.throws(() => read('# size=4 color="><script> zoom=1'), /color/);
+  assert.throws(() => read(node), /line 2.*above/);
+
+  assert.throws(() => read(style, "hello"), /line 3.*numbers/);
+  assert.throws(() => read(style, "1,2,0,0,0,0"), /handle numbers/);
+  assert.throws(() => read(style, `${node},x`), /numbers/);
+  assert.throws(() => read(style, `${node};1,1,-1,0,0,0,0`), /back in time/);
+  assert.throws(() => read(style, `${node},-5`), /back in time/);
+
+  assert.throws(() => read(style, "~0,1"), /line 3.*stroke above/);
+  assert.throws(() => read(style, node, "~0,1", "~0,1"), /line 5.*stroke above/);
+  assert.throws(() => read(style, node, "~"), /numbers/);
+  assert.throws(() => read(style, node, "~0"), /pairs/);
+  assert.throws(() => read(style, node, "~0,1,5"), /pairs/);
+  assert.throws(() => read(style, node, "~0,0,-5,1"), /back in time/);
+  assert.throws(() => read(style, node, "~0,1;0.5,0"), /past the last node/);
+  assert.throws(() => read(style, `${node};${node}`, "~1,1;-0.5,0"), /back along/);
+  assert.throws(() => read(style, node, "~0,1.5"), /from 0 to 1/);
+  assert.throws(() => read(style, node, "~0,0.5,5,1"), /from 0 to 1/);
 });

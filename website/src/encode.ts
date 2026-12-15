@@ -282,6 +282,11 @@ export async function encodeGif({ frames, fps, loop, onProgress, signal }: Job):
       shownOn = target;
       shown = look;
     },
+    // the file's frames too, through `draw`
+    updater: (target) => (ms) => {
+      view.draw(target, ms);
+      return full;
+    },
   };
   return { file: new Blob([gif.bytes()], { type: "image/gif" }), frames: view };
 }

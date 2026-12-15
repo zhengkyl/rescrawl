@@ -1,14 +1,8 @@
-import {
-  type CubicNode,
-  type Curve,
-  decimalsFor,
-  type OutlineNode,
-  writeCurve,
-  writeOutline,
-} from "rescrawl";
+import { type CubicNode, decimalsFor, type OutlineNode, writeCurve, writeOutline } from "rescrawl";
 import { type ArcKey, arcKeys, cubicLength, nodeArcs, simplifyArcKeys } from "./arcKeys";
 import { inkBox, union } from "./bounds";
-import { type OutlineKnobs, outlinerFor } from "./ink";
+import { type Displacement, MIN_SHIFT_PX, octavesAt, SEED } from "./components/textures";
+import { lineOf, outlineOf } from "./ink";
 import { pauseOffsets, type Stroke, strokeEnd, strokeStart } from "./stroke";
 import { clamp } from "./math";
 
@@ -28,6 +22,8 @@ import { clamp } from "./math";
 // `colors`: keyed by drawn color, missing keeps it
 // `dark`: for prefers-color-scheme, null adds no rule
 // `precision`: max decimals, null is natural
+// `texture`: noise that moves the ink, as on the
+// canvas, null is plain
 export type ExportOptions = {
   maxPause: number;
   width: number;
@@ -46,6 +42,7 @@ export type ExportOptions = {
   colors: Record<string, string>;
   dark: DarkColors | null;
   precision: number | null;
+  texture: Displacement | null;
 };
 export type DarkColors = { background: string | null; colors: Record<string, string> };
 
@@ -80,14 +77,14 @@ export type Timeline = {
 const MASK_PAD = 2;
 const MIN_MARGIN = 0.5; // avoid cutoff at any precision
 
-export function exportSvg(
-  strokes: Stroke[],
-  curves: Curve[],
-  outlineOptions: OutlineKnobs,
-  o: ExportOptions,
-): Exported {
-  const place = placement(inkBounds(strokes, curves, outlineOptions), o);
-  const t = timing(strokes, curves, o);
+export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
+  const curves = strokes.map(lineOf);
+  const { texture } = o;
+  const fit = placement(inkBounds(strokes), o);
+  // noise is fixed to the origin, so a textured file
+  // keeps the drawing's and a group moves the ink
+  const place = texture == null ? fit : { ...fit, dx: 0, dy: 0 };
+  const t = timing(strokes, o);
   const method = o.play === "none" ? null : o.method;
   // a coarser tolerance in output px needs a coarser grid
   const natural = curves.map((c) => decimalsFor(c.tolerance * place.scale));
@@ -134,26 +131,44 @@ export function exportSvg(
 
   // pen strokes, none for a brush
   const lines = curves.map((c, i) =>
-    strokes[i].brush === "pen" ? pathData(c, decimals[i], place) : null,
+    strokes[i].widths == null ? pathData(c, decimals[i], place) : null,
   );
   // a brush fills pieces, each uncovered by a mask
   // drawn along the piece's centerline
   // cut where a mask, reaching past the stroke by
   // MASK_PAD / 2, would touch a later stretch
-  const pieces = strokes.map((s, i) => {
-    const cutWidth = s.size + MASK_PAD / (2 * place.scale);
-    // none for the pen
-    return outlinerFor(s, outlineOptions)?.(curves[i], cutWidth).shapes ?? [];
-  });
-  const masks: string[] = [];
+  // none for the pen
+  const cut = strokes.map((s) => outlineOf(s, s.size + MASK_PAD / (2 * place.scale)));
+  const pieces = cut.map((outline) => outline?.shapes ?? []);
+  // masks and filters
+  const defs: string[] = [];
   const outlines = pieces.map((ps, i) =>
     ps.map((p) => {
       const shapes = [{ ...p, nodes: p.nodes.map(placeNode(place)) }];
       return writeOutline({ shapes, tolerance: curves[i].tolerance * place.scale }, decimals[i]);
     }),
   );
+  // strokes that share a filter, or plain ink
+  // a still has a filter for neighbors of one size,
+  // as on the canvas; when animated, a change redraws
+  // all a filter covers, so each stroke has one
+  // `size`: null for plain ink
+  const sets: { size: number | null; members: number[] }[] = [];
+  strokes.forEach((s, i) => {
+    const textured = texture != null && texture.shift * s.size * place.scale >= MIN_SHIFT_PX;
+    const size = textured ? s.size : null;
+    const last = sets[sets.length - 1];
+    const shares = size == null || method == null;
+    if (last != null && last.size === size && shares) last.members.push(i);
+    else sets.push({ size, members: [i] });
+  });
+  const filters = sets.map(({ size, members }) => {
+    if (texture == null || size == null) return null;
+    const ink = union(members.map((i) => inkBox(curves[i], cut[i], size)));
+    return textureFilter(texture, size, ink, place.scale);
+  });
   // ids differ between drawings on one page
-  const prefix = `m${hash([...lines.map((l) => l?.d), ...outlines.flat()].join(""))}-`;
+  const prefix = `m${hash([...lines.map((l) => l?.d), ...outlines.flat(), ...filters.flat(2)].join(""))}-`;
   let ids = 0;
   const ghost = method != null && o.ghost > 0;
 
@@ -200,7 +215,7 @@ export function exportSvg(
         [`d="${d}"`, ...maskPaint, ...pathLength, ...attributes],
         children,
       );
-      masks.push(element("mask", [`id="${id}"`], [centerline]));
+      defs.push(element("mask", [`id="${id}"`], [centerline]));
       add(path, [`mask="url(#${id})"`]);
     });
     return out;
@@ -210,28 +225,42 @@ export function exportSvg(
   // others would change the paint order
   const color = (s: Stroke) => o.colors[s.color] ?? s.color;
   const paint = (s: Stroke) =>
-    s.brush === "pen"
+    s.widths == null
       ? [`stroke="${color(s)}"`, `stroke-width="${num(s.size * place.scale)}"`]
       : [`fill="${color(s)}"`];
-  const runs: number[][] = [];
-  strokes.forEach((stroke, i) => {
-    const run = runs[runs.length - 1];
-    if (run != null && paint(strokes[run[0]]).join() === paint(stroke).join()) run.push(i);
-    else runs.push([i]);
-  });
   const under: string[] = [];
   const body: string[] = [];
-  for (const run of runs) {
-    const own = paint(strokes[run[0]]);
-    const alone = run.length === 1 && pieces[run[0]].length <= 1;
-    const drawn = run.map((i) => draw(i, alone ? own : []));
-    const group = (parts: string[]) => (alone ? parts : [element("g", own, parts)]);
-    if (ghost) under.push(...group(drawn.flatMap((d) => d.ghost)));
-    body.push(...group(drawn.flatMap((d) => d.ink)));
-  }
+  sets.forEach(({ members }, n) => {
+    const runs: number[][] = [];
+    for (const i of members) {
+      const run = runs[runs.length - 1];
+      if (run != null && paint(strokes[run[0]]).join() === paint(strokes[i]).join()) run.push(i);
+      else runs.push([i]);
+    }
+    const set = { ghost: [] as string[], ink: [] as string[] };
+    for (const run of runs) {
+      const own = paint(strokes[run[0]]);
+      const alone = run.length === 1 && pieces[run[0]].length <= 1;
+      const drawn = run.map((i) => draw(i, alone ? own : []));
+      const group = (parts: string[]) => (alone ? parts : [element("g", own, parts)]);
+      if (ghost) set.ghost.push(...group(drawn.flatMap((d) => d.ghost)));
+      set.ink.push(...group(drawn.flatMap((d) => d.ink)));
+    }
+    const filter = filters[n];
+    if (filter == null) {
+      under.push(...set.ghost);
+      body.push(...set.ink);
+      return;
+    }
+    const id = prefix + ids++;
+    const [attributes, children] = filter;
+    defs.push(element("filter", [`id="${id}"`, ...attributes], children));
+    const url = [`filter="url(#${id})"`];
+    if (ghost) under.push(element("g", url, set.ghost));
+    body.push(element("g", url, set.ink));
+  });
   // one group, so overlaps don't darken
   const ghostGroup = ghost ? [element("g", [`opacity="${num(o.ghost)}"`], under)] : [];
-  const defs = masks.length > 0 ? [element("defs", [], masks)] : [];
   // pen strokes with a ghost are uses
   const drawing = ghost ? "mask path, use:not([mask])" : "path";
 
@@ -240,6 +269,16 @@ export function exportSvg(
       ? [element("rect", [`width="100%"`, `height="100%"`, `fill="${o.background ?? "none"}"`])]
       : [];
   const dark = o.dark == null ? [] : darkRules(strokes, o, o.dark);
+  const content = element(
+    "g",
+    [
+      `fill="none"`,
+      `stroke-linecap="round"`,
+      `stroke-linejoin="round"`,
+      ...(texture == null ? [] : [`transform="translate(${num(fit.dx)} ${num(fit.dy)})"`]),
+    ],
+    [...(defs.length > 0 ? [element("defs", [], defs)] : []), ...ghostGroup, ...body],
+  );
 
   // `still`: with the reduced motion rules
   // `scheme`: "auto" follows the viewer's
@@ -258,9 +297,7 @@ export function exportSvg(
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${num(o.width)} ${num(o.height)}" width="${num(o.width)}" height="${num(o.height)}">`,
       ...head(still, scheme),
       ...backdrop.map((e) => e.replace(/^/gm, "  ")),
-      `  <g fill="none" stroke-linecap="round" stroke-linejoin="round">`,
-      ...[...defs, ...ghostGroup, ...body].map((e) => e.replace(/^/gm, "    ")),
-      "  </g>",
+      content.replace(/^/gm, "  "),
       "</svg>",
       "",
     ].join("\n");
@@ -284,8 +321,8 @@ function darkRules(strokes: Stroke[], o: ExportOptions, dark: DarkColors): strin
   if (dark.background !== o.background)
     rules.push("rect {", `  fill: ${dark.background ?? "none"};`, "}");
   const done = new Set<string>();
-  for (const { brush, color } of strokes) {
-    const paint = brush === "pen" ? "stroke" : "fill";
+  for (const { widths, color } of strokes) {
+    const paint = widths == null ? "stroke" : "fill";
     const lightColor = o.colors[color] ?? color;
     const darkColor = dark.colors[color] ?? lightColor;
     const key = `${paint} ${lightColor}`;
@@ -302,12 +339,8 @@ const media = (query: string, rules: string[]) =>
 export type Box = { left: number; top: number; width: number; height: number };
 
 // drawing px, the ink as drawn
-export function inkBounds(strokes: Stroke[], curves: Curve[], outlineOptions: OutlineKnobs): Box {
-  const b = union(
-    curves.map((curve, i) =>
-      inkBox(curve, outlinerFor(strokes[i], outlineOptions)?.(curve), strokes[i].size),
-    ),
-  );
+export function inkBounds(strokes: Stroke[]): Box {
+  const b = union(strokes.map((s) => inkBox(lineOf(s), outlineOf(s), s.size)));
   if (b.x0 > b.x1) return { left: 0, top: 0, width: 0, height: 0 };
   return { left: b.x0, top: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 };
 }
@@ -359,7 +392,6 @@ type Timing = {
 
 export function timing(
   strokes: Stroke[],
-  curves: Curve[],
   o: Pick<
     ExportOptions,
     "maxPause" | "play" | "delay" | "speed" | "hold" | "reset" | "timingTolerance"
@@ -373,8 +405,8 @@ export function timing(
   const starts = strokes.map((s, i) => delay + Math.round(strokeStart(s) - offsets[i]));
   const durations = strokes.map((s) => Math.max(1, Math.round(strokeEnd(s) - strokeStart(s))));
   const tolerance = o.timingTolerance === "constant" ? Infinity : o.timingTolerance * o.speed;
-  const keys = curves.map((c, i) =>
-    strokeKeys(c.nodes, strokeStart(strokes[i]), durations[i], tolerance),
+  const keys = strokes.map((s, i) =>
+    strokeKeys(lineOf(s).nodes, strokeStart(s), durations[i], tolerance),
   );
   const drawn = Math.max(delay + 1, ...starts.map((start, i) => start + durations[i]));
   const loop = o.play === "loop";
@@ -474,6 +506,48 @@ function nodeFractions(nodes: CubicNode[]): number[] {
   const total = at[at.length - 1];
   // a dot has no length
   return at.map((s) => (total > 0 ? s / total : 0));
+}
+
+// attributes and children of the canvas's filter,
+// in output px, for strokes of `size` in `ink`,
+// both drawing px
+function textureFilter(
+  texture: Displacement,
+  size: number,
+  ink: ReturnType<typeof inkBox>,
+  scale: number,
+): [string[], string[]] {
+  const noiseSize = texture.size * size * scale;
+  const shift = texture.shift * size * scale;
+  // out a px for antialiasing and rounded paths
+  const x = Math.floor(ink.x0 * scale - shift) - 1;
+  const y = Math.floor(ink.y0 * scale - shift) - 1;
+  const width = Math.ceil(ink.x1 * scale + shift) + 1 - x;
+  const height = Math.ceil(ink.y1 * scale + shift) + 1 - y;
+  return [
+    [
+      `filterUnits="userSpaceOnUse"`,
+      `x="${x}"`,
+      `y="${y}"`,
+      `width="${width}"`,
+      `height="${height}"`,
+      `color-interpolation-filters="sRGB"`,
+    ],
+    [
+      element("feTurbulence", [
+        `type="fractalNoise"`,
+        `baseFrequency="${Number((1 / noiseSize).toPrecision(6))}"`,
+        `numOctaves="${octavesAt(noiseSize, texture.octaves, 1)}"`,
+        `seed="${SEED}"`,
+      ]),
+      element("feDisplacementMap", [
+        `in="SourceGraphic"`,
+        `scale="${num(2 * shift)}"`,
+        `xChannelSelector="${texture.x}"`,
+        `yChannelSelector="${texture.y}"`,
+      ]),
+    ],
+  ];
 }
 
 // FNV-1a, in base 36

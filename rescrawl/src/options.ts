@@ -21,8 +21,8 @@ export type OutlineOptions = {
   minSize: number; // drawing px, when sizeCurve outputs 0
   maxSize: number; // drawing px, when sizeCurve outputs 1
   sizeCurve: (pressure: number) => number;
-  spread: number; // brush sizes the width trails the pressure by
-  pooling: number; // 0 to 1, how fast a still pen's ink grows to maxSize
+  taper: number; // brush sizes the width trails the pressure by
+  pooling: number; // brush sizes a second a still pen's ink grows by
 };
 
 export type SpeedOptions = {
@@ -46,8 +46,8 @@ export const OUTLINE_DEFAULTS: OutlineOptions = {
   minSize: 2,
   maxSize: 16,
   sizeCurve: (p) => p,
-  spread: 1,
-  pooling: 0.75,
+  taper: 1,
+  pooling: 6,
 };
 
 export const SPEED_DEFAULTS: SpeedOptions = {
@@ -103,8 +103,8 @@ export function resolveCurveOptions(options: Partial<CurveOptions>): ResolvedCur
 
 export function resolveOutlineOptions(options: Partial<OutlineOptions>): OutlineOptions {
   const o = withDefaults(OUTLINE_DEFAULTS, options);
-  assertNotNegative("spread", o.spread);
-  assert0to1("pooling", o.pooling);
+  assertNotNegative("taper", o.taper);
+  assertNotNegative("pooling", o.pooling);
   return o;
 }
 

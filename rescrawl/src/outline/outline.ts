@@ -1,9 +1,8 @@
 import type { CubicNode } from "../fit/cubics.ts";
 import type { Curve } from "../fit/curve.ts";
 import { chordRule, clamp, derivative, dist, point } from "../math.ts";
-import type { OutlineOptions, SpeedOptions } from "../options.ts";
-import { makeSpeedPressure } from "./speed.ts";
-import { type Knot, strokeWidth, type Width } from "./width.ts";
+import { type OutlineOptions, resolveOutlineOptions, type SpeedOptions } from "../options.ts";
+import { type Knot, makeWidths, radiusAlong, type Width, type WidthPoint } from "./width.ts";
 
 export type OutlineNode = {
   x: number;
@@ -20,7 +19,11 @@ export type OutlineShape = { nodes: OutlineNode[]; from: number; to: number };
 
 export type Outline = { shapes: OutlineShape[]; tolerance: number };
 
-// `cutWidth`: see makeOutlineCurve
+// a finished stroke: its line and the width along it
+// `tolerance`: drawing px its outline may be off
+export type Ink = { nodes: CubicNode[]; widths: WidthPoint[]; tolerance: number };
+
+// `cutWidth`: see outlineInk
 export type OutlineCurve = (curve: Curve, cutWidth?: number) => Outline;
 
 type Contact = { x: number; y: number; tx: number; ty: number };
@@ -240,58 +243,60 @@ function comesBack(earlier: Run[], next: Run, width: number): boolean {
 // wide, uncovers only that piece as it's drawn
 // cuts are at nodes, so a loop inside one
 // segment stays
+export function outlineInk(ink: Ink, size: number, cutWidth?: number): Outline {
+  const ns = ink.nodes;
+  const n = ns.length;
+  const shapes: OutlineShape[] = [];
+  const outline = { shapes, tolerance: ink.tolerance };
+  if (n === 0) return outline;
+  const w = radiusAlong(ns, ink.widths, size);
+  const line: Line = {
+    ns,
+    w,
+    tolerance: ink.tolerance,
+    atNode: ns.map(() => undefined),
+    inside: ns.map(() => []),
+  };
+  for (const knot of w.knots) {
+    // how far the contact swings round the disc
+    const lean = Math.asin(clamp(knot.after, -1, 1)) - Math.asin(clamp(knot.before, -1, 1));
+    if (knot.r * Math.abs(lean) <= ink.tolerance) continue;
+    if (knot.u === 0) line.atNode[knot.k] = knot;
+    else if (knot.u === 1) line.atNode[knot.k + 1] = knot;
+    else line.inside[knot.k].push(knot);
+  }
+  if (n === 1) {
+    shapes.push({ nodes: dot(ns[0], w.at(0, 0).r), from: 0, to: 0 });
+    return outline;
+  }
+
+  let lo = 0;
+  let runs: Run[] = [];
+  let s = 0;
+  for (let k = 0; k < n - 1; k++) {
+    let cut = k > lo && ns[k].corner;
+    if (cutWidth != null) {
+      const next = run(ns[k], ns[k + 1], cutWidth / 2, s);
+      if (k > lo && !cut) cut = comesBack(runs, next, cutWidth);
+      if (cut) runs = [];
+      runs.push(next);
+      s = next.marks[next.marks.length - 1].s;
+    }
+    if (cut) {
+      shapes.push({ nodes: piece(line, lo, k), from: lo, to: k });
+      lo = k;
+    }
+  }
+  shapes.push({ nodes: piece(line, lo, n - 1), from: lo, to: n - 1 });
+  return outline;
+}
+
 // `speed`: pressure from speed, else the points' own
 export function makeOutlineCurve(
   options: Partial<OutlineOptions> = {},
   speed?: Partial<SpeedOptions>,
 ): OutlineCurve {
-  const width = strokeWidth(options);
-  const pressure = speed == null ? (x: Curve) => x : makeSpeedPressure(speed);
-  return (curve, cutWidth) => {
-    const ns = curve.nodes;
-    const n = ns.length;
-    const shapes: OutlineShape[] = [];
-    const outline = { shapes, tolerance: curve.tolerance };
-    if (n === 0) return outline;
-    const w = width(pressure(curve));
-    const line: Line = {
-      ns,
-      w,
-      tolerance: curve.tolerance,
-      atNode: ns.map(() => undefined),
-      inside: ns.map(() => []),
-    };
-    for (const knot of w.knots) {
-      // how far the contact swings round the disc
-      const lean = Math.asin(clamp(knot.after, -1, 1)) - Math.asin(clamp(knot.before, -1, 1));
-      if (knot.r * Math.abs(lean) <= curve.tolerance) continue;
-      if (knot.u === 0) line.atNode[knot.k] = knot;
-      else if (knot.u === 1) line.atNode[knot.k + 1] = knot;
-      else line.inside[knot.k].push(knot);
-    }
-    if (n === 1) {
-      shapes.push({ nodes: dot(ns[0], w.at(0, 0).r), from: 0, to: 0 });
-      return outline;
-    }
-
-    let lo = 0;
-    let runs: Run[] = [];
-    let s = 0;
-    for (let k = 0; k < n - 1; k++) {
-      let cut = k > lo && ns[k].corner;
-      if (cutWidth != null) {
-        const next = run(ns[k], ns[k + 1], cutWidth / 2, s);
-        if (k > lo && !cut) cut = comesBack(runs, next, cutWidth);
-        if (cut) runs = [];
-        runs.push(next);
-        s = next.marks[next.marks.length - 1].s;
-      }
-      if (cut) {
-        shapes.push({ nodes: piece(line, lo, k), from: lo, to: k });
-        lo = k;
-      }
-    }
-    shapes.push({ nodes: piece(line, lo, n - 1), from: lo, to: n - 1 });
-    return outline;
-  };
+  const { maxSize } = resolveOutlineOptions(options);
+  const widths = makeWidths(options, speed);
+  return (curve, cutWidth) => outlineInk({ ...curve, widths: widths(curve) }, maxSize, cutWidth);
 }

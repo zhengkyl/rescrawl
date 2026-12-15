@@ -20,7 +20,6 @@ import {
   type Timeline,
 } from "../exportSvg";
 import { usePlayhead } from "../hooks/usePlayhead";
-import { curveKnobs, outlineKnobs, strokeCurve } from "../ink";
 import { savedSignal } from "../storage";
 import type { Stroke } from "../stroke";
 import { useStrokes } from "../strokeStore";
@@ -30,11 +29,12 @@ import { CanvasFrame, highlight, Preview, SvgFrame, VideoFrame } from "./ExportP
 import { ExportTimeline, PhaseFields, type PhaseName } from "./ExportTimeline";
 import { Icon } from "./Icon";
 import { SwatchMenu } from "./Swatches";
+import { exportedTexture, inkTexture } from "./textures";
 
 // animation only, but for the format
 type Settings = Omit<
   ExportOptions,
-  "width" | "height" | "margin" | "background" | "colors" | "dark" | "precision"
+  "width" | "height" | "margin" | "background" | "colors" | "dark" | "precision" | "texture"
 > & { format: Format; gifFps: number; mp4Fps: number };
 const DEFAULTS: Settings = {
   format: "svg",
@@ -91,8 +91,6 @@ const MOON = (
 
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { selected } = useApp();
-  const curveOptions = curveKnobs.value;
-  const outlineOptions = outlineKnobs.value;
   const store = useStrokes();
   const all = store.strokes.value;
   const ref = useRef<HTMLDialogElement>(null);
@@ -143,23 +141,16 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       colors: Object.fromEntries(drawnColors.map((c) => [c, dark[c] ?? lightColor(c)])),
     };
   }, [overrides.value, drawnColors, svg]);
-  // the curves as drawn on the canvas
-  const curves = useMemo(
-    () => (open ? strokes.map((s) => strokeCurve(s, curveOptions)) : null),
-    [open, strokes, curveOptions],
-  );
-  const ink = useMemo(
-    () => (curves ? inkBounds(strokes, curves, outlineOptions) : null),
-    [curves, outlineOptions],
-  );
+  const ink = useMemo(() => (open ? inkBounds(strokes) : null), [open, strokes]);
   const out = size ?? {
     width: Math.max(1, Math.ceil(ink?.width ?? 0)),
     height: Math.max(1, Math.ceil(ink?.height ?? 0)),
   };
+  const texture = useMemo(exportedTexture, [inkTexture.value]);
   const exported = useMemo(() => {
-    if (curves == null || !svg) return null;
+    if (ink == null || !svg) return null;
     const { width, height } = out;
-    return exportSvg(strokes, curves, outlineOptions, {
+    return exportSvg(strokes, {
       ...settings.value,
       width,
       height,
@@ -168,13 +159,14 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       colors: light,
       dark,
       precision,
+      texture,
     });
-  }, [curves, outlineOptions, settings.value, overrides.value, dark, out.width, out.height]);
+  }, [ink, settings.value, overrides.value, dark, out.width, out.height, texture]);
   const frames = useMemo(() => {
-    if (curves == null || svg) return null;
+    if (ink == null || svg) return null;
     // H.264 takes even sizes
     const even = (n: number) => (format === "mp4" ? n + (n % 2) : n);
-    return exportFrames(strokes, curves, outlineOptions, {
+    return exportFrames(strokes, {
       ...settings.value,
       play,
       width: even(out.width),
@@ -182,8 +174,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       margin,
       background: fill,
       colors: light,
+      texture,
     });
-  }, [curves, outlineOptions, settings.value, margin, fill, light, out.width, out.height]);
+  }, [ink, settings.value, margin, fill, light, out.width, out.height, texture]);
   const playback = exported ?? frames;
   const finest = exported?.finest ?? 0;
   const code = useMemo(() => (exported ? highlight(exported.svg) : null), [exported]);
@@ -315,7 +308,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         if (e.target === ref.current) onClose();
       }}
     >
-      {curves && (
+      {ink && (
         <div class="export-content">
           <div class="export-format">
             <FormatMenu value={format} onPick={(next) => set({ format: next })} />

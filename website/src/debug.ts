@@ -1,4 +1,3 @@
-import { signal } from "@preact/signals";
 import type { Layer } from "./prefs";
 
 // what's to press, hover and pick, and the selection
@@ -12,8 +11,6 @@ export const ACCENT_LINE = "#93c5fd";
 // `line`: a lighter tint for the lines between dots,
 // so the dots stand out
 export const LAYERS: Record<Layer, { label: string; color: string; line?: string }> = {
-  points: { label: "Points", color: "#ef4444" },
-  samples: { label: "Samples", color: "#eab308" },
   nodes: { label: "Nodes", color: ACCENT },
   handles: { label: "Handles", color: ACCENT, line: ACCENT_LINE },
   outlineNodes: { label: "Nodes", color: "#0d9488" },
@@ -22,22 +19,9 @@ export const LAYERS: Record<Layer, { label: string; color: string; line?: string
 
 // the panel's rows of toggles
 export const LAYER_GROUPS: { label: string; layers: Layer[] }[] = [
-  { label: "Centerline", layers: ["points", "samples", "nodes", "handles"] },
+  { label: "Centerline", layers: ["nodes", "handles"] },
   { label: "Outline", layers: ["outlineNodes", "outlineHandles"] },
 ];
 
-// a point and a sample within SAME_PX of each other,
-// when both are shown: the mix of their red and yellow
-export const SAME_COLOR = "#f97316";
-export const SAME_PX = 1;
-
 // the layers node editing draws itself
 export const EDIT_LAYERS: Layer[] = ["nodes", "handles"];
-
-// ms since the selected strokes began, set by the panel
-// null shows them finished
-export const scrub = signal<number | null>(null);
-
-// for an edited stroke, debug mode shows the library's
-// original fit, read only, or the edit
-export const debugShows = signal<"original" | "edited">("edited");

@@ -1,24 +1,13 @@
-import { useSignal, useSignalEffect } from "@preact/signals";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { useApp } from "../context";
-import { debugShows, EDIT_LAYERS, LAYER_GROUPS, LAYERS, scrub } from "../debug";
+import { EDIT_LAYERS, LAYER_GROUPS, LAYERS } from "../debug";
 import { remove, setCorner, split, straighten } from "../edit";
-import { usePlayhead } from "../hooks/usePlayhead";
-import { curveKnobs, fitStroke, nodesOf, outlineKnobs } from "../ink";
 import { prefs } from "../prefs";
-import { toScrawl } from "../scrawl";
-import type { Brush, Stroke } from "../stroke";
+import { inputOf } from "../recentInput";
+import { writeRecordings } from "../recording";
+import type { Stroke } from "../stroke";
 import { strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
-import { Segmented } from "./Controls";
-import { Timeline } from "./Timeline";
-
-const BRUSHES: { value: Brush; label: string }[] = [
-  { value: "pen", label: "Pen" },
-  { value: "brush", label: "Brush" },
-];
-
-type Stats = { points: number; samples: number; nodes: number; corners: number; ms: number };
 
 // undefined where they differ
 function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {
@@ -30,22 +19,16 @@ function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {
 function SaveSample({ strokes }: { strokes: Stroke[] }) {
   const [label, setLabel] = useState("");
   const [status, setStatus] = useState("");
+  const inputs = strokes.flatMap((s) => inputOf(s) ?? []);
+  const gone = strokes.length - inputs.length;
 
   async function save(e: Event) {
     e.preventDefault();
-    // the knobs the canvas renders them with
-    const knobs = JSON.stringify({ ...curveKnobs.value, ...outlineKnobs.value });
-    // comments after the format line
-    // an "=" would read as a directive
-    const notes = [label, navigator.userAgent, `knobs ${knobs}`]
-      .filter((note) => note !== "")
-      .map((note) => `# ${note.replaceAll("=", " ")}\n`)
-      .join("");
-    const text = toScrawl(strokes).replace("\n", `\n${notes}`);
+    const notes = [label, navigator.userAgent].filter((note) => note !== "");
     try {
       const res = await fetch(`/__samples?label=${encodeURIComponent(label)}`, {
         method: "POST",
-        body: text,
+        body: writeRecordings(inputs, notes),
       });
       const reply = await res.text();
       if (!res.ok) throw new Error(reply);
@@ -59,7 +42,7 @@ function SaveSample({ strokes }: { strokes: Stroke[] }) {
   return (
     <>
       <form class="sample" onSubmit={save}>
-        <label class="field">
+        <label class="field" style={{ minWidth: "120px" }}>
           <input
             type="text"
             value={label}
@@ -68,10 +51,15 @@ function SaveSample({ strokes }: { strokes: Stroke[] }) {
             onInput={(e) => setLabel((e.target as HTMLInputElement).value)}
           />
         </label>
-        <button type="submit" title="Write the selected strokes to rescrawl/test/samples">
+        <button
+          type="submit"
+          disabled={inputs.length === 0}
+          title="Write the selected strokes' input to rescrawl/test/samples"
+        >
           Save sample
         </button>
       </form>
+      {gone > 0 && <p class="sample-status">{`${gone} without input`}</p>}
       {status !== "" && <p class="sample-status">{status}</p>}
     </>
   );
@@ -80,31 +68,18 @@ function SaveSample({ strokes }: { strokes: Stroke[] }) {
 // node editing for the one selected stroke, and the
 // picked nodes' or segment's buttons
 function CurveEdit({ stroke }: { stroke: Stroke }) {
-  const { nodeEdit, editNodes, editCurve } = useApp();
+  const { nodeEdit, editNodes, editStroke } = useApp();
   const edit = nodeEdit.value;
-  const reset = stroke.nodes != null && (
-    <button
-      title="Back to the fitted curve"
-      onClick={() => {
-        // the fit's nodes can differ
-        editCurve(() => undefined);
-        if (edit != null) editNodes([]);
-      }}
-    >
-      Reset curve
-    </button>
-  );
   if (edit == null) {
     return (
       <div class="curve">
         <button title="Double-click the stroke, or press Enter" onClick={() => editNodes([])}>
           Edit nodes
         </button>
-        {reset}
       </div>
     );
   }
-  const ns = nodesOf(stroke, curveKnobs.value);
+  const ns = stroke.nodes;
   const picks = edit.nodes.filter((k) => k < ns.length);
   // the ends can't be corners
   const inner = picks.filter((k) => k > 0 && k < ns.length - 1);
@@ -118,7 +93,12 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
           aria-pressed={corner}
           disabled={inner.length === 0}
           title="Double-click a node"
-          onClick={() => editCurve((ns) => inner.reduce((m, k) => setCorner(m, k, !corner), ns))}
+          onClick={() =>
+            editStroke((s) => ({
+              ...s,
+              nodes: inner.reduce((ns, k) => setCorner(ns, k, !corner), s.nodes),
+            }))
+          }
         >
           Corner
         </button>
@@ -126,7 +106,7 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
           disabled={ns.length - picks.length < 2}
           title="Del or Backspace"
           onClick={() => {
-            editCurve((ns) => remove(ns, picks));
+            editStroke((s) => remove(s, picks));
             editNodes([]);
           }}
         >
@@ -138,11 +118,13 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
     const { k, u } = edit.segment;
     buttons = (
       <>
-        <button onClick={() => editCurve((ns) => straighten(ns, k))}>Straighten</button>
+        <button onClick={() => editStroke((s) => ({ ...s, nodes: straighten(s.nodes, k) }))}>
+          Straighten
+        </button>
         <button
           title="Double-click the curve"
           onClick={() => {
-            editCurve((ns) => split(ns, k, u));
+            editStroke((s) => split(s, k, u));
             editNodes([k + 1]);
           }}
         >
@@ -166,7 +148,6 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
           Double-click a node to switch it to a corner, or the curve to add a node.
         </p>
       )}
-      {reset}
     </div>
   );
 }
@@ -205,64 +186,23 @@ function LayerToggles({ editing }: { editing: boolean }) {
   );
 }
 
-const VIEWS: { value: "original" | "edited"; label: string; title: string }[] = [
-  { value: "original", label: "Original", title: "The library's fit, under the edits" },
-  { value: "edited", label: "Edited", title: "The curve edited by hand" },
-];
-
 export function Selection() {
-  const { selected, deleteSelected, nodeEdit, editNodes } = useApp();
-  const options = curveKnobs.value;
+  const { selected, deleteSelected, nodeEdit } = useApp();
   const store = useStrokes();
   const all = store.strokes.value;
-  const fits = useMemo(() => new WeakMap<Stroke, Stats>(), [options]);
   const strokes = selected.map((i) => all[i]);
 
-  // debug mode scrubs the selection from its first start
-  // to its last end, where the strokes are finished
-  const start = Math.min(...strokes.map(strokeStart));
-  const span = strokes.length === 0 ? 0 : Math.max(...strokes.map(strokeEnd)) - start;
-  const duration = useSignal(0);
-  const clock = usePlayhead(duration, false);
-  useEffect(() => {
-    duration.value = span;
-    clock.seek(span);
-  }, [start, span]);
-  // node editing edits the finished stroke
-  useSignalEffect(() => {
-    const t = clock.elapsed.value;
-    const on = prefs.value.debug && nodeEdit.value == null;
-    scrub.value = on && t < duration.value ? t : null;
-  });
-
   if (selected.length === 0) return null;
-  function statsOf(s: Stroke): Stats {
-    let stats = fits.get(s);
-    if (stats == null) {
-      const { samples, nodes } = fitStroke(s, options);
-      stats = {
-        points: s.points.length,
-        samples: samples.length,
-        nodes: nodes.length,
-        corners: nodes.filter((n) => n.corner).length,
-        ms: Math.round(strokeEnd(s) - strokeStart(s)),
-      };
-      fits.set(s, stats);
-    }
-    return stats;
-  }
   const debug = prefs.value.debug;
   const editing = nodeEdit.value != null;
   let summary = "";
   if (debug) {
-    const sum = (key: keyof Stats) => strokes.reduce((n, s) => n + statsOf(s)[key], 0);
-    const pressure = strokes.some((s) => s.points.some((p) => p.p != null));
+    const sum = (f: (s: Stroke) => number) => strokes.reduce((n, s) => n + f(s), 0);
     summary = [
-      `${sum("points")} points${pressure ? " with pressure" : ""}`,
-      `${sum("samples")} samples`,
-      `${sum("nodes")} nodes`,
-      `${sum("corners")} corners`,
-      `${sum("ms")} ms`,
+      `${sum((s) => s.nodes.length)} nodes`,
+      `${sum((s) => s.nodes.filter((n) => n.corner).length)} corners`,
+      `${sum((s) => s.widths?.length ?? 0)} widths`,
+      `${sum((s) => Math.round(strokeEnd(s) - strokeStart(s)))} ms`,
     ].join(", ");
   }
 
@@ -282,12 +222,6 @@ export function Selection() {
     <div id="selection">
       <h2>{strokes.length === 1 ? "1 stroke" : `${strokes.length} strokes`}</h2>
       <div class="edit">
-        <Segmented
-          ariaLabel="Brush"
-          options={BRUSHES}
-          value={common(strokes, (s) => s.brush)}
-          onPick={(brush) => change({ brush })}
-        />
         <label class="field" title="Size of the selected strokes">
           <span aria-hidden="true">Size</span>
           <input
@@ -320,20 +254,6 @@ export function Selection() {
       {strokes.length === 1 && <CurveEdit stroke={strokes[0]} />}
       {debug && (
         <>
-          {strokes.some((s) => s.nodes != null) && (
-            <Segmented
-              ariaLabel="Debug view"
-              options={VIEWS}
-              value={editing ? "edited" : debugShows.value}
-              onPick={(view) => {
-                // the original is read only
-                if (view === "original") editNodes(null);
-                debugShows.value = view;
-              }}
-            />
-          )}
-          {/* the edits are of the finished strokes */}
-          {!editing && <Timeline clock={clock} />}
           <LayerToggles editing={editing} />
           <p class="stats">{summary}</p>
         </>

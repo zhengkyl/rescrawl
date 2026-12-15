@@ -1,10 +1,10 @@
-import type { CubicNode, Sample } from "rescrawl";
-import type { EditNode, Stroke } from "./stroke";
-import { clamp } from "./math.ts";
+import type { CubicNode, WidthPoint } from "rescrawl";
+import { arcAt, nodeArcs, uAfter } from "./arcKeys.ts";
+import { widthAt } from "./cut.ts";
+import { clamp, lerp } from "./math.ts";
+import type { Stroke, StrokeNode } from "./stroke.ts";
 
 export type XY = { x: number; y: number };
-
-const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 
 // a cubic's weights at u
 function bernstein(u: number): [number, number, number, number] {
@@ -13,7 +13,7 @@ function bernstein(u: number): [number, number, number, number] {
 }
 
 // the segment from a to b at u
-export function pointAt(a: EditNode, b: EditNode, u: number): XY {
+export function pointAt(a: StrokeNode, b: StrokeNode, u: number): XY {
   const [w0, w1, w2, w3] = bernstein(u);
   return {
     x: w0 * a.x + w1 * a.ox + w2 * b.ix + w3 * b.x,
@@ -23,7 +23,7 @@ export function pointAt(a: EditNode, b: EditNode, u: number): XY {
 
 // points along the curve from node `from` to node `to`,
 // at most `step` apart
-export function flatten(ns: EditNode[], from: number, to: number, step: number): XY[] {
+export function flatten(ns: StrokeNode[], from: number, to: number, step: number): XY[] {
   const out: XY[] = [ns[from]];
   for (let k = from; k < to; k++) {
     const a = ns[k];
@@ -39,7 +39,7 @@ export function flatten(ns: EditNode[], from: number, to: number, step: number):
 }
 
 // the u on segment k nearest p, to 1/64 of the segment
-export function nearestU(ns: EditNode[], k: number, p: XY): number {
+export function nearestU(ns: StrokeNode[], k: number, p: XY): number {
   const N = 64;
   let best = 0;
   let bestD = Infinity;
@@ -56,26 +56,23 @@ export function nearestU(ns: EditNode[], k: number, p: XY): number {
 
 // each node takes the handle into it from the
 // segment before
-export function fromCubics(ns: CubicNode[]): EditNode[] {
+export function fromCubics(ns: CubicNode[]): StrokeNode[] {
   const last = ns.length - 1;
   return ns.map((n, k) => ({
     x: n.x,
     y: n.y,
     t: n.tStart,
+    dur: n.tEnd - n.tStart,
     ix: k > 0 ? ns[k - 1].c2x : n.x,
     iy: k > 0 ? ns[k - 1].c2y : n.y,
     ox: k < last ? n.c1x : n.x,
     oy: k < last ? n.c1y : n.y,
     corner: n.corner,
-    edited: false,
   }));
 }
 
-// a node keeps the dwell of the sample at its time
-export function toCubics(ns: EditNode[], samples: Sample[]): CubicNode[] {
-  let i = 0;
+export function toCubics(ns: StrokeNode[]): CubicNode[] {
   return ns.map((n, k) => {
-    while (i + 1 < samples.length && samples[i].t < n.t) i++;
     // the last node's handles are on it
     const next = ns[k + 1];
     const end = next == null;
@@ -83,7 +80,7 @@ export function toCubics(ns: EditNode[], samples: Sample[]): CubicNode[] {
       x: n.x,
       y: n.y,
       tStart: n.t,
-      tEnd: samples[i]?.t === n.t ? samples[i].tLast : n.t,
+      tEnd: n.t + n.dur,
       corner: n.corner,
       c1x: end ? n.x : n.ox,
       c1y: end ? n.y : n.oy,
@@ -93,7 +90,7 @@ export function toCubics(ns: EditNode[], samples: Sample[]): CubicNode[] {
   });
 }
 
-const shift = (n: EditNode, dx: number, dy: number): EditNode => ({
+const shift = (n: StrokeNode, dx: number, dy: number): StrokeNode => ({
   ...n,
   x: n.x + dx,
   y: n.y + dy,
@@ -103,11 +100,7 @@ const shift = (n: EditNode, dx: number, dy: number): EditNode => ({
   oy: n.oy + dy,
 });
 
-export function translate(ns: EditNode[], dx: number, dy: number): EditNode[] {
-  return ns.map((n) => shift(n, dx, dy));
-}
-
-// the strokes at `indices`, their edited curves too
+// the strokes at `indices`
 export function moveStrokes(
   strokes: Stroke[],
   indices: number[],
@@ -119,30 +112,29 @@ export function moveStrokes(
     moved.has(i)
       ? {
           ...s,
-          points: s.points.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })),
-          nodes: s.nodes && translate(s.nodes, dx, dy),
+          nodes: s.nodes.map((n) => shift(n, dx, dy)),
         }
       : s,
   );
 }
 
 // the nodes' handles go with them
-export function moveNodes(ns: EditNode[], ks: number[], dx: number, dy: number): EditNode[] {
+export function moveNodes(ns: StrokeNode[], ks: number[], dx: number, dy: number): StrokeNode[] {
   const moved = new Set(ks);
-  return ns.map((n, k) => (moved.has(k) ? { ...shift(n, dx, dy), edited: true } : n));
+  return ns.map((n, k) => (moved.has(k) ? shift(n, dx, dy) : n));
 }
 
 // a smooth node's other handle turns to stay opposite,
 // keeping its length
 // `free`: the node becomes a corner, so the other stays
 export function moveHandle(
-  ns: EditNode[],
+  ns: StrokeNode[],
   k: number,
   side: "in" | "out",
   to: XY,
   free = false,
-): EditNode[] {
-  const n = { ...ns[k], edited: true };
+): StrokeNode[] {
+  const n = { ...ns[k] };
   const inner = k > 0 && k < ns.length - 1;
   if (inner && free) n.corner = true;
   // the other handle, from the node
@@ -165,8 +157,8 @@ export function moveHandle(
 // the handle in to the handle out, or from neighbor to
 // neighbor, and a handle on its node reaches a third
 // of the way to its neighbor
-export function setCorner(ns: EditNode[], k: number, corner: boolean): EditNode[] {
-  const n = { ...ns[k], corner, edited: true };
+export function setCorner(ns: StrokeNode[], k: number, corner: boolean): StrokeNode[] {
+  const n = { ...ns[k], corner };
   const prev = ns[k - 1];
   const next = ns[k + 1];
   if (!corner && prev != null && next != null) {
@@ -192,7 +184,7 @@ const BEND_END = 0.15;
 // handles moving least. Nearer an end than BEND_END,
 // they move as for there, so the point lags.
 // A smooth end's other handle turns to stay opposite
-export function bend(ns: EditNode[], k: number, u: number, dx: number, dy: number): EditNode[] {
+export function bend(ns: StrokeNode[], k: number, u: number, dx: number, dy: number): StrokeNode[] {
   const [, b1, b2] = bernstein(clamp(u, BEND_END, 1 - BEND_END));
   const sum = b1 * b1 + b2 * b2;
   const a = ns[k];
@@ -203,7 +195,8 @@ export function bend(ns: EditNode[], k: number, u: number, dx: number, dy: numbe
 }
 
 // splits segment k at u, without changing its shape
-export function split(ns: EditNode[], k: number, u: number): EditNode[] {
+export function split(stroke: Stroke, k: number, u: number): Stroke {
+  const ns = stroke.nodes;
   const a = ns[k];
   const b = ns[k + 1];
   const mix = (p: XY, q: XY): XY => ({ x: lerp(p.x, q.x, u), y: lerp(p.y, q.y, u) });
@@ -213,29 +206,40 @@ export function split(ns: EditNode[], k: number, u: number): EditNode[] {
   const p012 = mix(p01, p12);
   const p123 = mix(p12, p23);
   const m = mix(p012, p123);
-  const added: EditNode = {
+  const added: StrokeNode = {
     x: m.x,
     y: m.y,
-    t: lerp(a.t, b.t, u),
+    // the rest can end after the next node's time
+    t: lerp(Math.min(a.t + a.dur, b.t), b.t, u),
+    dur: 0,
     ix: p012.x,
     iy: p012.y,
     ox: p123.x,
     oy: p123.y,
     corner: false,
-    edited: true,
   };
-  return [
-    ...ns.slice(0, k),
-    { ...a, ox: p01.x, oy: p01.y },
-    added,
-    { ...b, ix: p23.x, iy: p23.y },
-    ...ns.slice(k + 2),
-  ];
+  const place = (at: number) => {
+    if (at <= k) return at;
+    if (at >= k + 1) return at + 1;
+    const v = at - k;
+    return v <= u ? k + v / u : k + 1 + (v - u) / (1 - u);
+  };
+  return {
+    ...stroke,
+    nodes: [
+      ...ns.slice(0, k),
+      { ...a, ox: p01.x, oy: p01.y },
+      added,
+      { ...b, ix: p23.x, iy: p23.y },
+      ...ns.slice(k + 2),
+    ],
+    widths: stroke.widths?.map((p) => ({ ...p, at: place(p.at) })),
+  };
 }
 
 // handles a third of the way along the chord, and a
 // smooth end's other handle turned to line up with it
-export function straighten(ns: EditNode[], k: number): EditNode[] {
+export function straighten(ns: StrokeNode[], k: number): StrokeNode[] {
   const a = ns[k];
   const b = ns[k + 1];
   const dx = (b.x - a.x) / 3;
@@ -249,15 +253,16 @@ export function straighten(ns: EditNode[], k: number): EditNode[] {
 // directions and fit to the old shape. Past the first or
 // last kept node, it becomes the end.
 // Leaves at least two nodes
-export function remove(ns: EditNode[], ks: number[]): EditNode[] {
+export function remove(stroke: Stroke, ks: number[]): Stroke {
+  const ns = stroke.nodes;
   const gone = new Set(ks);
   const kept = ns.flatMap((_, k) => (gone.has(k) ? [] : [k]));
-  if (kept.length < 2 || kept.length === ns.length) return ns;
+  if (kept.length < 2 || kept.length === ns.length) return stroke;
   const last = kept.length - 1;
   const out = kept.map((k) => ns[k]);
-  if (kept[0] > 0) out[0] = { ...out[0], ix: out[0].x, iy: out[0].y, edited: true };
+  if (kept[0] > 0) out[0] = { ...out[0], ix: out[0].x, iy: out[0].y };
   if (kept[last] < ns.length - 1) {
-    out[last] = { ...out[last], ox: out[last].x, oy: out[last].y, edited: true };
+    out[last] = { ...out[last], ox: out[last].x, oy: out[last].y };
   }
   for (let j = 0; j < last; j++) {
     const ka = kept[j];
@@ -271,9 +276,43 @@ export function remove(ns: EditNode[], ks: number[]): EditNode[] {
     const ta = unit(a.ox - a.x, a.oy - a.y) ?? unit(first.x - a.x, first.y - a.y) ?? chord;
     const tb = unit(b.x - b.ix, b.y - b.iy) ?? unit(b.x - end.x, b.y - end.y) ?? chord;
     const { inLen, outLen } = fitHandles(a, b, ta, tb, flatten(ns, ka, kb, 1));
-    out[j] = { ...a, ox: a.x + ta.x * outLen, oy: a.y + ta.y * outLen, edited: true };
-    out[j + 1] = { ...b, ix: b.x - tb.x * inLen, iy: b.y - tb.y * inLen, edited: true };
+    out[j] = { ...a, ox: a.x + ta.x * outLen, oy: a.y + ta.y * outLen };
+    out[j + 1] = { ...b, ix: b.x - tb.x * inLen, iy: b.y - tb.y * inLen };
   }
+  return { ...stroke, nodes: out, widths: stroke.widths && keepWidths(stroke, kept, out) };
+}
+
+// the widths of the nodes `kept`, as far along each
+// joined segment as they were along the old ones, and
+// the width at each new end
+// `joined`: the kept nodes, their handles fit
+function keepWidths({ nodes, widths }: Stroke, kept: number[], joined: StrokeNode[]): WidthPoint[] {
+  const cubics = toCubics(nodes);
+  const arcs = nodeArcs(cubics);
+  const spots = widths!.map((p) => arcAt(cubics, arcs, p.at));
+  const after = toCubics(joined);
+  const afterArcs = nodeArcs(after);
+  const first = kept[0];
+  const end = kept[kept.length - 1];
+  const out: WidthPoint[] = [];
+  let j = 0;
+  widths!.forEach((p, i) => {
+    if (p.at < first || p.at > end) return;
+    while (j + 2 < kept.length && kept[j + 1] <= p.at) j++;
+    const a = kept[j];
+    const b = kept[j + 1];
+    const length = arcs[b] - arcs[a];
+    let u = p.at - a;
+    if (b > a + 1) {
+      const part = length > 0 ? (spots[i] - arcs[a]) / length : 0;
+      u = uAfter(after[j], after[j + 1], part * (afterArcs[j + 1] - afterArcs[j]));
+    }
+    out.push({ ...p, at: j + u });
+  });
+  const at = (k: number) => widthAt(widths!, spots, arcs[k]);
+  if (out[0]?.at !== 0) out.unshift({ at: 0, w: at(first) });
+  const last = kept.length - 1;
+  if (out[out.length - 1].at !== last) out.push({ at: last, w: at(end) });
   return out;
 }
 
@@ -289,13 +328,7 @@ const FIT_ITERATIONS = 9;
 // least squares for the handle lengths along ta and tb,
 // the points spaced by chord length at first
 // (Schneider's method)
-function fitHandles(
-  a: EditNode,
-  b: EditNode,
-  ta: XY,
-  tb: XY,
-  ps: XY[],
-): { inLen: number; outLen: number } {
+function fitHandles(a: XY, b: XY, ta: XY, tb: XY, ps: XY[]): { inLen: number; outLen: number } {
   const chord = Math.hypot(b.x - a.x, b.y - a.y);
   let fit = { inLen: chord / 3, outLen: chord / 3 };
   const s = [0];

@@ -20,6 +20,12 @@
 //     radius each side, away from the ends
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  PRESSURE_CURVES,
+  type PressureCurve,
+  SIZE_CURVES,
+  type SizeCurve,
+} from "../../website/src/curves.ts";
 import type {
   CubicNode,
   Curve,
@@ -54,8 +60,18 @@ type Brush = {
 // The library's radius along the curve, from width.ts,
 // or for refs before it, nodeRadii's smoothstep between
 // nodes. Refs before makeOutlineCurve take the
-// options with each curve.
+// options with each curve, and before makeWidths, have
+// the radius in one step.
 function radiusOf(outline: any, width: any): Brush["radius"] {
+  if (width.makeWidths != null) {
+    return (options) => {
+      const widths = width.makeWidths(options);
+      return (curve) => {
+        const w = width.radiusAlong(curve.nodes, widths(curve), options.maxSize);
+        return (k, u) => w.at(k, u).r;
+      };
+    };
+  }
   if (outline.makeOutlineCurve != null) {
     return (options) => {
       const widthOf = width.strokeWidth(options);
@@ -334,29 +350,32 @@ type Strokes = {
 type Replay = { curve: Curve; marks: Mark[]; shapes: Poly[]; nodes: OutlineNode[][] };
 
 // The app's knobs as the library's options, as
-// website/src/ink.ts maps them. Refs before speed
-// pressure get the size alone.
+// website/src/ink.ts maps them. Refs before taper get
+// the sizes alone, and before speed pressure, one.
 function optionsFor({ lib, press }: Brush, rec: Recording, index: number): Partial<OutlineOptions> {
   const size = rec.sizes[index];
   if (press == null) return { width: size } as Partial<OutlineOptions>;
-  const k = rec.knobs as Record<string, number | boolean | undefined>;
+  const k = rec.knobs as Record<string, number | boolean | string | undefined>;
   const d = lib.OUTLINE_DEFAULTS;
-  const thinning = (k.thinning as number | undefined) ?? 1 - d.minSize / d.maxSize;
+  const minSize = (k.minSize as number | undefined) ?? d.minSize / d.maxSize;
+  const sizes = { minSize: size * minSize, maxSize: size };
+  if (d.taper == null) return sizes;
   return {
-    minSize: size * (1 - thinning),
-    maxSize: size,
-    spread: k.spread as number | undefined,
+    ...sizes,
+    sizeCurve: SIZE_CURVES[k.sizeCurve as SizeCurve]?.at,
+    taper: k.taper as number | undefined,
     pooling: k.pooling as number | undefined,
   };
 }
 
 function presser({ press }: Brush, rec: Recording): (curve: Curve) => Curve {
-  const k = rec.knobs as Record<string, number | boolean | undefined>;
+  const k = rec.knobs as Record<string, number | boolean | string | undefined>;
   const pen = k.penPressure !== false && rec.pointer === "pen";
   if (press == null || pen) return (curve) => curve;
   return press({
     minSpeed: k.minSpeed as number | undefined,
     maxSpeed: k.maxSpeed as number | undefined,
+    pressureCurve: PRESSURE_CURVES[k.pressureCurve as PressureCurve]?.at,
     windowPx: k.speedWindowPx as number | undefined,
   });
 }

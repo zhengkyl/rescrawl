@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import type { Point } from "../src/math.ts";
 
 // a node of a curve edited by hand,
-// see website/src/stroke.ts
+// see website/src/recording.ts
 export type EditNode = {
   x: number;
   y: number;
@@ -18,7 +18,7 @@ export type EditNode = {
 // `pointer`: PointerEvent.pointerType, when known
 // `sizes`: each stroke's brush size, drawing px
 // `edits`: hand-edited curves by stroke index
-// `knobs`: the app's knobs when the file was saved
+// `knobs`: the app's knobs when they were drawn
 export type Recording = {
   name: string;
   zoom: number;
@@ -32,8 +32,9 @@ export type Recording = {
 const SAMPLES = new URL("./samples/", import.meta.url);
 const DATED = "2026-10-01T17-26-38-".length;
 
-// the app's format, see website/src/scrawl.ts
-// strokes in a row at one zoom and pointer make one recording
+// see website/src/recording.ts
+// strokes in a row at one zoom, pointer and knobs make
+// one recording
 function readScrawl(file: string): Recording[] {
   const out: Recording[] = [];
   // the label after the date, or the date without one
@@ -79,7 +80,7 @@ function readScrawl(file: string): Recording[] {
       return { x: at.x, y: at.y, t: at.t, p: at.p };
     });
     const last = out[out.length - 1];
-    if (last?.zoom === zoom && last.pointer === pointer) {
+    if (last?.zoom === zoom && last.pointer === pointer && last.knobs === knobs) {
       last.strokes.push(points);
       last.sizes.push(size);
     } else
@@ -119,7 +120,7 @@ function readNodes(line: string, start: number): EditNode[] {
 }
 
 export const RECORDINGS: Recording[] = readdirSync(SAMPLES)
-  .filter((file) => file.endsWith(".scrawl"))
+  .filter((file) => file.endsWith(".rawscrawl"))
   .flatMap(readScrawl);
 
 // points that arrived together

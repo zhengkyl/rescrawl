@@ -1,48 +1,32 @@
 import type { CubicNode } from "../fit/cubics.ts";
 import type { Curve } from "../fit/curve.ts";
 import { clamp, derivative, dist, lerp, point, type XY } from "../math.ts";
-import { type OutlineOptions, resolveOutlineOptions } from "../options.ts";
+import { type OutlineOptions, resolveOutlineOptions, type SpeedOptions } from "../options.ts";
+import { makeSpeedPressure } from "./speed.ts";
 
 const MAX_SLOPE = 0.5; // radius/arc length
 
 const STEPS = 16; // chords a segment, to measure arc length
-// A still pen pools nothing for the first 50 ms, then
-// `pooling` of the way left to maxSize every 100 ms.
-const POOL_DELAY_MS = 50;
-const POOL_STEP_MS = 100;
+const POOL_DELAY_MS = 50; // a still pen pools nothing before
+
+// A width along a line: `w`, 0 to 1 of the size, as the
+// pen came to `at`, the node index + u. While the pen
+// rested there, it grew to each of `grow` in turn, `t` ms
+// after it came.
+export type WidthPoint = { at: number; w: number; grow?: { t: number; w: number }[] };
+
+// as the pen left
+export const finalWidth = (p: WidthPoint) => (p.grow == null ? p.w : p.grow[p.grow.length - 1].w);
 
 export type Radius = { r: number; slope: number };
 
-// a sample's place on the curve, at node k + u, where
-// the radius bends: its slope before and after
+// a width point's place on the curve, at node k + u,
+// where the radius bends: its slope before and after
 export type Knot = { k: number; u: number; r: number; before: number; after: number };
 
 // the radius along a curve, at node k + u, straight
 // between knots
 export type Width = { at(k: number, u: number): Radius; knots: Knot[] };
-
-// Each sample's radius as the pen leaves it. Moving
-// spreads the ink toward the pressure's size, staying
-// pools it toward maxSize. The spread eases by 1 − 1/e
-// every `lag`, so the width trails the pressure by `lag`
-// on average.
-function sampleRadii(
-  { samples }: Curve,
-  o: OutlineOptions,
-  radius: (p: number) => number,
-): number[] {
-  const hi = o.maxSize / 2;
-  const lag = o.spread * o.maxSize;
-  let r = 0;
-  return samples.map((s, i) => {
-    const target = radius(s.p);
-    if (i === 0 || lag === 0) r = target;
-    else r += (target - r) * (1 - Math.exp(-(s.s - samples[i - 1].s) / lag));
-    const still = s.stay - POOL_DELAY_MS;
-    if (still > 0) r += (hi - r) * (1 - (1 - o.pooling) ** (still / POOL_STEP_MS));
-    return r;
-  });
-}
 
 // arc length from the start at node k + u, by chords
 class Lengths {
@@ -95,84 +79,192 @@ function nearest(a: CubicNode, b: CubicNode, p: XY): number {
   return u;
 }
 
-// `s`: arc length
-type Place = { k: number; u: number; s: number };
-
-export function strokeWidth(options: Partial<OutlineOptions> = {}): (curve: Curve) => Width {
+// Each sample's width. Moving eases it toward the
+// pressure's size, by 1 − 1/e every `lag`, so the width
+// trails the pressure by `lag` on average. Staying pools
+// ink, up to maxSize.
+// `speed`: pressure from speed, else the points' own
+// `tolerance`: drawing px the width may be off, to keep
+// fewer points
+export function makeWidths(
+  options: Partial<OutlineOptions> = {},
+  speed?: Partial<SpeedOptions>,
+): (curve: Curve, tolerance?: number) => WidthPoint[] {
   const o = resolveOutlineOptions(options);
-  const radius = (p: number) => lerp(o.minSize, o.maxSize, o.sizeCurve(p)) / 2;
-  return (curve) => {
+  const pressure = speed == null ? (x: Curve) => x : makeSpeedPressure(speed);
+  const widthOf = (p: number) => lerp(o.minSize, o.maxSize, o.sizeCurve(p)) / o.maxSize;
+  const lag = o.taper * o.maxSize;
+  const rate = o.pooling / 1000;
+  return (curve, tolerance = 0) => {
     const ns = curve.nodes;
+    const { samples } = pressure(curve);
     const lengths = new Lengths(ns);
-    const radii = sampleRadii(curve, o, radius);
-
-    const places: Place[] = [];
-    const R: number[] = [];
+    const points: WidthPoint[] = [];
+    // arc length at each point
+    const S: number[] = [];
+    let came = 0;
+    let w = 0;
     let seg = 0;
-    curve.samples.forEach((sample, i) => {
-      let at = { k: 0, u: 0, s: 0 };
+    samples.forEach((sample, i) => {
+      const target = widthOf(sample.p);
+      if (i === 0 || lag === 0) w = target;
+      else w += (target - w) * (1 - Math.exp(-(sample.s - samples[i - 1].s) / lag));
+
+      let k = 0;
+      let u = 0;
       if (ns.length > 1) {
         while (seg + 2 < ns.length && ns[seg + 1].tStart <= sample.t) seg++;
-        const u = nearest(ns[seg], ns[seg + 1], sample);
-        at = { k: seg, u, s: lengths.at(seg, u) };
+        k = seg;
+        u = nearest(ns[k], ns[k + 1], sample);
       }
-      const last = places.length - 1;
-      if (last >= 0 && at.s <= places[last].s) {
-        R[last] = Math.max(R[last], radii[i]);
-      } else {
-        places.push(at);
-        R.push(radii[i]);
+      const s = lengths.at(k, u);
+      // else the pen got no further, so it still rests
+      // at the last point
+      if (points.length === 0 || s > S[S.length - 1]) {
+        points.push({ at: k + u, w });
+        S.push(s);
+        came = sample.t;
       }
-    });
-    if (places.length === 0) {
-      places.push({ k: 0, u: 0, s: 0 });
-      R.push(radius(0.5));
-    }
-    const S = places.map((at) => at.s);
-    const n = S.length;
-
-    for (let j = 1; j < n; j++) R[j] = Math.max(R[j], R[j - 1] - MAX_SLOPE * (S[j] - S[j - 1]));
-    for (let j = n - 2; j >= 0; j--)
-      R[j] = Math.max(R[j], R[j + 1] - MAX_SLOPE * (S[j + 1] - S[j]));
-
-    const slope: number[] = [];
-    for (let j = 0; j + 1 < n; j++) slope.push((R[j + 1] - R[j]) / (S[j + 1] - S[j]));
-    // a knot on a node is at the start of the segment after it,
-    // except at the last node
-    const knots = places.map(({ k, u }, j) => {
-      const next = u === 1 && k + 2 < ns.length;
-      return {
-        k: next ? k + 1 : k,
-        u: next ? 0 : u,
-        r: R[j],
-        before: j === 0 ? 0 : slope[j - 1],
-        after: j === n - 1 ? 0 : slope[j],
+      const point = points[points.length - 1];
+      const grow = (since: number, t: number) => {
+        const before = finalWidth(point);
+        if (w > before) (point.grow ??= []).push({ t: since, w: before }, { t, w });
       };
-    });
-
-    // `coming`: on a knot, the slope into it
-    const radiusAt = (s: number, coming: boolean): Radius => {
-      if (n === 1 || s < S[0]) return { r: R[0], slope: 0 };
-      if (s > S[n - 1]) return { r: R[n - 1], slope: 0 };
-      let lo = 0;
-      let hi = n - 1;
-      while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1;
-        if (coming ? S[mid] < s : S[mid] <= s) lo = mid;
-        else hi = mid;
+      const since = sample.t - came;
+      grow(since, since);
+      const still = sample.stay - POOL_DELAY_MS;
+      if (still > 0 && w < 1 && rate > 0) {
+        const growing = Math.min(still, (1 - w) / rate);
+        w = Math.min(1, w + rate * still);
+        grow(since + POOL_DELAY_MS, since + POOL_DELAY_MS + growing);
       }
-      return { r: R[lo] + slope[lo] * (s - S[lo]), slope: slope[lo] };
-    };
+    });
+    if (points.length === 0) return [{ at: 0, w: widthOf(0.5) }];
+    return tolerance > 0 ? thin(points, S, o.maxSize, tolerance) : points;
+  };
+}
 
-    // Every node has a knot, so a segment's end takes
-    // the slope coming in. The slope going out tilts
-    // the edge before the node.
-    return {
-      at(k, u) {
-        if (k >= ns.length - 1) return radiusAt(lengths.at(ns.length - 2, 1), true);
-        return radiusAt(lengths.at(k, u), u === 1);
-      },
-      knots,
-    };
+// The widths as `radiusAlong` draws them, where each
+// point widens those near it
+function spread(S: number[], R: number[]): number[] {
+  const out = [...R];
+  const n = S.length;
+  for (let j = 1; j < n; j++) out[j] = Math.max(out[j], out[j - 1] - MAX_SLOPE * (S[j] - S[j - 1]));
+  for (let j = n - 2; j >= 0; j--)
+    out[j] = Math.max(out[j], out[j + 1] - MAX_SLOPE * (S[j + 1] - S[j]));
+  return out;
+}
+
+// the points that keep the width within `tolerance`,
+// straight between them
+function thin(points: WidthPoint[], S: number[], size: number, tolerance: number): WidthPoint[] {
+  const n = points.length;
+  const W = points.map((p) => finalWidth(p) * size);
+  const keep = points.map(
+    (p, i) => i === 0 || i === n - 1 || (p.grow != null && W[i] - p.w * size > tolerance),
+  );
+  // the widest gap from `want` to the line from a to b,
+  // or undefined within tolerance
+  const worst = (want: number[], a: number, b: number, wa: number, wb: number) => {
+    let at: number | undefined;
+    let most = tolerance;
+    for (let i = a + 1; i < b; i++) {
+      const gap = Math.abs(want[i] - lerp(wa, wb, (S[i] - S[a]) / (S[b] - S[a])));
+      if (gap <= most) continue;
+      most = gap;
+      at = i;
+    }
+    return at;
+  };
+  const split = (a: number, b: number) => {
+    const i = worst(W, a, b, W[a], W[b]);
+    if (i == null) return;
+    keep[i] = true;
+    split(a, i);
+    split(i, b);
+  };
+  const kept = () => points.flatMap((_, i) => (keep[i] ? [i] : []));
+  const stops = kept();
+  for (let j = 0; j + 1 < stops.length; j++) split(stops[j], stops[j + 1]);
+
+  // the same once spread, half the size each side
+  const full = spread(
+    S,
+    W.map((w) => w / 2),
+  ).map((r) => 2 * r);
+  for (let added = true; added;) {
+    added = false;
+    const ks = kept();
+    const some = spread(
+      ks.map((k) => S[k]),
+      ks.map((k) => W[k] / 2),
+    );
+    for (let j = 0; j + 1 < ks.length; j++) {
+      const i = worst(full, ks[j], ks[j + 1], 2 * some[j], 2 * some[j + 1]);
+      if (i == null) continue;
+      keep[i] = true;
+      added = true;
+    }
+  }
+  return points.filter((_, i) => keep[i]);
+}
+
+// the radius of a line with `widths`, at `size`
+export function radiusAlong(ns: CubicNode[], widths: WidthPoint[], size: number): Width {
+  const lengths = new Lengths(ns);
+  const places: { k: number; u: number }[] = [];
+  const S: number[] = [];
+  let R: number[] = [];
+  for (const p of widths) {
+    const k = Math.max(0, Math.min(ns.length - 2, Math.floor(p.at)));
+    const u = p.at - k;
+    const s = lengths.at(k, u);
+    const r = (finalWidth(p) * size) / 2;
+    const last = S.length - 1;
+    if (last >= 0 && s <= S[last]) {
+      R[last] = Math.max(R[last], r);
+      continue;
+    }
+    // a knot on a node is at the start of the segment
+    // after it, except at the last node
+    places.push({ k, u });
+    S.push(s);
+    R.push(r);
+  }
+  R = spread(S, R);
+
+  const n = S.length;
+  const slope: number[] = [];
+  for (let j = 0; j + 1 < n; j++) slope.push((R[j + 1] - R[j]) / (S[j + 1] - S[j]));
+  const knots = places.map(({ k, u }, j) => ({
+    k,
+    u,
+    r: R[j],
+    before: j === 0 ? 0 : slope[j - 1],
+    after: j === n - 1 ? 0 : slope[j],
+  }));
+
+  // `coming`: on a knot, the slope into it
+  const radiusAt = (s: number, coming: boolean): Radius => {
+    if (n === 1 || s < S[0]) return { r: R[0], slope: 0 };
+    if (s > S[n - 1]) return { r: R[n - 1], slope: 0 };
+    let lo = 0;
+    let hi = n - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (coming ? S[mid] < s : S[mid] <= s) lo = mid;
+      else hi = mid;
+    }
+    return { r: R[lo] + slope[lo] * (s - S[lo]), slope: slope[lo] };
+  };
+
+  // A segment's end takes the slope coming in. The slope
+  // going out tilts the edge before the node.
+  return {
+    at(k, u) {
+      if (k >= ns.length - 1) return radiusAt(lengths.at(ns.length - 2, 1), true);
+      return radiusAt(lengths.at(k, u), u === 1);
+    },
+    knots,
   };
 }

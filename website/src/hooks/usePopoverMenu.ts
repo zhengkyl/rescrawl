@@ -17,6 +17,8 @@ export function usePopoverMenu(popover: RefObject<HTMLElement>, button: RefObjec
       if ((e as ToggleEvent).newState !== "open" || b == null) return;
       // the menu has a size once shown
       requestAnimationFrame(() => {
+        // taller ones scroll
+        menu.style.maxHeight = `${innerHeight - 2 * EDGE}px`;
         const r = b.getBoundingClientRect();
         const left = Math.min(r.left, innerWidth - menu.offsetWidth - EDGE);
         const top = Math.min(r.bottom + 6, innerHeight - menu.offsetHeight - EDGE);

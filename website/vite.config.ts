@@ -2,10 +2,10 @@ import preact from "@preact/preset-vite";
 import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
-import { fromScrawl } from "./src/scrawl.ts";
+import { readRecordings } from "./src/recording.ts";
 
 // dev server only: the app POSTs selected strokes as
-// .scrawl, written to rescrawl/test/samples for tests
+// .rawscrawl, written to rescrawl/test/samples for tests
 function saveSamples(): Plugin {
   const dir = fileURLToPath(new URL("../rescrawl/test/samples/", import.meta.url));
   return {
@@ -24,7 +24,7 @@ function saveSamples(): Plugin {
         req.on("end", () => {
           try {
             const body = Buffer.concat(chunks).toString("utf8");
-            if (fromScrawl(body).length === 0) throw new Error("no strokes");
+            if (readRecordings(body).length === 0) throw new Error("no strokes");
             // the name is made here, so the page can't pick a path
             const url = new URL(req.url ?? "", "http://localhost");
             const slug = (url.searchParams.get("label") ?? "")
@@ -34,8 +34,8 @@ function saveSamples(): Plugin {
               .replace(/^-|-$/g, "");
             const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
             const base = slug === "" ? stamp : `${stamp}-${slug}`;
-            let name = `${base}.scrawl`;
-            for (let i = 2; existsSync(dir + name); i++) name = `${base}-${i}.scrawl`;
+            let name = `${base}.rawscrawl`;
+            for (let i = 2; existsSync(dir + name); i++) name = `${base}-${i}.rawscrawl`;
             writeFileSync(dir + name, body);
             res.end(name);
           } catch (e) {

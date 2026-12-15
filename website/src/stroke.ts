@@ -1,32 +1,33 @@
-export type Point = { x: number; y: number; t: number; p?: number };
+import type { WidthPoint } from "rescrawl";
+
 export type Brush = "pen" | "brush";
+
+// a finished stroke: what the pen's input and the
+// settings made, so neither changes it any more
 export type Stroke = {
-  points: Point[];
-  zoom: number;
-  brush: Brush;
+  nodes: StrokeNode[];
+  // none for a line of one width
+  widths?: WidthPoint[];
   size: number;
   color: string;
-  // the input, missing when unknown
-  pointer?: string; // PointerEvent.pointerType
-  dpr?: number; // window.devicePixelRatio
-  // the curve edited by hand, drawn in place of the fit
-  nodes?: EditNode[];
+  // the view's when it was drawn, for how finely
+  // it's drawn and saved
+  zoom: number;
 };
 
-// `t`: the input's time at the node, for its width
+// `t`, `dur`: when the pen came, and the ms it stayed
 // `ix, iy`, `ox, oy`: the handles in and out,
 // on the node at the ends
-// `edited`: changed by hand, where tests compare the fit
-export type EditNode = {
+export type StrokeNode = {
   x: number;
   y: number;
   t: number;
+  dur: number;
   ix: number;
   iy: number;
   ox: number;
   oy: number;
   corner: boolean;
-  edited: boolean;
 };
 
 export type BrushSettings = { size: number; color: string };
@@ -38,8 +39,11 @@ export const BRUSH_DEFAULTS: Record<Brush, BrushSettings> = {
 export const eventTime = (e: Event): number => performance.timeOrigin + e.timeStamp;
 export const timeNow = (): number => performance.timeOrigin + performance.now();
 
-export const strokeStart = (s: Stroke): number => s.points[0].t;
-export const strokeEnd = (s: Stroke): number => s.points[s.points.length - 1].t;
+export const strokeStart = (s: Stroke): number => s.nodes[0].t;
+export const strokeEnd = (s: Stroke): number => {
+  const last = s.nodes[s.nodes.length - 1];
+  return last.t + last.dur;
+};
 
 // ms cut from before each stroke by capping pauses
 export function pauseOffsets(strokes: Stroke[], maxPause: number): number[] {

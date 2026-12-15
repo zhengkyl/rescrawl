@@ -11,6 +11,7 @@ import {
   type ScrollDevice,
   type Texture,
 } from "../prefs";
+import { bugReport, hasInput, KEPT_INPUTS } from "../recentInput";
 import { fromScrawl, toScrawl } from "../scrawl";
 import { useStrokes } from "../strokeStore";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
@@ -80,6 +81,11 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
     const name = `${stem(overrides.value.title, DEFAULT_TITLE)}.scrawl`;
     // iOS Safari adds .txt to text/plain
     download(name, "application/octet-stream", toScrawl(store.strokes.value));
+  }
+
+  function saveReport() {
+    const name = `${stem(overrides.value.title, DEFAULT_TITLE)}-report.txt`;
+    download(name, "text/plain", bugReport(store.strokes.value));
   }
 
   // one undo step
@@ -238,6 +244,15 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
         </section>
         <section>
           <Switch label="Debug mode" on={prefs.value.debug} onChange={(on) => set({ debug: on })} />
+        </section>
+        <section>
+          <h2>Bug report</h2>
+          <button disabled={store.strokes.value.length === 0 && !hasInput()} onClick={saveReport}>
+            Save report<span class="hint">.txt</span>
+          </button>
+          <p class="hint" style={{ contain: "inline-size" }}>
+            {`The drawing, and the pen's movement for the last ${KEPT_INPUTS} strokes drawn since the page loaded. Includes strokes you undid or erased.`}
+          </p>
         </section>
       </div>
       <dialog

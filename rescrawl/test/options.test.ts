@@ -18,11 +18,10 @@ test("zero tolerance, zoom and clearance are refused", () => {
 });
 
 test("a brush the width math can't use is refused", () => {
-  assert.throws(() => makeOutlineCurve({ spread: -1 }), RangeError);
+  assert.throws(() => makeOutlineCurve({ taper: -1 }), RangeError);
   assert.throws(() => makeOutlineCurve({ pooling: -0.1 }), RangeError);
-  assert.throws(() => makeOutlineCurve({ pooling: 1.1 }), RangeError);
-  // at once, and constant width
-  assert.doesNotThrow(() => makeOutlineCurve({ spread: 0, pooling: 1, minSize: 8, maxSize: 8 }));
+  // off, and constant width
+  assert.doesNotThrow(() => makeOutlineCurve({ taper: 0, pooling: 0, minSize: 8, maxSize: 8 }));
 });
 
 test("speeds the pressure math can't use are refused", () => {
