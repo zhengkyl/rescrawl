@@ -1,9 +1,9 @@
 import { type CubicNode, decimalsFor, type OutlineNode, writeCurve, writeOutline } from "rescrawl";
 import { type ArcKey, arcKeys, cubicLength, nodeArcs, simplifyArcKeys } from "./arcKeys";
 import { inkBox, union } from "./bounds";
-import { type Displacement, MIN_SHIFT_PX, octavesAt, SEED } from "./components/textures";
+import { isPlain, octavesAt, SEED, sharesFilter, SHIFT_X, SHIFT_Y } from "./components/textures";
 import { lineOf, outlineOf } from "./ink";
-import { pauseOffsets, type Stroke, strokeEnd, strokeStart } from "./stroke";
+import { type InkTexture, pauseOffsets, type Stroke, strokeEnd, strokeStart } from "./stroke";
 import { clamp } from "./math";
 
 // `maxPause`: real ms, longer gaps are cut to it
@@ -22,8 +22,6 @@ import { clamp } from "./math";
 // `colors`: keyed by drawn color, missing keeps it
 // `dark`: for prefers-color-scheme, null adds no rule
 // `precision`: max decimals, null is natural
-// `texture`: noise that moves the ink, as on the
-// canvas, null is plain
 export type ExportOptions = {
   maxPause: number;
   width: number;
@@ -42,7 +40,6 @@ export type ExportOptions = {
   colors: Record<string, string>;
   dark: DarkColors | null;
   precision: number | null;
-  texture: Displacement | null;
 };
 export type DarkColors = { background: string | null; colors: Record<string, string> };
 
@@ -79,11 +76,11 @@ const MIN_MARGIN = 0.5; // avoid cutoff at any precision
 
 export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
   const curves = strokes.map(lineOf);
-  const { texture } = o;
   const fit = placement(inkBounds(strokes), o);
   // noise is fixed to the origin, so a textured file
   // keeps the drawing's and a group moves the ink
-  const place = texture == null ? fit : { ...fit, dx: 0, dy: 0 };
+  const textured = strokes.some((s) => s.texture != null);
+  const place = !textured ? fit : { ...fit, dx: 0, dy: 0 };
   const t = timing(strokes, o);
   const method = o.play === "none" ? null : o.method;
   // a coarser tolerance in output px needs a coarser grid
@@ -149,23 +146,22 @@ export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
     }),
   );
   // strokes that share a filter, or plain ink
-  // a still has a filter for neighbors of one size,
-  // as on the canvas; when animated, a change redraws
-  // all a filter covers, so each stroke has one
-  // `size`: null for plain ink
-  const sets: { size: number | null; members: number[] }[] = [];
+  // a still has a filter for neighbors of one size and
+  // texture, as on the canvas; when animated, a change
+  // redraws all a filter covers, so each stroke has one
+  const sets: { plain: boolean; members: number[] }[] = [];
   strokes.forEach((s, i) => {
-    const textured = texture != null && texture.shift * s.size * place.scale >= MIN_SHIFT_PX;
-    const size = textured ? s.size : null;
+    const plain = isPlain(s, place.scale);
     const last = sets[sets.length - 1];
-    const shares = size == null || method == null;
-    if (last != null && last.size === size && shares) last.members.push(i);
-    else sets.push({ size, members: [i] });
+    const shares = plain || (method == null && i > 0 && sharesFilter(s, strokes[i - 1]));
+    if (last != null && last.plain === plain && shares) last.members.push(i);
+    else sets.push({ plain, members: [i] });
   });
-  const filters = sets.map(({ size, members }) => {
-    if (texture == null || size == null) return null;
+  const filters = sets.map(({ plain, members }) => {
+    if (plain) return null;
+    const { size, texture } = strokes[members[0]];
     const ink = union(members.map((i) => inkBox(curves[i], cut[i], size)));
-    return textureFilter(texture, size, ink, place.scale);
+    return textureFilter(texture!, size, ink, place.scale);
   });
   // ids differ between drawings on one page
   const prefix = `m${hash([...lines.map((l) => l?.d), ...outlines.flat(), ...filters.flat(2)].join(""))}-`;
@@ -275,7 +271,7 @@ export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
       `fill="none"`,
       `stroke-linecap="round"`,
       `stroke-linejoin="round"`,
-      ...(texture == null ? [] : [`transform="translate(${num(fit.dx)} ${num(fit.dy)})"`]),
+      ...(!textured ? [] : [`transform="translate(${num(fit.dx)} ${num(fit.dy)})"`]),
     ],
     [...(defs.length > 0 ? [element("defs", [], defs)] : []), ...ghostGroup, ...body],
   );
@@ -512,7 +508,7 @@ function nodeFractions(nodes: CubicNode[]): number[] {
 // in output px, for strokes of `size` in `ink`,
 // both drawing px
 function textureFilter(
-  texture: Displacement,
+  texture: InkTexture,
   size: number,
   ink: ReturnType<typeof inkBox>,
   scale: number,
@@ -543,8 +539,8 @@ function textureFilter(
       element("feDisplacementMap", [
         `in="SourceGraphic"`,
         `scale="${num(2 * shift)}"`,
-        `xChannelSelector="${texture.x}"`,
-        `yChannelSelector="${texture.y}"`,
+        `xChannelSelector="${SHIFT_X}"`,
+        `yChannelSelector="${SHIFT_Y}"`,
       ]),
     ],
   ];

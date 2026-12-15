@@ -1,32 +1,68 @@
 import { signal } from "@preact/signals";
-import { type Recording, writeRecordings } from "./recording";
+import { cutAt, replayOf } from "./cut";
+import { fromCubics } from "./edit";
+import {
+  type BrushKnobs,
+  brushKnobs,
+  lineOf,
+  makeStroke,
+  type SpeedKnobs,
+  speedKnobs,
+} from "./ink";
+import { type Point, type Recording, writeRecordings } from "./recording";
 import { toScrawl } from "./scrawl";
 import { type Stroke, strokeEnd, strokeStart } from "./stroke";
 
-// The input of the last strokes drawn, for bug reports
-// and samples. Only in memory, and kept when a stroke is
-// undone or erased.
+// The input of the last strokes drawn, for bug reports,
+// samples and debug mode. Only in memory, and kept when a
+// stroke is undone or erased.
 export const KEPT_INPUTS = 200;
 
+// px two coordinates are one within, as files round them
+const SAME_XY = 0.02;
+
 // `stroke`: as it came out
-type Drawn = { stroke: Stroke; input: Recording };
+// `samples`: what its line was fit to
+type Drawn = { stroke: Stroke; input: Recording; samples: Point[] };
 
 const drawn = signal<Drawn[]>([]);
+// the last .rawscrawl file's, however many
+const opened = signal<Drawn[]>([]);
 
-export const hasInput = () => drawn.value.length > 0;
+const all = () => [...opened.value, ...drawn.value];
 
-export function keepInput(stroke: Stroke, input: Recording) {
-  drawn.value = [...drawn.value, { stroke, input }].slice(-KEPT_INPUTS);
+export const hasInputs = () => opened.value.length + drawn.value.length > 0;
+
+export function keepInput(stroke: Stroke, input: Recording, samples: Point[]) {
+  drawn.value = [...drawn.value, { stroke, input, samples }].slice(-KEPT_INPUTS);
 }
+
+// the strokes the app's pen and brush make of a file's
+// input, at the size, color and zoom it was drawn with
+export function openInput(recordings: Recording[]): Stroke[] {
+  const speed = speedKnobs.value;
+  opened.value = recordings.map((input) => {
+    const brush = brushKnobs.value[input.brush];
+    const { size, color, zoom, pointer = "", points } = input;
+    const made = makeStroke(brush, speed, { size, color, zoom }, pointer, points);
+    return { ...made, input: { ...input, knobs: { ...brush, ...speed } } };
+  });
+  return opened.value.map((d) => d.stroke);
+}
+
+function drawnOf(stroke: Stroke): Drawn | undefined {
+  // an edit makes a new stroke, at the same time
+  const at = strokeStart(stroke);
+  const same = (d: Drawn) => strokeStart(d.stroke) - 1 <= at && at <= strokeEnd(d.stroke) + 1;
+  return opened.value.find(same) ?? drawn.value.find(same);
+}
+
+export const hasInput = (stroke: Stroke) => drawnOf(stroke) != null;
 
 // what `stroke` was drawn with, and its curve if it was
 // edited, or undefined when that's gone
 export function inputOf(stroke: Stroke): Recording | undefined {
-  // an edit makes a new stroke, at the same time
-  const at = strokeStart(stroke);
-  const found = drawn.value.find(
-    (d) => strokeStart(d.stroke) - 1 <= at && at <= strokeEnd(d.stroke) + 1,
-  );
+  const found = drawnOf(stroke);
   if (found == null) return undefined;
   const { nodes } = found.stroke;
   const same = stroke.nodes.filter((n) => nodes.includes(n));
@@ -35,10 +71,84 @@ export function inputOf(stroke: Stroke): Recording | undefined {
   return { ...found.input, nodes: stroke.nodes.map((n) => ({ ...n, edited: !same.includes(n) })) };
 }
 
+// the points and samples where the stroke is now
+// `edited`: its line isn't what they made any more
+export function fittedOf(stroke: Stroke) {
+  const found = drawnOf(stroke);
+  if (found == null) return undefined;
+  const { input, samples } = found;
+  const { nodes } = found.stroke;
+  // as far as most of its nodes went: moving the stroke
+  // takes them all, an edit a few
+  const before = new Map(nodes.map((n) => [n.t, n]));
+  const moves = new Map<string, { x: number; y: number; count: number }>();
+  let most = { x: 0, y: 0, count: 0 };
+  for (const n of stroke.nodes) {
+    const from = before.get(n.t);
+    if (from == null) continue;
+    const x = n.x - from.x;
+    const y = n.y - from.y;
+    const key = `${x.toFixed(2)} ${y.toFixed(2)}`;
+    const move = moves.get(key) ?? { x, y, count: 0 };
+    move.count++;
+    moves.set(key, move);
+    if (move.count > most.count) most = move;
+  }
+  const { x: dx, y: dy } = most;
+  const off = (a: number, b: number) => Math.abs(a - b) > SAME_XY;
+  const edited =
+    stroke.nodes.length !== nodes.length ||
+    stroke.nodes.some((n, k) => {
+      const from = nodes[k];
+      return (
+        n.corner !== from.corner ||
+        off(n.x - from.x, dx) ||
+        off(n.y - from.y, dy) ||
+        off(n.ix - from.ix, dx) ||
+        off(n.iy - from.iy, dy) ||
+        off(n.ox - from.ox, dx) ||
+        off(n.oy - from.oy, dy)
+      );
+    });
+  const shift = (p: Point) => ({ ...p, x: p.x + dx, y: p.y + dy });
+  const still = dx === 0 && dy === 0;
+  return {
+    input,
+    points: still ? input.points : input.points.map(shift),
+    samples: still ? samples : samples.map(shift),
+    edited,
+  };
+}
+
+// The stroke as it was at `time`, with its points and
+// samples till then, or null before it began: what its
+// points so far made, with the pen still down. One
+// edited or without input shows its finished line as far
+// as the pen got.
+export function strokeAt(stroke: Stroke, time: number) {
+  const fitted = fittedOf(stroke);
+  const past = (ps: Point[] = []) => ps.filter((p) => p.t <= time);
+  const points = past(fitted?.points);
+  if (fitted != null && !fitted.edited) {
+    if (points.length === 0) return null;
+    const { size, color, zoom } = stroke;
+    const { knobs, pointer = "" } = fitted.input;
+    const drew = knobs as BrushKnobs & SpeedKnobs;
+    return { ...makeStroke(drew, drew, { size, color, zoom }, pointer, points, time), points };
+  }
+  if (time < strokeStart(stroke)) return null;
+  const cut = cutAt(replayOf(lineOf(stroke).nodes, stroke.widths), time);
+  return {
+    stroke: { ...stroke, nodes: fromCubics(cut.nodes), ...(cut.widths && { widths: cut.widths }) },
+    points,
+    samples: past(fitted?.samples),
+  };
+}
+
 // the input above the drawing, each starting with the
 // first line of its format
 export const bugReport = (strokes: Stroke[]): string =>
   `${writeRecordings(
-    drawn.value.map((d) => d.input),
+    all().map((d) => d.input),
     [navigator.userAgent],
   )}\n${toScrawl(strokes)}`;

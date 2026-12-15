@@ -1,60 +1,50 @@
+import type { ReadonlySignal } from "@preact/signals";
 import type { ComponentChildren, VNode } from "preact";
 import { useId } from "preact/hooks";
 import { pathOf } from "../ink";
 import type { Stroke } from "../stroke";
-import { inkPx, inkTexture, TEXTURES, textureValues } from "./textures";
-
-// the texture for strokes of `size` at this zoom:
-// its filter, null for none or too fine to show,
-// and the opacity of each stroke's ink
-function textureFor(size: number) {
-  const texture = TEXTURES.find((t) => t.kind === inkTexture.value.kind);
-  if (texture == null) return null;
-  const values = textureValues(texture);
-  const at = { size, px: inkPx.value };
-  return {
-    filter: texture.filter(values, at),
-    pad: texture.pad?.(values, at) ?? 0,
-    shared: texture.shared === true,
-    opacity: texture.opacity?.(values) ?? 1,
-  };
-}
+import { isPlain, sharesFilter, TextureFilter } from "./textures";
 
 // `d`: from pathOf, or a stroke being drawn
-export function drawInk(stroke: Stroke, d: string, key: string | number) {
-  const texture = textureFor(stroke.size);
-  if (texture?.filter == null) return plainInk(stroke, d, key, texture?.opacity);
+// `px`: device px a drawing px, read when it's textured
+export function drawInk(
+  stroke: Stroke,
+  d: string,
+  key: string | number,
+  px: ReadonlySignal<number>,
+) {
+  if (stroke.texture == null || isPlain(stroke, px.value)) return plainInk(stroke, d, key);
   return (
-    <FilteredInk key={key} strokes={[stroke]} paths={[d]} {...texture}>
-      {plainInk(stroke, d, undefined, texture.opacity)}
+    <FilteredInk key={key} strokes={[stroke]} paths={[d]} px={px.value}>
+      {plainInk(stroke, d)}
     </FilteredInk>
   );
 }
 
 // strokes in order, each from `wrap` around its ink;
-// where the texture allows, a run of one size shares
-// a filter, which draws the same with fewer filters
+// a run of one size and texture shares a filter, which
+// draws the same with fewer filters
 export function drawInks(
   strokes: Stroke[],
+  px: ReadonlySignal<number>,
   wrap: (ink: VNode, s: Stroke, j: number) => ComponentChildren,
 ) {
   const out: ComponentChildren[] = [];
   let i = 0;
   while (i < strokes.length) {
-    const { size } = strokes[i];
-    const texture = textureFor(size);
-    if (texture?.filter == null || !texture.shared) {
-      out.push(wrap(drawInk(strokes[i], pathOf(strokes[i]), i), strokes[i], i));
+    const first = strokes[i];
+    if (first.texture == null || isPlain(first, px.value)) {
+      out.push(wrap(plainInk(first, pathOf(first), i), first, i));
       i++;
       continue;
     }
     let k = i + 1;
-    while (k < strokes.length && strokes[k].size === size) k++;
+    while (k < strokes.length && sharesFilter(first, strokes[k])) k++;
     const run = strokes.slice(i, k);
     const paths = run.map(pathOf);
     out.push(
-      <FilteredInk key={`run ${i}`} strokes={run} paths={paths} {...texture}>
-        {run.map((s, n) => wrap(plainInk(s, paths[n], i + n, texture.opacity), s, i + n))}
+      <FilteredInk key={`run ${i}`} strokes={run} paths={paths} px={px.value}>
+        {run.map((s, n) => wrap(plainInk(s, paths[n], i + n), s, i + n))}
       </FilteredInk>,
     );
     i = k;
@@ -63,15 +53,14 @@ export function drawInks(
 }
 
 // nonzero: the inner side of a turn folds back over itself and must fill solid
-function plainInk({ widths, color, size }: Stroke, d: string, key?: string | number, opacity = 1) {
+function plainInk({ widths, color, size }: Stroke, d: string, key?: string | number) {
   return widths != null ? (
-    <path key={key} d={d} fill={color} fill-opacity={opacity} fill-rule="nonzero" />
+    <path key={key} d={d} fill={color} fill-rule="nonzero" />
   ) : (
     <path
       key={key}
       d={d}
       stroke={color}
-      stroke-opacity={opacity}
       stroke-width={size}
       fill="none"
       stroke-linecap="round"
@@ -80,26 +69,26 @@ function plainInk({ widths, color, size }: Stroke, d: string, key?: string | num
   );
 }
 
-// a filter over strokes, its region around them, so
-// a change repaints their area
+// a filter over strokes of one size and texture, its
+// region around them, so a change repaints their area
 // `paths`: the strokes' ink
-// `pad`: how far the filter moves ink out, drawing px
 function FilteredInk({
   strokes,
   paths,
-  filter,
-  pad,
+  px,
   children,
 }: {
   strokes: Stroke[];
   paths: string[];
-  filter: ComponentChildren;
-  pad: number;
+  px: number;
   children: ComponentChildren;
 }) {
   const id = "ink-" + useId();
+  const { size } = strokes[0];
+  const texture = strokes[0].texture!;
+  // a pen's width, and room for antialiasing
+  const out = size / 2 + 2 + texture.shift * size;
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-  let out = 0;
   strokes.forEach((s, i) => {
     const box = pathBox(s, paths[i]);
     if (box == null) return;
@@ -107,8 +96,6 @@ function FilteredInk({
     y0 = Math.min(y0, box.y0);
     x1 = Math.max(x1, box.x1);
     y1 = Math.max(y1, box.y1);
-    // a pen's width, and room for antialiasing
-    out = Math.max(out, s.size / 2 + 2 + pad);
   });
   if (x0 > x1) return null;
   return (
@@ -122,7 +109,7 @@ function FilteredInk({
         height={y1 - y0 + 2 * out}
         color-interpolation-filters="sRGB"
       >
-        {filter}
+        <TextureFilter texture={texture} size={size} px={px} />
       </filter>
       <g filter={`url(#${id})`}>{children}</g>
     </>

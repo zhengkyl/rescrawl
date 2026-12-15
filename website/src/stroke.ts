@@ -10,10 +10,17 @@ export type Stroke = {
   widths?: WidthPoint[];
   size: number;
   color: string;
+  // none for plain ink
+  texture?: InkTexture;
   // the view's when it was drawn, for how finely
   // it's drawn and saved
   zoom: number;
 };
+
+// noise that moves the ink by up to `shift`
+// `size`: of the noise, like `shift` in stroke sizes
+// `octaves`: at the most, finer than a pixel are left out
+export type InkTexture = { size: number; shift: number; octaves: number };
 
 // `t`, `dur`: when the pen came, and the ms it stayed
 // `ix, iy`, `ox, oy`: the handles in and out,

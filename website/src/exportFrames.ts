@@ -1,7 +1,7 @@
 import { type CubicNode, type Outline, outlineInk } from "rescrawl";
 import { along } from "./arcKeys";
 import { type Box, inkBox, union } from "./bounds";
-import { type Displacement, MIN_SHIFT_PX, octavesAt, SEED } from "./components/textures";
+import { isPlain, octavesAt, SEED, sharesFilter, SHIFT_X, SHIFT_Y } from "./components/textures";
 import { cutAt, replayOf } from "./cut";
 import {
   cycleKeys,
@@ -15,7 +15,7 @@ import {
 import { lineOf, outlineOf } from "./ink";
 import { clamp } from "./math";
 import { fractalNoise } from "./noise";
-import { type Stroke, strokeStart } from "./stroke";
+import { type InkTexture, type Stroke, strokeStart } from "./stroke";
 
 export type FrameOptions = Pick<
   ExportOptions,
@@ -31,7 +31,6 @@ export type FrameOptions = Pick<
   | "ghost"
   | "background"
   | "colors"
-  | "texture"
 >;
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -75,15 +74,15 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
     const outline = outlines[i];
     return outline == null ? linePath(lineOf(s).nodes, dot) : outlinePath(outline);
   });
-  // by stroke size, null for plain ink
-  const shiftFor = (size: number) =>
-    o.texture && makeShift(o.texture, size, transform, width, height);
+  // null for plain ink
+  const shiftFor = (s: Stroke) =>
+    isPlain(s, scale) ? null : makeShift(s.texture!, s.size, transform, width, height);
   // output px a stroke's ink can reach at any time,
   // moved by its texture, out a px for antialiasing;
   // null off the frame
   const reach = strokes.map((s, i) => {
     const b = inkBox(lineOf(s), outlines[i], s.size);
-    const out = 1 + (shiftFor(s.size)?.pad ?? 0);
+    const out = 1 + (shiftFor(s)?.pad ?? 0);
     const box = {
       x0: Math.max(0, Math.floor(b.x0 * scale + dx) - out),
       y0: Math.max(0, Math.floor(b.y0 * scale + dy) - out),
@@ -93,11 +92,12 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
     return box.x0 < box.x1 && box.y0 < box.y1 ? box : null;
   });
   // the first stroke of each stroke's group: a run of
-  // one size that moves as one, as it shares a filter
-  // on the canvas, or a stroke with plain ink alone
+  // one size and texture that moves as one, as it shares
+  // a filter on the canvas, or a stroke with plain ink
+  // alone
   const groups: number[] = [];
   strokes.forEach((s, i) => {
-    const run = i > 0 && s.size === strokes[i - 1].size && shiftFor(s.size) != null;
+    const run = i > 0 && sharesFilter(s, strokes[i - 1]) && !isPlain(s, scale);
     groups.push(run ? groups[i - 1] : i);
   });
   const keys = strokes.map((_, i) => cycleKeys(t, i));
@@ -176,7 +176,7 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
   // in `fs`, over `ctx` in `box`, then moved by their
   // texture; they're painted whole, as in a whole frame
   function drawGroup(ctx: Context, fs: number[], group: number[], box: Box) {
-    const shift = shiftFor(strokes[group[0]].size);
+    const shift = shiftFor(strokes[group[0]]);
     if (shift == null) {
       ctx.setTransform(...transform);
       for (const k of group) paint(ctx, k, fs[k]);
@@ -346,32 +346,27 @@ type Shift = {
 
 // the last shifts made, by texture, stroke size and
 // placement, so frames for new timing reuse the noise
-const recentShifts = new Map<string, Shift | null>();
+const recentShifts = new Map<string, Shift>();
 
 // the texture's noise for strokes of `size`, as the
-// canvas's filter draws it with `transform`; null
-// where the shift is too small to show
+// canvas's filter draws it with `transform`
 function makeShift(
-  texture: Displacement,
+  texture: InkTexture,
   size: number,
   transform: readonly number[],
   width: number,
   height: number,
-): Shift | null {
+): Shift {
   const key = JSON.stringify([texture, size, transform, width, height]);
   const recent = recentShifts.get(key);
   if (recent !== undefined) return recent;
   if (recentShifts.size >= 8) recentShifts.delete(recentShifts.keys().next().value!);
   const [scale, , , , dx, dy] = transform;
   const most = texture.shift * size * scale;
-  if (most < MIN_SHIFT_PX) {
-    recentShifts.set(key, null);
-    return null;
-  }
   const noiseSize = texture.size * size;
   const noise = fractalNoise(SEED, octavesAt(noiseSize, texture.octaves, scale));
-  const x = "RGBA".indexOf(texture.x);
-  const y = "RGBA".indexOf(texture.y);
+  const x = "RGBA".indexOf(SHIFT_X);
+  const y = "RGBA".indexOf(SHIFT_Y);
   const fromX = new Int16Array(width * height);
   const fromY = new Int16Array(width * height);
   const made = new Uint8Array(width * height);

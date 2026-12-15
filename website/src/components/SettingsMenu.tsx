@@ -11,8 +11,10 @@ import {
   type ScrollDevice,
   type Texture,
 } from "../prefs";
-import { bugReport, hasInput, KEPT_INPUTS } from "../recentInput";
+import { bugReport, hasInput, hasInputs, inputOf, KEPT_INPUTS, openInput } from "../recentInput";
+import { readRecordings, writeRecordings } from "../recording";
 import { fromScrawl, toScrawl } from "../scrawl";
+import type { Stroke } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
 import { Segmented, Slider, Switch } from "./Controls";
@@ -76,6 +78,7 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const confirmRef = useRef<HTMLDialogElement>(null);
   const { view, setSelected } = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
+  const inputFileRef = useRef<HTMLInputElement>(null);
 
   function saveScrawl() {
     const name = `${stem(overrides.value.title, DEFAULT_TITLE)}.scrawl`;
@@ -88,11 +91,21 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
     download(name, "text/plain", bugReport(store.strokes.value));
   }
 
+  function saveInput() {
+    const name = `${stem(overrides.value.title, DEFAULT_TITLE)}.rawscrawl`;
+    const inputs = store.strokes.value.flatMap((s) => inputOf(s) ?? []);
+    const text = writeRecordings(inputs, [navigator.userAgent]);
+    download(name, "application/octet-stream", text);
+  }
+
+  // a bug report has the drawing after the input
+  const readInput = (text: string) => openInput(readRecordings(text.split(/^# scrawl /m)[0]));
+
   // one undo step
-  async function openScrawl(file: File) {
+  async function open(file: File, read: (text: string) => Stroke[]) {
     let strokes;
     try {
-      strokes = fromScrawl(await file.text());
+      strokes = read(await file.text());
     } catch (e) {
       alert(`Couldn't open ${file.name}: ${(e as Error).message}`);
       return;
@@ -103,6 +116,7 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
     setSelected([]);
     view.fitToView();
   }
+  const noInput = prefs.value.debug ? store.strokes.value.filter((s) => !hasInput(s)).length : 0;
   const set = (patch: Partial<Prefs>) => (prefs.value = { ...prefs.value, ...patch });
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -155,7 +169,7 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
               // clear so picking the same file fires a change
               input.value = "";
               menuRef.current?.hidePopover();
-              if (file != null) openScrawl(file);
+              if (file != null) open(file, fromScrawl);
             }}
           />
           <button
@@ -244,10 +258,48 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
         </section>
         <section>
           <Switch label="Debug mode" on={prefs.value.debug} onChange={(on) => set({ debug: on })} />
+          {prefs.value.debug && (
+            <>
+              <button
+                title="Draws a recording or a bug report's input with your pen and brush"
+                onClick={() => inputFileRef.current?.click()}
+              >
+                Open input<span class="hint">.rawscrawl</span>
+              </button>
+              <input
+                ref={inputFileRef}
+                type="file"
+                accept=".rawscrawl,.txt,text/plain"
+                hidden
+                onChange={(e) => {
+                  const input = e.currentTarget;
+                  const file = input.files?.[0];
+                  // clear so picking the same file fires a change
+                  input.value = "";
+                  menuRef.current?.hidePopover();
+                  if (file != null) open(file, readInput);
+                }}
+              />
+              <button
+                disabled={noInput === store.strokes.value.length}
+                onClick={() => {
+                  menuRef.current?.hidePopover();
+                  saveInput();
+                }}
+              >
+                Save input<span class="hint">.rawscrawl</span>
+              </button>
+              {noInput > 0 && (
+                <p class="hint" style={{ contain: "inline-size" }}>
+                  {`${noInput} of ${store.strokes.value.length} strokes have no input in memory, so they can't be saved.`}
+                </p>
+              )}
+            </>
+          )}
         </section>
         <section>
           <h2>Bug report</h2>
-          <button disabled={store.strokes.value.length === 0 && !hasInput()} onClick={saveReport}>
+          <button disabled={store.strokes.value.length === 0 && !hasInputs()} onClick={saveReport}>
             Save report<span class="hint">.txt</span>
           </button>
           <p class="hint" style={{ contain: "inline-size" }}>

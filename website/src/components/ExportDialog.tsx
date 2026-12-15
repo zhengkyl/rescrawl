@@ -29,12 +29,11 @@ import { CanvasFrame, highlight, Preview, SvgFrame, VideoFrame } from "./ExportP
 import { ExportTimeline, PhaseFields, type PhaseName } from "./ExportTimeline";
 import { Icon } from "./Icon";
 import { SwatchMenu } from "./Swatches";
-import { exportedTexture, inkTexture } from "./textures";
 
 // animation only, but for the format
 type Settings = Omit<
   ExportOptions,
-  "width" | "height" | "margin" | "background" | "colors" | "dark" | "precision" | "texture"
+  "width" | "height" | "margin" | "background" | "colors" | "dark" | "precision"
 > & { format: Format; gifFps: number; mp4Fps: number };
 const DEFAULTS: Settings = {
   format: "svg",
@@ -146,7 +145,6 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     width: Math.max(1, Math.ceil(ink?.width ?? 0)),
     height: Math.max(1, Math.ceil(ink?.height ?? 0)),
   };
-  const texture = useMemo(exportedTexture, [inkTexture.value]);
   const exported = useMemo(() => {
     if (ink == null || !svg) return null;
     const { width, height } = out;
@@ -159,9 +157,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       colors: light,
       dark,
       precision,
-      texture,
     });
-  }, [ink, settings.value, overrides.value, dark, out.width, out.height, texture]);
+  }, [ink, settings.value, overrides.value, dark, out.width, out.height]);
   const frames = useMemo(() => {
     if (ink == null || svg) return null;
     // H.264 takes even sizes
@@ -174,9 +171,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       margin,
       background: fill,
       colors: light,
-      texture,
     });
-  }, [ink, settings.value, margin, fill, light, out.width, out.height, texture]);
+  }, [ink, settings.value, margin, fill, light, out.width, out.height]);
   const playback = exported ?? frames;
   const finest = exported?.finest ?? 0;
   const code = useMemo(() => (exported ? highlight(exported.svg) : null), [exported]);

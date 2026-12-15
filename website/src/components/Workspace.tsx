@@ -7,6 +7,7 @@ import { letterOf, TYPING } from "../keys";
 import type { Brush, Stroke } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { Actions } from "./Actions";
+import { BrushEditor } from "./BrushEditor";
 import { previewSize, stepSize } from "./Brushes";
 import { Canvas } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
@@ -44,6 +45,7 @@ export function Workspace() {
   const view = useCanvasView();
   const sizePreview = useSignal<Brush | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const spring = useRef<Spring | null>(null);
   const [tool, setToolState] = useState<Tool>("brush");
@@ -118,7 +120,9 @@ export function Workspace() {
 
   function onKeyDown(e: KeyboardEvent) {
     const target = e.target as Element;
-    if (target.closest?.("dialog")) return;
+    // a press on what takes no focus, like the pad, leaves
+    // it on the body
+    if (document.querySelector("dialog[open]") != null) return;
     const edit = nodeEdit.peek();
     const picks = edit?.nodes ?? [];
     // Escape blurs the focused control, else unpicks the
@@ -274,9 +278,12 @@ export function Workspace() {
       <div id="canvas-wrapper">
         <Actions onExport={() => setExportOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
         <Canvas />
-        <Tools />
+        <Tools onEdit={() => setEditorOpen(true)} />
         <Selection />
         <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
+        {(tool === "pen" || tool === "brush") && (
+          <BrushEditor tool={tool} open={editorOpen} onClose={() => setEditorOpen(false)} />
+        )}
         <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       </div>
     </AppContext.Provider>

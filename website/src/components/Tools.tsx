@@ -5,7 +5,6 @@ import type { Brush } from "../stroke";
 import { BrushControls, brushes, screenSize } from "./Brushes";
 import { Icon } from "./Icon";
 import { colorName } from "./Swatches";
-import { hasSettings, ToolSettings } from "./ToolSettings";
 import { clamp } from "../math";
 
 // room for the nib's keyline, iOS Safari clips overflow
@@ -177,7 +176,7 @@ const isSlot = (tool: Tool): tool is SlotTool => tool in SLOT;
 const EDGE = 8;
 const GAP = 8;
 
-type Panel = "ink" | "settings" | "slot";
+type Panel = "ink" | "slot";
 
 // Shown above `anchor`, and above the held tool and its
 // dot. Manual, since a press on the held tool, which
@@ -268,7 +267,7 @@ function TrayPopover({
   );
 }
 
-export function Tools() {
+export function Tools({ onEdit }: { onEdit: () => void }) {
   const { tool, setTool } = useApp();
   const [panel, setPanel] = useState<Panel | null>(null);
   // opened from the keyboard
@@ -278,10 +277,8 @@ export function Tools() {
   const wasHeld = useRef(false);
   const trayRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLButtonElement>(null);
-  const settingsRef = useRef<HTMLButtonElement>(null);
   const inkId = useId();
   const slotId = useId();
-  const settingsId = useId();
 
   useEffect(() => {
     if (isSlot(tool)) setSlot(tool);
@@ -370,13 +367,13 @@ export function Tools() {
         </div>
         <button
           id="settings-toggle"
-          ref={settingsRef}
-          disabled={!hasSettings(tool)}
-          title={hasSettings(tool) ? "Tool settings" : "No settings for this tool"}
-          aria-label="Tool settings"
-          aria-expanded={panel === "settings"}
-          aria-controls={settingsId}
-          onClick={(e) => toggle("settings", e)}
+          disabled={sized == null}
+          title={sized != null ? "Edit brush" : "Pick the pen or brush to edit it"}
+          aria-label="Edit brush"
+          onClick={() => {
+            close();
+            onEdit();
+          }}
         >
           <Icon>
             <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
@@ -425,17 +422,6 @@ export function Tools() {
         onClose={close}
       >
         {sized != null && <BrushControls brush={sized} />}
-      </TrayPopover>
-      <TrayPopover
-        id={settingsId}
-        kind="knobs"
-        label="Tool settings"
-        open={panel === "settings"}
-        focus={keyed}
-        anchor={() => settingsRef.current}
-        onClose={close}
-      >
-        <ToolSettings tool={tool} />
       </TrayPopover>
     </div>
   );

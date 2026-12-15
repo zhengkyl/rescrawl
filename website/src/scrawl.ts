@@ -1,10 +1,10 @@
 import type { WidthPoint } from "rescrawl";
-import type { Stroke, StrokeNode } from "./stroke.ts";
+import type { InkTexture, Stroke, StrokeNode } from "./stroke.ts";
 
 // .scrawl files, see ../scrawl-format.md
 //
 //   # scrawl 2
-//   # size=16 color=#000000 zoom=1
+//   # size=16 color=#000000 zoom=1[ texture=size,shift,octaves]
 //   x,y,t,inX,inY,outX,outY[,dur][,c];…
 //   ~place,width[,ms,width]…;…
 
@@ -28,7 +28,12 @@ export function toScrawl(strokes: Stroke[]): string {
   let out = `${FORMAT}\n`;
   let style = "";
   for (const s of strokes) {
-    const next = `# size=${s.size} color=${s.color} zoom=${s.zoom}\n`;
+    let next = `# size=${s.size} color=${s.color} zoom=${s.zoom}`;
+    if (s.texture != null) {
+      const { size, shift, octaves } = s.texture;
+      next += ` texture=${size},${shift},${octaves}`;
+    }
+    next += "\n";
     if (next !== style) out += next;
     style = next;
     let lines = written.get(s);
@@ -116,6 +121,14 @@ function readNodes(line: string, fail: Fail): StrokeNode[] {
   });
 }
 
+function readTexture(token: string, fail: Fail): InkTexture {
+  const [size, shift, octaves, ...more] = numbers(token, fail);
+  // noise takes longer to draw with each octave
+  const ok = size > 0 && shift >= 0 && Number.isInteger(octaves) && octaves >= 1 && octaves <= 8;
+  if (!ok || more.length > 0) fail(`texture "${token}" isn't size,shift,octaves, at most 8`);
+  return { size, shift, octaves };
+}
+
 // `last`: the last node's index
 function readWidths(line: string, last: number, fail: Fail): WidthPoint[] {
   let at = 0;
@@ -146,7 +159,7 @@ function readWidths(line: string, last: number, fail: Fail): WidthPoint[] {
 
 export function fromScrawl(text: string): Stroke[] {
   const strokes: Stroke[] = [];
-  let style: Pick<Stroke, "size" | "color" | "zoom"> | null = null;
+  let style: Pick<Stroke, "size" | "color" | "zoom" | "texture"> | null = null;
   let first = true;
   for (const [i, raw] of text.split("\n").entries()) {
     const line = raw.trim();
@@ -175,6 +188,8 @@ export function fromScrawl(text: string): Stroke[] {
       // exports write color unescaped
       if (!/^#[0-9a-f]{6}$/i.test(color)) fail(`color "${color}" isn't #rrggbb`);
       style = { size: positive("size"), color, zoom: positive("zoom") };
+      const texture = values.get("texture");
+      if (texture != null) style.texture = readTexture(texture, fail);
       continue;
     }
     if (line.startsWith("~")) {

@@ -1,13 +1,16 @@
-import { useState } from "preact/hooks";
+import { useSignal, useSignalEffect } from "@preact/signals";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { useApp } from "../context";
-import { EDIT_LAYERS, LAYER_GROUPS, LAYERS } from "../debug";
+import { EDIT_LAYERS, INPUT_LAYERS, LAYER_GROUPS, LAYERS, MAX_PAUSE, scrub } from "../debug";
 import { remove, setCorner, split, straighten } from "../edit";
+import { usePlayhead } from "../hooks/usePlayhead";
 import { prefs } from "../prefs";
-import { inputOf } from "../recentInput";
+import { hasInput, inputOf } from "../recentInput";
 import { writeRecordings } from "../recording";
 import type { Stroke } from "../stroke";
-import { strokeEnd, strokeStart } from "../stroke";
+import { pauseOffsets, strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
+import { Timeline } from "./Timeline";
 
 // undefined where they differ
 function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {
@@ -155,8 +158,9 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
 // what debug mode draws over the selected strokes
 // `editing`: node editing draws the nodes and handles
 // itself
-function LayerToggles({ editing }: { editing: boolean }) {
+function LayerToggles({ strokes, editing }: { strokes: Stroke[]; editing: boolean }) {
   const { layers } = prefs.value;
+  const noInput = !strokes.some(hasInput);
   return (
     <div class="layers">
       {LAYER_GROUPS.map((group) => (
@@ -165,9 +169,12 @@ function LayerToggles({ editing }: { editing: boolean }) {
           {group.layers.map((layer) => {
             if (editing && EDIT_LAYERS.includes(layer)) return null;
             const on = layers.includes(layer);
+            const gone = noInput && INPUT_LAYERS.includes(layer);
             return (
               <button
                 key={layer}
+                disabled={gone}
+                title={gone ? "The input of these strokes isn't in memory" : undefined}
                 class={on ? "on" : ""}
                 aria-pressed={on}
                 onClick={() => {
@@ -191,6 +198,25 @@ export function Selection() {
   const store = useStrokes();
   const all = store.strokes.value;
   const strokes = selected.map((i) => all[i]);
+
+  // debug mode plays the selected strokes, up to where
+  // they're finished
+  const offsets = pauseOffsets(strokes, MAX_PAUSE);
+  const start = offsets[0];
+  const span = Math.max(0, ...strokes.map((s, k) => strokeEnd(s) - offsets[k]));
+  const duration = useSignal(0);
+  const clock = usePlayhead(duration, false);
+  // before paint, so new picks don't flash as played
+  useLayoutEffect(() => {
+    duration.value = span;
+    clock.seek(span);
+  }, [start, span]);
+  // node editing edits the finished stroke
+  useSignalEffect(() => {
+    const t = clock.elapsed.value;
+    const on = prefs.value.debug && nodeEdit.value == null;
+    scrub.value = on && t < duration.value ? t : null;
+  });
 
   if (selected.length === 0) return null;
   const debug = prefs.value.debug;
@@ -254,7 +280,9 @@ export function Selection() {
       {strokes.length === 1 && <CurveEdit stroke={strokes[0]} />}
       {debug && (
         <>
-          <LayerToggles editing={editing} />
+          {/* the edits are of the finished stroke */}
+          {!editing && <Timeline clock={clock} />}
+          <LayerToggles strokes={strokes} editing={editing} />
           <p class="stats">{summary}</p>
         </>
       )}

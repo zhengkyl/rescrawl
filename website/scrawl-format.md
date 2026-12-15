@@ -26,11 +26,10 @@ Blank lines are ignored.
 
 ## Style
 
-All three are required.
-
 - `size`: px
 - `color`: `#rrggbb`
 - `zoom`: canvas zoom when drawn. Sets the precision, not the scale.
+- `texture`: `size,shift,octaves`, see [Texture](#texture). Optional, experimental.
 
 ## Stroke
 
@@ -79,6 +78,17 @@ The ink is the area covered by a disc moving along the curve. Its radius:
 2. Limit the slope: raise `r` to at least `r' - d / 2` for every other point, where `r'` is that point's radius and `d` the arc length between them.
 3. Between points, interpolate linearly by arc length. Constant before the first and after the last.
 
+## Texture
+
+Experimental. Noise moves the ink, as this SVG filter would in drawing px, where `S` is the stroke's size:
+
+```xml
+<feTurbulence type="fractalNoise" seed="1" baseFrequency="1 / (size * S)" numOctaves="octaves" />
+<feDisplacementMap in="SourceGraphic" scale="2 * shift * S" xChannelSelector="R" yChannelSelector="A" />
+```
+
+with `color-interpolation-filters="sRGB"`. The app leaves out octaves finer than a pixel, and shifts under half a pixel.
+
 ## Playback
 
 The pen leaves a node at `t + dur` and moves to the next at constant speed. If `t + dur` is past the next node's `t`, it jumps there. Pooling is linear between pairs.
@@ -99,7 +109,7 @@ Absolute values are rounded before taking differences, so errors don't accumulat
 Rejected with the line number:
 
 - missing or wrong first line
-- missing or invalid style
+- missing or invalid style, or a texture with over 8 octaves
 - non-numeric or missing values
 - `t`, `at` or `ms` going backwards, or a negative `dur`
 - `at` past the last node

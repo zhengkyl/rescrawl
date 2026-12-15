@@ -1,10 +1,10 @@
 import type { Signal } from "@preact/signals";
-import { useComputed, useSignal, useSignalEffect } from "@preact/signals";
+import { signal, useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { type Point, writeCurve } from "rescrawl";
 import type { Box } from "../bounds";
 import { useApp } from "../context";
-import { ACCENT, ACCENT_LINE, LAYERS } from "../debug";
+import { ACCENT, ACCENT_LINE, LAYERS, MAX_PAUSE, SAME_COLOR, SAME_PX, scrub } from "../debug";
 import {
   bend,
   moveHandle,
@@ -17,15 +17,20 @@ import {
 } from "../edit";
 import { inkBounds, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
 import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
-import { lineOf, outlineOf, pathOf, startStroke } from "../ink";
+import { brushKnobs, lineOf, outlineOf, pathOf, speedKnobs, startStroke } from "../ink";
 import { type Layer, prefs } from "../prefs";
+import { fittedOf, keepInput, strokeAt } from "../recentInput";
+import type { Recording } from "../recording";
 import type { Brush, Stroke, StrokeNode } from "../stroke";
-import { eventTime, timeNow } from "../stroke";
+import { eventTime, pauseOffsets, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { brushes, screenSize, strokeSize } from "./Brushes";
 import { drawInk, drawInks } from "./drawInk";
-import { inkPx } from "./textures";
 import { clamp } from "../math";
+
+// device px a drawing px, to the nearest power of 2, so
+// zooming redraws textured ink once a doubling
+const inkPx = signal(1);
 
 const INK_CHUNK = 128; // strokes per band
 const PICK_PX = 8; // screen px from a stroke's edge
@@ -37,6 +42,7 @@ const ERASER_TOUCH_PX = 24;
 const TRAIL_MS = 200;
 const TRAIL_OPACITY = 0.15;
 const ERASING_OPACITY = 0.3; // touched, not yet erased
+const GHOST_OPACITY = 0.15; // scrubbed, under the part drawn so far
 const DRAG_PX = 6; // screen px before a click is a drag
 const BOX_PAD_PX = 1; // around the selected ink
 const HIT_PX = 10; // screen px from a node or handle
@@ -74,8 +80,8 @@ type Action = {
   | {
       kind: "draw";
       points: Point[];
-      // how it looks, its line not made yet
-      stroke: Stroke;
+      // what drew it, for its input
+      pen: Omit<Recording, "points">;
       live: ReturnType<typeof startStroke>;
     }
   | { kind: "erase"; last: XY; reach: number }
@@ -161,17 +167,17 @@ function sameStrokes(a: Stroke[], b: Stroke[]): boolean {
 function InkBand({
   strokes,
   erasing,
-  lifted,
+  ghosted,
 }: {
   strokes: Stroke[];
   erasing: Signal<Set<Stroke>>;
-  lifted: Set<Stroke>;
+  ghosted: Map<Stroke, number>;
 }) {
   const faded = erasing.value;
   return (
     <g>
-      {drawInks(strokes, (ink, s, j) => {
-        const opacity = lifted.has(s) ? 0 : faded.has(s) ? ERASING_OPACITY : 1;
+      {drawInks(strokes, inkPx, (ink, s, j) => {
+        const opacity = ghosted.get(s) ?? (faded.has(s) ? ERASING_OPACITY : 1);
         return opacity === 1 ? (
           ink
         ) : (
@@ -189,7 +195,7 @@ type Live = { stroke: Stroke; d: string };
 // separate, so each frame skips <Canvas>
 function LiveStroke({ live }: { live: Signal<Live | null> }) {
   if (live.value == null) return null;
-  return <g>{drawInk(live.value.stroke, live.value.d, "live")}</g>;
+  return <g>{drawInk(live.value.stroke, live.value.d, "live", inkPx)}</g>;
 }
 
 function Ring({ cx, cy, r }: { cx: number | string; cy: number | string; r: number }) {
@@ -356,6 +362,60 @@ function Handles({ arms, layer, zoom }: { arms: [XY, XY][]; layer: Layer; zoom: 
   );
 }
 
+// with both shown, a point and a sample within SAME_PX
+// of each other draw as one dot, so those that moved
+// stand out
+function PointsAndSamples({
+  points,
+  samples,
+  zoom,
+}: {
+  points: XY[] | null;
+  samples: XY[] | null;
+  zoom: Signal<number>;
+}) {
+  const z = zoom.value;
+  const [movedPoints, movedSamples, same] = useMemo(() => {
+    if (points == null || samples == null) return [points ?? [], samples ?? [], []];
+    const reach = SAME_PX / z;
+    const cell = (p: XY) => `${Math.floor(p.x / reach)} ${Math.floor(p.y / reach)}`;
+    const grid = new Map<string, number[]>();
+    samples.forEach((q, i) => {
+      const key = cell(q);
+      const list = grid.get(key);
+      if (list == null) grid.set(key, [i]);
+      else list.push(i);
+    });
+    const kept = new Set<number>();
+    const moved: XY[] = [];
+    const same: XY[] = [];
+    for (const p of points) {
+      const cx = Math.floor(p.x / reach);
+      const cy = Math.floor(p.y / reach);
+      let found = false;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (const i of grid.get(`${cx + dx} ${cy + dy}`) ?? []) {
+            const q = samples[i];
+            if (Math.hypot(q.x - p.x, q.y - p.y) > reach) continue;
+            kept.add(i);
+            found = true;
+          }
+        }
+      }
+      (found ? same : moved).push(p);
+    }
+    return [moved, samples.filter((_, i) => !kept.has(i)), same];
+  }, [points, samples, z]);
+  return (
+    <>
+      <Mark d={dots(same)} color={SAME_COLOR} width={5} cap="round" />
+      <Mark d={dots(movedSamples)} color={LAYERS.samples.color} width={6} cap="round" />
+      <Mark d={dots(movedPoints)} color={LAYERS.points.color} width={4} cap="round" />
+    </>
+  );
+}
+
 type Corner = { x: number; y: number; corner: boolean };
 
 // hollow, or filled when `picked`
@@ -374,8 +434,19 @@ function NodeDots({ nodes, picked = false }: { nodes: Corner[]; picked?: boolean
   );
 }
 
+type Fitted = { points: XY[]; samples: XY[] };
+
 // the layers debug mode draws under the curve's
-function DebugLayers({ stroke, zoom }: { stroke: Stroke; zoom: Signal<number> }) {
+// `past`: while scrubbed, its points and samples then
+function DebugLayers({
+  stroke,
+  past,
+  zoom,
+}: {
+  stroke: Stroke;
+  past?: Fitted;
+  zoom: Signal<number>;
+}) {
   const { debug, layers } = prefs.value;
   const shown = (layer: Layer) => debug && layers.includes(layer);
   // none for a line of one width
@@ -383,6 +454,7 @@ function DebugLayers({ stroke, zoom }: { stroke: Stroke; zoom: Signal<number> })
     shown("outlineNodes") || shown("outlineHandles")
       ? (outlineOf(stroke)?.shapes.map((shape) => shape.nodes) ?? [])
       : [];
+  const fitted = shown("points") || shown("samples") ? (past ?? fittedOf(stroke)) : undefined;
   return (
     <>
       {shown("outlineHandles") && (
@@ -400,21 +472,52 @@ function DebugLayers({ stroke, zoom }: { stroke: Stroke; zoom: Signal<number> })
       {shown("outlineNodes") && (
         <Mark d={dots(shapes.flat())} color={LAYERS.outlineNodes.color} width={5} cap="round" />
       )}
+      {fitted != null && (
+        <PointsAndSamples
+          points={shown("points") ? fitted.points : null}
+          samples={shown("samples") ? fitted.samples : null}
+          zoom={zoom}
+        />
+      )}
     </>
   );
 }
 
 // the line over a selected stroke, and the layers picked
-// in the panel in debug mode
-function Inspect({ stroke, zoom }: { stroke: Stroke; zoom: Signal<number> }) {
+// in the panel in debug mode, as they were at the
+// scrubbed time
+// `offset`: ms from playback time to the stroke's
+function Inspect({
+  stroke: finished,
+  offset,
+  scrubbing,
+  zoom,
+}: {
+  stroke: Stroke;
+  offset: number;
+  scrubbing: boolean;
+  zoom: Signal<number>;
+}) {
   const { debug, layers } = prefs.value;
+  // the same before it began and once it's finished, so
+  // the stroke being drawn is the one to render
+  const at = useComputed(() => {
+    if (scrub.value == null) return null;
+    const t = scrub.value + offset;
+    return t < strokeEnd(finished) ? Math.max(t, strokeStart(finished) - 1) : null;
+  }).value;
+  const past = at == null ? undefined : strokeAt(finished, at);
+  if (past === null) return null;
+  const stroke = past?.stroke ?? finished;
   const shown = (layer: Layer) => debug && layers.includes(layer);
   const line = lineOf(stroke);
   const ns = line.nodes;
   return (
     <g>
+      {/* over the stroke's faded ink */}
+      {scrubbing && drawInk(stroke, pathOf(stroke), "ink", inkPx)}
       <Line d={writeCurve(line)} color={ACCENT} width={CENTERLINE_PX} />
-      <DebugLayers stroke={stroke} zoom={zoom} />
+      <DebugLayers stroke={stroke} past={past} zoom={zoom} />
       {shown("handles") && (
         <Handles
           arms={ns.slice(0, -1).flatMap((a, i) => armsOf(a, ns[i + 1]))}
@@ -544,7 +647,7 @@ function HoverLine({
 // the reshaped stroke's ink, under the debug layers
 function DraftInk({ stroke, draft }: { stroke: Stroke; draft: Signal<Draft | null> }) {
   const d = draft.value;
-  return d == null ? null : <g>{drawInk(stroke, d.ink, "draft")}</g>;
+  return d == null ? null : <g>{drawInk(stroke, d.ink, "draft", inkPx)}</g>;
 }
 
 // the stroke being node edited: the debug layers, its
@@ -775,6 +878,8 @@ export function Canvas() {
     }
     // the hand's drags pan before they get here
     if (tool === "hand") return;
+    const brush = brushKnobs.value[tool];
+    const speed = speedKnobs.value;
     const look = {
       size: strokeSize(tool, view.zoom.peek()),
       color: brushes.value[tool].color,
@@ -784,8 +889,14 @@ export function Canvas() {
       ...press,
       kind: "draw",
       points: [{ x: pt.x, y: pt.y, t: eventTime(e), ...pressure(e) }],
-      stroke: { ...look, nodes: [], widths: tool === "pen" ? undefined : [] },
-      live: startStroke(tool, look, e.pointerType),
+      pen: {
+        ...look,
+        brush: tool,
+        pointer: e.pointerType,
+        dpr: devicePixelRatio,
+        knobs: { ...brush, ...speed },
+      },
+      live: startStroke(brush, speed, look, e.pointerType),
     };
     drawFrame();
   }
@@ -858,7 +969,7 @@ export function Canvas() {
     if (maybeTap) {
       live.value = null;
     } else {
-      live.value = { stroke: a.stroke, d: a.live.draw(a.points, timeNow()) };
+      live.value = { stroke: a.live.look, d: a.live.draw(a.points, timeNow()) };
     }
     drawLoopRef.current = requestAnimationFrame(drawFrame);
   }
@@ -904,7 +1015,9 @@ export function Canvas() {
       // end dwell
       const last = a.points[a.points.length - 1];
       a.points.push({ ...last, t: Math.max(eventTime(e), last.t) });
-      store.append(a.live.end(a.points));
+      const { stroke, samples } = a.live.end(a.points);
+      keepInput(stroke, { ...a.pen, points: a.points }, samples);
+      store.append(stroke);
       return;
     }
     if (e.type === "pointercancel") return;
@@ -997,11 +1110,22 @@ export function Canvas() {
   const editing = useComputed(() => nodeEdit.value != null).value && selected.length === 1;
   const dragging = useComputed(() => moving.value != null).value;
   const reshaping = useComputed(() => draft.value != null).value;
+  // debug mode's scrubber fades the selected strokes
+  const scrubbing = useComputed(() => scrub.value != null).value;
   // a drag moves the selected strokes' ink, or the
   // reshaped one's, into the group over the bands
-  const lifted = useMemo(
-    () => new Set(dragging || reshaping ? selected.map((i) => strokes[i]) : []),
-    [dragging, reshaping, selected, strokes],
+  const ghosted = useMemo(() => {
+    const hidden = dragging || reshaping;
+    const opacity = hidden ? 0 : GHOST_OPACITY;
+    return new Map(scrubbing || hidden ? selected.map((i) => [strokes[i], opacity]) : []);
+  }, [scrubbing, dragging, reshaping, selected, strokes]);
+  const offsets = useMemo(
+    () =>
+      pauseOffsets(
+        selected.map((i) => strokes[i]),
+        MAX_PAUSE,
+      ),
+    [selected, strokes],
   );
   const shift = useComputed(() => {
     const m = moving.value;
@@ -1056,7 +1180,7 @@ export function Canvas() {
     >
       <g transform={view.transform}>
         {bands.map((band, i) => (
-          <InkBand key={i} strokes={band} erasing={erasing} lifted={lifted} />
+          <InkBand key={i} strokes={band} erasing={erasing} ghosted={ghosted} />
         ))}
         <LiveStroke live={live} />
         <g transform={shift}>
@@ -1068,9 +1192,19 @@ export function Canvas() {
           ) : (
             <>
               {bounds != null && <SelectionBox box={bounds} zoom={view.zoom} />}
-              {dragging && <g>{selected.map((i) => drawInk(strokes[i], pathOf(strokes[i]), i))}</g>}
-              {selected.map((i) => (
-                <Inspect key={i} stroke={strokes[i]} zoom={view.zoom} />
+              {dragging && (
+                <g opacity={scrubbing ? GHOST_OPACITY : undefined}>
+                  {selected.map((i) => drawInk(strokes[i], pathOf(strokes[i]), i, inkPx))}
+                </g>
+              )}
+              {selected.map((i, k) => (
+                <Inspect
+                  key={i}
+                  stroke={strokes[i]}
+                  offset={offsets[k]}
+                  scrubbing={scrubbing}
+                  zoom={view.zoom}
+                />
               ))}
             </>
           )}
