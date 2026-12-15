@@ -99,7 +99,7 @@ const y1 = Math.max(...edgeNodes.map((n) => n.y));
 // figure px, the width of a GitHub README's column
 const WIDTH = 830;
 const PAD = 20;
-const TOP = 44; // room for the step's label
+const TOP = 60; // room for the steps' labels
 const s = (WIDTH - 2 * PAD) / (x1 - x0);
 const tx = PAD - x0 * s;
 const ty = TOP - y0 * s;
@@ -337,32 +337,37 @@ function drawKeys(nodes: CubicNode[]): [number, number][] {
   return keys;
 }
 
-// each step's label, swapped in place
+// the steps in a row, the one playing highlighted
 const sum = (of: (f: Frame) => number) => finished.reduce((n, f) => n + of(f), 0);
-const STEPS: [string, string, number, number][] = [
-  ["Live points", `${points.length} from a ${setting("pointer") ?? "pointer"}`, P0 - 150, C0 - 100],
-  ["Fitted centerline", `${sum((f) => f.curve.nodes.length)} nodes`, C0 - 100, O0 - 100],
-  ["Widened outline", `${sum((f) => f.outline.shapes.length)} shapes`, O0 - 100, L0 - 100],
-  ["Finalized SVG animation", "", L0 - 100, E1],
+const STEPS: [string, string, number][] = [
+  ["Live points", `${points.length} from a ${setting("pointer") ?? "pointer"}`, P0],
+  ["Fitted centerline", `${sum((f) => f.curve.nodes.length)} nodes`, C0],
+  ["Widened outline", `${sum((f) => f.outline.shapes.length)} shapes`, O0],
+  ["Finalized SVG", "Masked stroke animation", L0],
 ];
-const labels = STEPS.map(
-  ([title, sub, from, to], i) =>
-    `<g class="step${i}" opacity="0">` +
-    animate("opacity", [
-      [0, 0],
-      [from, 0],
-      [from + 150, 1],
-      [to - 150, 1],
-      [to, 0],
-    ]) +
-    `<text class="lbl" x="${WIDTH / 2}" y="22" text-anchor="middle">${title}<tspan class="sub"> ${sub}</tspan></text></g>`,
-);
+const DIM = 0.3;
+const labels = STEPS.map(([title, sub, start], i) => {
+  const x = f(PAD + ((i + 0.5) * (WIDTH - 2 * PAD)) / STEPS.length);
+  const end = STEPS[i + 1]?.[2] ?? E1;
+  const highlight = animate("opacity", [
+    [0, DIM],
+    [start - 150, DIM],
+    [start, 1],
+    [end - 150, 1],
+    [end, DIM],
+  ]);
+  return (
+    `<g class="step">${highlight}<text class="lbl" x="${x}" y="20">${title}</text>` +
+    `<text class="sub" x="${x}" y="38">${sub}</text></g>`
+  );
+});
 
 // colors for light and dark, and with reduced
-// motion, the fill and its label
+// motion, the fill and all the labels
 const STYLE = `<style>
-.lbl{font:600 14px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1f2328}
-.sub{font-weight:400;fill:#59636e}
+.step{font:14px system-ui,-apple-system,"Segoe UI",sans-serif;text-anchor:middle}
+.lbl{font-weight:600;fill:#1f2328}
+.sub{fill:#59636e}
 .ink{fill:#1d1a17}
 .pt{stroke:#ef4444}
 .cl{stroke:#2563eb}
@@ -373,7 +378,7 @@ const STYLE = `<style>
 .cl,.nd{stroke:#4c8dff}.ol{stroke:#2dd4bf}
 }
 @media (prefers-reduced-motion:reduce){
-.moving,.step0,.step1,.step2{opacity:0!important}.fill,.step3{opacity:1!important}
+.moving{opacity:0!important}.fill,.step{opacity:1!important}
 .uncover{stroke-dashoffset:0!important}
 }</style>`;
 
