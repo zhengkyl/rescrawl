@@ -26,7 +26,10 @@ const P = 1000;
 
 type Style = Pick<Stroke, "brush" | "size" | "color" | "zoom" | "pointer" | "dpr">;
 
-// TODO: cache in a WeakMap for perf
+// each stroke's lines after its directive line,
+// kept, as finished strokes never change
+const written = new WeakMap<Stroke, string>();
+
 export function toScrawl(strokes: Stroke[]): string {
   let out = "# scrawl 1\n";
   let style = "";
@@ -38,32 +41,40 @@ export function toScrawl(strokes: Stroke[]): string {
     next += "\n";
     if (next !== style) out += next;
     style = next;
-    const withP = s.points.every((p) => p.p != null);
-    let prevX = 0;
-    let prevY = 0;
-    let prevT = 0;
-    let prevP = 0;
-    let line = "";
-    for (const pt of s.points) {
+    let lines = written.get(s);
+    if (lines == null) {
+      lines = `${writePoints(s.points)}\n`;
+      if (s.nodes != null) lines += `~${writeNodes(s.nodes, s.points[0].t)}\n`;
+      written.set(s, lines);
+    }
+    out += lines;
+  }
+  return out;
+}
+
+function writePoints(points: Point[]): string {
+  const withP = points.every((p) => p.p != null);
+  let prevX = 0;
+  let prevY = 0;
+  let prevT = 0;
+  let prevP = 0;
+  return points
+    .map((pt) => {
       const x = Math.round(pt.x * XY);
       const y = Math.round(pt.y * XY);
       const t = Math.round(pt.t * T);
-      if (line !== "") line += ";";
-      line += (x - prevX) / XY + "," + (y - prevY) / XY + "," + (t - prevT) / T;
+      let values = (x - prevX) / XY + "," + (y - prevY) / XY + "," + (t - prevT) / T;
       prevX = x;
       prevY = y;
       prevT = t;
       if (withP) {
         const p = Math.round(pt.p! * P);
-        line += "," + (p - prevP) / P;
+        values += "," + (p - prevP) / P;
         prevP = p;
       }
-    }
-    out += line;
-    out += "\n";
-    if (s.nodes != null) out += `~${writeNodes(s.nodes, s.points[0].t)}\n`;
-  }
-  return out;
+      return values;
+    })
+    .join(";");
 }
 
 function writeNodes(nodes: EditNode[], start: number): string {
