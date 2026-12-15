@@ -12,6 +12,16 @@ importers:
         specifier: ^0.62.0
         version: 0.62.0
 
+  examples:
+    dependencies:
+      rescrawl:
+        specifier: workspace:*
+        version: link:../rescrawl
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.2
+        version: 22.20.2
+
   lab:
     dependencies:
       rescrawl:

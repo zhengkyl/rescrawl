@@ -1,0 +1,4 @@
+{
+  "extends": "../rescrawl/tsconfig.json",
+  "include": ["*.ts"]
+}

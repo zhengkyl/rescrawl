@@ -1,4 +1,4 @@
-![handwritten rescrawl](examples/rescrawl_hero.svg)
+![handwritten rescrawl animated step by step](examples/rescrawl_steps.svg)
 # rescrawl
 
 `rescrawl` is a Typescript library that builds smooth SVG brush strokes in real-time.

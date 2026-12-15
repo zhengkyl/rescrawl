@@ -1,0 +1,11 @@
+{
+  "name": "examples",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "rescrawl": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.2"
+  }
+}

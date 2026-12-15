@@ -9,6 +9,7 @@
     "eval": "node rescrawl/test/eval.ts",
     "render": "node rescrawl/test/render.ts",
     "outline": "node rescrawl/test/outline.ts",
+    "examples": "node examples/rescrawl_steps.ts",
     "fmt": "oxfmt"
   },
   "devDependencies": {
