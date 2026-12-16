@@ -1,20 +1,29 @@
 ![handwritten rescrawl animated step by step](examples/rescrawl_steps.svg)
-# rescrawl
+# Rescrawl
 
 `rescrawl` is a Typescript library that builds smooth SVG brush strokes in real-time.
 
-The demo at [rescrawl.kylezhe.ng](https://rescrawl.kylezhe.ng) is a drawing app where you can export an animation (SVG, GIF, MP4 etc) of the drawing process.
+Try out [rescrawl.kylezhe.ng](https://rescrawl.kylezhe.ng), a drawing app where you can export an animation (SVG, GIF, MP4, etc).
 
 ## Examples
 
+![animated signature](examples/signature.svg)
+
+- signature
 - stroke order diagram
-- crayon
+- crayon/different brushes
+- boiling
+
+## Background
+
+Many apps that allow drawing vector lines simplify the path once you finish drawing, resulting in a sudden jump. `rescrawl` simplifies as the line is being drawn, trading off slight jitter while drawing and a less optimized output in exchange for no sudden jump and a consistent drawing experience.
+
+I was inspired by [perfect-freehand](https://github.com/steveruizok/perfect-freehand), used to draw beautiful strokes in tldraw and excalidraw, 
 
 ### Links
 
-- [perfect-freehand](https://github.com/steveruizok/perfect-freehand)
 - [A Primer on Bézier Curves](https://pomax.github.io/bezierinfo/index.html)
-
+- [strokesvg](https://github.com/zhengkyl/strokesvg)
 
 ### notes
 
@@ -26,5 +35,9 @@ The demo at [rescrawl.kylezhe.ng](https://rescrawl.kylezhe.ng) is a drawing app 
 ### TODO
 
 - fix fitCubics arguments
-- patterns?
 - shareable url
+- revamp inspect panel
+- figure out pooling and spread
+- review scrawl/rawscrawl format
+- zoom shortcuts
+- move cursor default, scroll mouse default
