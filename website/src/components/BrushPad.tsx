@@ -1,15 +1,15 @@
-import { type Signal, useComputed, useSignal } from "@preact/signals";
+import { useComputed, useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Point } from "rescrawl";
 import type { Brush } from "../brushes";
 import { inkBounds } from "../hitTest";
+import { useDrawing } from "../hooks/useDrawing";
 import { useGestures } from "../hooks/useGestures";
 import { useNarrow } from "../hooks/useNarrow";
-import { makeStroke, speedKnobs, startStroke } from "../ink";
+import { type Nib, speedKnobs, startStroke } from "../ink";
 import { clamp } from "../math";
-import { eventTime, type Stroke, timeNow } from "../stroke";
-import { drawInk, drawInks } from "./drawInk";
+import { drawInks, LiveInk } from "./drawInk";
 import { Icon } from "./Icon";
 
 const MIN_ZOOM = 0.05;
@@ -35,16 +35,6 @@ function loops(): Point[] {
 }
 const SAMPLE: Input[] = [{ points: loops(), pointer: "mouse", zoom: 1 }];
 
-function Live({
-  live,
-  px,
-}: {
-  live: Signal<{ stroke: Stroke; d: string } | null>;
-  px: Signal<number>;
-}) {
-  return live.value && <g>{drawInk(live.value.stroke, live.value.d, "live", px)}</g>;
-}
-
 // Draws with the brush, and redraws its strokes as the
 // brush changes.
 // `brush`: none when the tray has none
@@ -62,19 +52,29 @@ export function BrushPad({
   const speed = speedKnobs.value;
   const svgRef = useRef<SVGSVGElement>(null);
   const [drawn, setDrawn] = useState<Input[]>([]);
-  const live = useSignal<{ stroke: Stroke; d: string } | null>(null);
-  const drawing = useComputed(() => live.value != null).value;
+  const drawing = useDrawing(toContent);
+  const busy = useComputed(() => drawing.live.value != null).value;
   const empty = drawn.length === 0;
-  const inputs = empty && !drawing ? SAMPLE : drawn;
+  const inputs = empty && !busy ? SAMPLE : drawn;
+  const nibOf = ({ size, color, knobs }: Brush, pointer: string, zoom: number): Nib => ({
+    size: size / zoom,
+    color,
+    zoom,
+    pointer,
+    knobs,
+    speed,
+  });
   // as if this brush had drawn it, at the same zoom
-  const strokes = useMemo(() => {
-    if (brush == null) return [];
-    const { knobs, size, color } = brush;
-    return inputs.map(({ points, pointer, zoom }) => {
-      const look = { size: size / zoom, color, zoom };
-      return makeStroke(knobs, speed, look, pointer, points).stroke;
-    });
-  }, [inputs, brush, speed]);
+  const strokes = useMemo(
+    () =>
+      brush == null
+        ? []
+        : inputs.map(
+            ({ points, pointer, zoom }) =>
+              startStroke(nibOf(brush, pointer, zoom)).end(points).stroke,
+          ),
+    [inputs, brush, speed],
+  );
 
   // screen px from the pad's middle to the origin
   const panX = useSignal(0);
@@ -97,34 +97,17 @@ export function BrushPad({
     panY.value = (-(box.y0 + box.y1) / 2) * zoom.value;
   }
 
-  const press = useRef<{ input: Input; ink: ReturnType<typeof startStroke> } | null>(null);
-  const frame = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
-
   // screen px from the pad's middle
   function fromMiddle(clientX: number, clientY: number) {
     const r = svgRef.current!.getBoundingClientRect();
     return { x: clientX - r.left - r.width / 2, y: clientY - r.top - r.height / 2 };
   }
-  function pointAt(e: PointerEvent): Point {
-    const at = fromMiddle(e.clientX, e.clientY);
-    const x = (at.x - panX.value) / zoom.value;
-    const y = (at.y - panY.value) / zoom.value;
-    // a mouse reports a fixed 0.5
-    const p = e.pointerType === "pen" ? { p: e.pressure } : {};
-    return { x, y, t: eventTime(e), ...p };
+  function toContent(clientX: number, clientY: number) {
+    const { x, y } = fromMiddle(clientX, clientY);
+    return { x: (x - panX.value) / zoom.value, y: (y - panY.value) / zoom.value };
   }
-  function drawFrame() {
-    const a = press.current;
-    if (a == null) return;
-    live.value = { stroke: a.ink.look, d: a.ink.draw(a.input.points, timeNow()) };
-    frame.current = requestAnimationFrame(drawFrame);
-  }
-  function endPress() {
-    cancelAnimationFrame(frame.current);
-    press.current = null;
-    live.value = null;
-  }
+  // of the press
+  const at = useRef({ pointer: "", zoom: 1 });
   const undo = () => setDrawn((drawn) => drawn.slice(0, -1));
   function clear() {
     setDrawn([]);
@@ -151,27 +134,15 @@ export function BrushPad({
     press: {
       down(e) {
         if (brush == null) return;
-        const { knobs, size, color } = brush;
-        const at = Math.round(zoom.value * 100) / 100;
-        const look = { size: size / at, color, zoom: at };
-        press.current = {
-          input: { points: [pointAt(e)], pointer: e.pointerType, zoom: at },
-          ink: startStroke(knobs, speed, look, e.pointerType),
-        };
-        drawFrame();
+        at.current = { pointer: e.pointerType, zoom: Math.round(zoom.value * 100) / 100 };
+        drawing.start(e, nibOf(brush, at.current.pointer, at.current.zoom));
       },
-      move: (e) => press.current?.input.points.push(pointAt(e)),
+      move: drawing.move,
       up(e) {
-        const a = press.current;
-        if (a == null) return;
-        // end dwell
-        const { points } = a.input;
-        const last = points[points.length - 1];
-        points.push({ ...last, t: Math.max(eventTime(e), last.t) });
-        endPress();
-        setDrawn((drawn) => [...drawn, a.input]);
+        const made = drawing.end(e);
+        if (made != null) setDrawn((drawn) => [...drawn, { points: made.points, ...at.current }]);
       },
-      cancel: endPress,
+      cancel: drawing.cancel,
     },
   });
   useEffect(() => {
@@ -191,7 +162,7 @@ export function BrushPad({
         <svg x="50%" y="50%" overflow="visible">
           <g transform={transform}>
             {drawInks(strokes, px, (ink) => ink)}
-            <Live live={live} px={px} />
+            <LiveInk live={drawing.live} px={px} />
           </g>
         </svg>
         {brush == null && (

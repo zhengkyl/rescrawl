@@ -2,17 +2,10 @@ import { signal } from "@preact/signals";
 import { trayBrushes } from "./brushes";
 import { cutAt, replayOf } from "./cut";
 import { fromCubics } from "./edit";
-import {
-  type BrushKnobs,
-  lineOf,
-  makeStroke,
-  PRESET_KNOBS,
-  type SpeedKnobs,
-  speedKnobs,
-} from "./ink";
+import { lineOf, type Nib, PRESET_KNOBS, speedKnobs, startStroke } from "./ink";
 import { type Point, type Recording, writeRecordings } from "./recording";
 import { toScrawl } from "./scrawl";
-import { type Stroke, strokeEnd, strokeStart } from "./stroke";
+import { type Preset, type Stroke, strokeEnd, strokeStart } from "./stroke";
 
 // The input of the last strokes drawn, for bug reports,
 // samples and debug mode. Only in memory, and kept when a
@@ -23,8 +16,9 @@ export const KEPT_INPUTS = 200;
 const SAME_XY = 0.02;
 
 // `stroke`: as it came out
+// `nib`: what drew it
 // `samples`: what its line was fit to
-type Drawn = { stroke: Stroke; input: Recording; samples: Point[] };
+type Drawn = { stroke: Stroke; nib: Nib; input: Recording; samples: Point[] };
 
 const drawn = signal<Drawn[]>([]);
 // the last .rawscrawl file's, however many
@@ -34,21 +28,31 @@ const all = () => [...opened.value, ...drawn.value];
 
 export const hasInputs = () => opened.value.length + drawn.value.length > 0;
 
-export function keepInput(stroke: Stroke, input: Recording, samples: Point[]) {
-  drawn.value = [...drawn.value, { stroke, input, samples }].slice(-KEPT_INPUTS);
+const knobsOf = ({ knobs, speed }: Nib) => ({ ...knobs, ...speed });
+
+// `made`: from useDrawing
+export function keepInput(
+  { stroke, samples, points }: { stroke: Stroke; samples: Point[]; points: Point[] },
+  nib: Nib,
+  brush: Preset,
+) {
+  const { size, color, zoom, pointer } = nib;
+  const dpr = devicePixelRatio;
+  const input = { points, brush, size, color, zoom, pointer, dpr, knobs: knobsOf(nib) };
+  drawn.value = [...drawn.value, { stroke, nib, input, samples }].slice(-KEPT_INPUTS);
 }
 
 // the strokes the tray's first pen and brush make of a
 // file's input, at the size, color and zoom it was drawn
 // with
 export function openInput(recordings: Recording[]): Stroke[] {
-  const speed = speedKnobs.value;
   opened.value = recordings.map((input) => {
     const first = trayBrushes().find((b) => b.preset === input.brush);
-    const brush = first?.knobs ?? PRESET_KNOBS[input.brush];
+    const knobs = first?.knobs ?? PRESET_KNOBS[input.brush];
     const { size, color, zoom, pointer = "", points } = input;
-    const made = makeStroke(brush, speed, { size, color, zoom }, pointer, points);
-    return { ...made, input: { ...input, knobs: { ...brush, ...speed } } };
+    const nib = { size, color, zoom, pointer, knobs, speed: speedKnobs.value };
+    const made = startStroke(nib).end(points);
+    return { ...made, nib, input: { ...input, knobs: knobsOf(nib) } };
   });
   return opened.value.map((d) => d.stroke);
 }
@@ -79,7 +83,7 @@ export function inputOf(stroke: Stroke): Recording | undefined {
 export function fittedOf(stroke: Stroke) {
   const found = drawnOf(stroke);
   if (found == null) return undefined;
-  const { input, samples } = found;
+  const { input, nib, samples } = found;
   const { nodes } = found.stroke;
   // as far as most of its nodes went: moving the stroke
   // takes them all, an edit a few
@@ -116,7 +120,7 @@ export function fittedOf(stroke: Stroke) {
   const shift = (p: Point) => ({ ...p, x: p.x + dx, y: p.y + dy });
   const still = dx === 0 && dy === 0;
   return {
-    input,
+    nib,
     points: still ? input.points : input.points.map(shift),
     samples: still ? samples : samples.map(shift),
     edited,
@@ -134,10 +138,8 @@ export function strokeAt(stroke: Stroke, time: number) {
   const points = past(fitted?.points);
   if (fitted != null && !fitted.edited) {
     if (points.length === 0) return null;
-    const { size, color, zoom } = stroke;
-    const { knobs, pointer = "" } = fitted.input;
-    const drew = knobs as BrushKnobs & SpeedKnobs;
-    return { ...makeStroke(drew, drew, { size, color, zoom }, pointer, points, time), points };
+    const { size, color } = stroke;
+    return { ...startStroke({ ...fitted.nib, size, color }).draw(points, time), points };
   }
   if (time < strokeStart(stroke)) return null;
   const cut = cutAt(replayOf(lineOf(stroke).nodes, stroke.widths), time);

@@ -1,4 +1,5 @@
 import type { WidthPoint } from "rescrawl";
+import { cached } from "./cached.ts";
 import type { InkTexture, Stroke, StrokeNode } from "./stroke.ts";
 
 // .scrawl files, see ../scrawl-format.md
@@ -20,9 +21,11 @@ const gridOf = (step: number) => 10 ** Math.max(0, Math.ceil(Math.log10(1 / step
 const XY_STEP = 0.02;
 const WIDTH_STEP = 0.04;
 
-// each stroke's lines after its "#" line,
-// kept, as finished strokes never change
-const written = new WeakMap<Stroke, string>();
+// a stroke's lines after its "#" line
+const linesOf = cached((s: Stroke) => {
+  const nodes = `${writeNodes(s)}\n`;
+  return s.widths == null ? nodes : `${nodes}~${writeWidths(s.widths, s.size * s.zoom)}\n`;
+});
 
 export function toScrawl(strokes: Stroke[]): string {
   let out = `${FORMAT}\n`;
@@ -36,13 +39,7 @@ export function toScrawl(strokes: Stroke[]): string {
     next += "\n";
     if (next !== style) out += next;
     style = next;
-    let lines = written.get(s);
-    if (lines == null) {
-      lines = `${writeNodes(s)}\n`;
-      if (s.widths != null) lines += `~${writeWidths(s.widths, s.size * s.zoom)}\n`;
-      written.set(s, lines);
-    }
-    out += lines;
+    out += linesOf(s);
   }
   return out;
 }

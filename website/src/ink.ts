@@ -3,7 +3,6 @@ import {
   type Curve,
   type CurveOptions,
   makeFitCurve,
-  makeOutlineCurve,
   makeWidths,
   type Outline,
   OUTLINE_DEFAULTS,
@@ -14,6 +13,8 @@ import {
   writeCurve,
   writeOutline,
 } from "rescrawl";
+import { type Box, inkBox } from "./bounds";
+import { cached } from "./cached";
 import { PRESSURE_CURVES, type PressureCurve, SIZE_CURVES, type SizeCurve } from "./curves";
 import { fromCubics, toCubics } from "./edit";
 import { savedSignal } from "./storage";
@@ -72,18 +73,24 @@ export const speedKnobs = savedSignal("rescrawl-speed-1", SPEED_PRESET);
 const OUTLINE_PX = 0.5;
 const WIDTH_PX = 0.1;
 
-type Look = Pick<Stroke, "size" | "color" | "zoom">;
+// a brush as a press finds it
+// `size`: drawing px
+// `zoom`: the view's
+// `pointer`: PointerEvent.pointerType
+export type Nib = {
+  size: number;
+  color: string;
+  zoom: number;
+  pointer: string;
+  knobs: BrushKnobs;
+  speed: SpeedKnobs;
+};
 
-// `pointer`: what drew the points, PointerEvent.pointerType
-function stages(brush: BrushKnobs, speed: SpeedKnobs, look: Look, pointer: string) {
-  const fit = makeFitCurve({ ...brush, zoom: look.zoom });
-  const options = {
-    minSize: look.size * brush.minSize,
-    maxSize: look.size,
-    sizeCurve: SIZE_CURVES[brush.sizeCurve].at,
-    taper: brush.taper,
-    pooling: brush.pooling,
-  };
+// Draws a stroke from a press's points: `draw` with the
+// pen still down, then `end` once it's lifted. Both
+// return the stroke, and the samples its line was fit to.
+export function startStroke({ size, color, zoom, pointer, knobs, speed }: Nib) {
+  const live = startCurve(makeFitCurve({ ...knobs, zoom }));
   const fromSpeed =
     speed.penPressure && pointer === "pen"
       ? undefined
@@ -93,66 +100,38 @@ function stages(brush: BrushKnobs, speed: SpeedKnobs, look: Look, pointer: strin
           pressureCurve: PRESSURE_CURVES[speed.pressureCurve].at,
           windowPx: speed.speedWindowPx,
         };
-  const varies = brush.minSize < 1;
-  const textured = { ...look, ...(brush.texture && { texture: brush.texture }) };
+  const widths =
+    knobs.minSize < 1
+      ? makeWidths(
+          {
+            minSize: size * knobs.minSize,
+            maxSize: size,
+            sizeCurve: SIZE_CURVES[knobs.sizeCurve].at,
+            taper: knobs.taper,
+            pooling: knobs.pooling,
+          },
+          fromSpeed,
+        )
+      : undefined;
+  // `tolerance`: drawing px the widths may be off
+  function made(curve: Curve, tolerance: number): { stroke: Stroke; samples: Point[] } {
+    const stroke: Stroke = { nodes: fromCubics(curve.nodes), size, color, zoom };
+    if (widths != null) stroke.widths = widths(curve, tolerance);
+    if (knobs.texture != null) stroke.texture = knobs.texture;
+    return { stroke, samples: curve.samples };
+  }
   return {
-    fit,
-    outline: varies ? makeOutlineCurve(options, fromSpeed) : undefined,
-    // the stroke before its line is made
-    look: { ...textured, nodes: [], ...(varies && { widths: [] }) } as Stroke,
-    // and the samples its line was fit to
-    finish(curve: Curve): { stroke: Stroke; samples: Point[] } {
-      const { samples } = curve;
-      const nodes = fromCubics(curve.nodes);
-      if (!varies) return { stroke: { ...textured, nodes }, samples };
-      const widths = makeWidths(options, fromSpeed)(curve, WIDTH_PX / look.zoom);
-      return { stroke: { ...textured, nodes, widths }, samples };
-    },
+    // all the widths, as dropping some would move laid ink
+    draw: (points: Point[], now: number) => made(live.draw(points, now).curve, 0),
+    end: (points: Point[]) => made(live.end(points).curve, WIDTH_PX / zoom),
   };
 }
-
-// draws a stroke with the settings as the press found
-// them; `end` makes the finished stroke
-export function startStroke(brush: BrushKnobs, speed: SpeedKnobs, look: Look, pointer: string) {
-  const { fit, outline, look: stroke, finish } = stages(brush, speed, look, pointer);
-  const live = startCurve(fit, outline);
-  return {
-    look: stroke,
-    draw(points: Point[], now: number): string {
-      const { curve, outline } = live.draw(points, now);
-      return outline == null ? writeCurve(curve) : writeOutline(outline);
-    },
-    end: (points: Point[]) => finish(live.end(points).curve),
-  };
-}
-
-// the stroke these points make, finished
-// `now`: as it was then, the pen still down
-export function makeStroke(
-  brush: BrushKnobs,
-  speed: SpeedKnobs,
-  look: Look,
-  pointer: string,
-  points: Point[],
-  now?: number,
-) {
-  const { fit, finish } = stages(brush, speed, look, pointer);
-  return finish(fit(points, now));
-}
-
-type Line = Pick<Curve, "nodes" | "tolerance">;
-
-const lines = new WeakMap<Stroke, Line>();
 
 // the stroke's line as the library draws it
-export function lineOf(stroke: Stroke): Line {
-  let line = lines.get(stroke);
-  if (line == null) {
-    line = { nodes: toCubics(stroke.nodes), tolerance: OUTLINE_PX / stroke.zoom };
-    lines.set(stroke, line);
-  }
-  return line;
-}
+export const lineOf = cached(({ nodes, zoom }: Stroke): Pick<Curve, "nodes" | "tolerance"> => ({
+  nodes: toCubics(nodes),
+  tolerance: OUTLINE_PX / zoom,
+}));
 
 // none for a line of one width
 // `cutWidth`: see outlineInk
@@ -161,15 +140,17 @@ export function outlineOf(stroke: Stroke, cutWidth?: number): Outline | undefine
   return widths && outlineInk({ ...lineOf(stroke), widths }, size, cutWidth);
 }
 
-const paths = new WeakMap<Stroke, string>();
+const inkOf = cached((stroke: Stroke) => {
+  const line = lineOf(stroke);
+  const outline = outlineOf(stroke);
+  return {
+    d: outline == null ? writeCurve(line) : writeOutline(outline),
+    box: inkBox(line, outline, stroke.size),
+  };
+});
 
 // to stroke the line, or fill the outline
-export function pathOf(stroke: Stroke): string {
-  let path = paths.get(stroke);
-  if (path == null) {
-    const outline = outlineOf(stroke);
-    path = outline == null ? writeCurve(lineOf(stroke)) : writeOutline(outline);
-    paths.set(stroke, path);
-  }
-  return path;
-}
+export const pathOf = (stroke: Stroke): string => inkOf(stroke).d;
+
+// around the ink, without its texture
+export const boxOf = (stroke: Stroke): Box => inkOf(stroke).box;

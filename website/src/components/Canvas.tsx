@@ -1,7 +1,7 @@
 import type { Signal } from "@preact/signals";
 import { signal, useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { type Point, writeCurve } from "rescrawl";
+import { writeCurve } from "rescrawl";
 import type { Box } from "../bounds";
 import { brushOf, screenSize, strokeSize } from "../brushes";
 import { useApp } from "../context";
@@ -17,15 +17,15 @@ import {
   type XY,
 } from "../edit";
 import { inkBounds, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
+import { useDrawing } from "../hooks/useDrawing";
 import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
-import { lineOf, outlineOf, pathOf, speedKnobs, startStroke } from "../ink";
+import { lineOf, type Nib, outlineOf, speedKnobs } from "../ink";
 import { type Layer, prefs } from "../prefs";
 import { fittedOf, keepInput, strokeAt } from "../recentInput";
-import type { Recording } from "../recording";
-import type { Stroke, StrokeNode } from "../stroke";
-import { eventTime, pauseOffsets, strokeEnd, strokeStart, timeNow } from "../stroke";
+import type { Preset, Stroke, StrokeNode } from "../stroke";
+import { pauseOffsets, strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
-import { drawInk, drawInks } from "./drawInk";
+import { drawInk, drawInks, LiveInk } from "./drawInk";
 import { clamp } from "../math";
 
 // device px a drawing px, to the nearest power of 2, so
@@ -76,27 +76,23 @@ type Action = {
   t0: number;
   moved: boolean;
   closing: boolean; // "eaten" by closing something
-} & (
-  | {
-      kind: "draw";
-      points: Point[];
-      // what drew it, for its input
-      pen: Omit<Recording, "points">;
-      live: ReturnType<typeof startStroke>;
-    }
-  | { kind: "erase"; last: XY; reach: number }
-  | {
-      kind: "select";
-      from: XY;
-      add: boolean;
-      // the stroke pressed
-      hit: number | null;
-      // on a stroke or in the selection box, so a drag
-      // moves the selection
-      grab: boolean;
-    }
-  | EditAction
-);
+} &
+  // `preset`: of the brush
+  (
+    | { kind: "draw"; nib: Nib; preset: Preset }
+    | { kind: "erase"; last: XY; reach: number }
+    | {
+        kind: "select";
+        from: XY;
+        add: boolean;
+        // the stroke pressed
+        hit: number | null;
+        // on a stroke or in the selection box, so a drag
+        // moves the selection
+        grab: boolean;
+      }
+    | EditAction
+  );
 
 // a node, handle or segment of the stroke being edited
 type Part = { kind: "node" | "in" | "out" | "segment"; k: number };
@@ -116,9 +112,6 @@ type EditAction = {
   // went further than DRAG_PX, so it isn't a click
   far: boolean;
 };
-
-// a curve being reshaped, and its ink
-type Draft = { nodes: StrokeNode[]; ink: string };
 
 // a target's data-part is "kind k"
 function partOf(el: Element): Part | null {
@@ -190,14 +183,6 @@ function InkBand({
   );
 }
 
-type Live = { stroke: Stroke; d: string };
-
-// separate, so each frame skips <Canvas>
-function LiveStroke({ live }: { live: Signal<Live | null> }) {
-  if (live.value == null) return null;
-  return <g>{drawInk(live.value.stroke, live.value.d, "live", inkPx)}</g>;
-}
-
 function Ring({ cx, cy, r }: { cx: number | string; cy: number | string; r: number }) {
   return (
     <g opacity="0.35" fill="none">
@@ -242,11 +227,6 @@ function SizePreview({ id, zoom }: { id: Signal<number | null>; zoom: Signal<num
   const brush = id.value == null ? undefined : brushOf(id.value);
   if (brush == null) return null;
   return <Ring cx="50%" cy="50%" r={screenSize(brush.size, zoom.value) / 2} />;
-}
-
-// a mouse reports a fixed 0.5
-function pressure(e: PointerEvent): { p?: number } {
-  return e.pointerType === "pen" ? { p: e.pressure } : {};
 }
 
 function Marquee({ box }: { box: Signal<Box | null> }) {
@@ -516,7 +496,7 @@ function Inspect({
   return (
     <g>
       {/* over the stroke's faded ink */}
-      {scrubbing && drawInk(stroke, pathOf(stroke), "ink", inkPx)}
+      {scrubbing && drawInk(stroke, "ink", inkPx)}
       <Line d={writeCurve(line)} color={ACCENT} width={CENTERLINE_PX} />
       <DebugLayers stroke={stroke} past={past} zoom={zoom} />
       {shown("handles") && (
@@ -645,16 +625,11 @@ function HoverLine({
   return <Line d={writeCurve(lineOf(strokes[i]))} color={ACCENT} width={HOVER_PX} />;
 }
 
-// the reshaped stroke's ink, under the debug layers
-function DraftInk({ stroke, draft }: { stroke: Stroke; draft: Signal<Draft | null> }) {
-  const d = draft.value;
-  return d == null ? null : <g>{drawInk(stroke, d.ink, "draft", inkPx)}</g>;
-}
-
 // the stroke being node edited: the debug layers, its
 // curve and nodes, the picked nodes' handles and their
 // neighbors' facing ones, or the picked segment's, and
 // their targets
+// `draft`: the stroke as it's being reshaped
 // It reads the picks, so picking skips <Canvas>
 function EditOverlay({
   stroke,
@@ -662,14 +637,13 @@ function EditOverlay({
   zoom,
 }: {
   stroke: Stroke;
-  draft: Signal<Draft | null>;
+  draft: Signal<Stroke | null>;
   zoom: Signal<number>;
 }) {
   const { nodeEdit } = useApp();
   const edit = nodeEdit.value;
-  const d = draft.value;
   if (edit == null) return null;
-  const ns = d?.nodes ?? stroke.nodes;
+  const ns = (draft.value ?? stroke).nodes;
   const last = ns.length - 1;
   const picks = edit.nodes.filter((k) => k <= last);
   const seg = edit.segment != null && edit.segment.k < last ? edit.segment.k : null;
@@ -729,8 +703,7 @@ export function Canvas() {
   const store = useStrokes();
 
   const action = useRef<Action | null>(null);
-  const drawLoopRef = useRef<number | null>(null);
-  const live = useSignal<Live | null>(null);
+  const drawing = useDrawing(view.svgToContent);
   const marquee = useSignal<Box | null>(null);
   const erasing = useSignal<Set<Stroke>>(new Set());
   const hover = useSignal<{ x: number; y: number } | null>(null);
@@ -738,7 +711,7 @@ export function Canvas() {
   const trailFrame = useRef<number | null>(null);
   // how far the selection is being dragged, content px
   const moving = useSignal<{ x: number; y: number } | null>(null);
-  const draft = useSignal<Draft | null>(null);
+  const draft = useSignal<Stroke | null>(null);
   const lastTap = useRef<{ t: number; key: string } | null>(null);
   // the stroke under the pointer, checked once a frame
   const hot = useSignal<number | null>(null);
@@ -746,7 +719,6 @@ export function Canvas() {
   const hotFrame = useRef<number | null>(null);
   useEffect(
     () => () => {
-      if (drawLoopRef.current != null) cancelAnimationFrame(drawLoopRef.current);
       if (hotFrame.current != null) cancelAnimationFrame(hotFrame.current);
       if (trailFrame.current != null) cancelAnimationFrame(trailFrame.current);
     },
@@ -881,27 +853,18 @@ export function Canvas() {
     if (tool === "hand") return;
     const brush = brushOf(tool);
     if (brush == null) return;
-    const { knobs } = brush;
-    const speed = speedKnobs.value;
-    const look = {
+    const nib = {
       size: strokeSize(brush.size, view.zoom.peek()),
       color: brush.color,
       zoom: Math.round(view.zoom.peek() * 100) / 100, // round for easier serializing
+      pointer: e.pointerType,
+      knobs: brush.knobs,
+      speed: speedKnobs.value,
     };
-    action.current = {
-      ...press,
-      kind: "draw",
-      points: [{ x: pt.x, y: pt.y, t: eventTime(e), ...pressure(e) }],
-      pen: {
-        ...look,
-        brush: brush.preset,
-        pointer: e.pointerType,
-        dpr: devicePixelRatio,
-        knobs: { ...knobs, ...speed },
-      },
-      live: startStroke(knobs, speed, look, e.pointerType),
-    };
-    drawFrame();
+    const draw = { ...press, kind: "draw" as const, nib, preset: brush.preset };
+    action.current = draw;
+    // no dot flash on a closing tap
+    drawing.start(e, nib, () => closing && !draw.moved && performance.now() - draw.t0 < TAP_MS);
   }
 
   function eraseAlong(erase: { last: XY; reach: number }, e: PointerEvent) {
@@ -930,10 +893,8 @@ export function Canvas() {
   }
 
   function endAction() {
-    if (drawLoopRef.current != null) cancelAnimationFrame(drawLoopRef.current);
-    drawLoopRef.current = null;
     action.current = null;
-    live.value = null;
+    drawing.cancel();
     marquee.value = null;
     moving.value = null;
     draft.value = null;
@@ -964,19 +925,6 @@ export function Canvas() {
     return () => window.removeEventListener("keydown", cancel, { capture: true });
   }, []);
 
-  function drawFrame() {
-    const a = action.current;
-    if (a?.kind !== "draw") return;
-    // no dot flash on a closing tap
-    const maybeTap = a.closing && !a.moved && performance.now() - a.t0 < TAP_MS;
-    if (maybeTap) {
-      live.value = null;
-    } else {
-      live.value = { stroke: a.live.look, d: a.live.draw(a.points, timeNow()) };
-    }
-    drawLoopRef.current = requestAnimationFrame(drawFrame);
-  }
-
   function pressMove(e: PointerEvent) {
     const a = action.current;
     if (a == null) return;
@@ -984,13 +932,11 @@ export function Canvas() {
     if (travel > TAP_PX) a.moved = true;
     const pt = view.svgToContent(e.clientX, e.clientY);
     if (a.kind === "erase") eraseAlong(a, e);
-    else if (a.kind === "draw") {
-      a.points.push({ x: pt.x, y: pt.y, t: eventTime(e), ...pressure(e) });
-    } else if (a.kind === "edit") {
+    else if (a.kind === "draw") drawing.move(e);
+    else if (a.kind === "edit") {
       // any move reshapes, so small ones can be made
       if (travel > DRAG_PX) a.far = true;
-      const nodes = dragged(a, pt, e);
-      draft.value = { nodes, ink: pathOf({ ...strokes[selected[0]], nodes }) };
+      draft.value = { ...strokes[selected[0]], nodes: dragged(a, pt, e) };
     } else if (a.grab) {
       if (moving.value != null || travel > DRAG_PX) {
         moving.value = { x: pt.x - a.from.x, y: pt.y - a.from.y };
@@ -1012,15 +958,13 @@ export function Canvas() {
     const marked = erasing.peek();
     const offset = moving.peek();
     const reshaped = draft.peek();
+    const made = drawing.end(e);
     endAction();
     if (a.closing && !a.moved && e.timeStamp - a.t0 < TAP_MS) return;
     if (a.kind === "draw") {
-      // end dwell
-      const last = a.points[a.points.length - 1];
-      a.points.push({ ...last, t: Math.max(eventTime(e), last.t) });
-      const { stroke, samples } = a.live.end(a.points);
-      keepInput(stroke, { ...a.pen, points: a.points }, samples);
-      store.append(stroke);
+      if (made == null) return;
+      keepInput(made, a.nib, a.preset);
+      store.append(made.stroke);
       return;
     }
     if (e.type === "pointercancel") return;
@@ -1178,11 +1122,11 @@ export function Canvas() {
         {bands.map((band, i) => (
           <InkBand key={i} strokes={band} erasing={erasing} ghosted={ghosted} />
         ))}
-        <LiveStroke live={live} />
+        <LiveInk live={drawing.live} px={inkPx} />
         <g transform={shift}>
           {editing ? (
             <>
-              <DraftInk stroke={strokes[selected[0]]} draft={draft} />
+              <LiveInk live={draft} px={inkPx} />
               <EditOverlay stroke={strokes[selected[0]]} draft={draft} zoom={view.zoom} />
             </>
           ) : (
@@ -1190,7 +1134,7 @@ export function Canvas() {
               {bounds != null && <SelectionBox box={bounds} zoom={view.zoom} />}
               {dragging && (
                 <g opacity={scrubbing ? GHOST_OPACITY : undefined}>
-                  {selected.map((i) => drawInk(strokes[i], pathOf(strokes[i]), i, inkPx))}
+                  {selected.map((i) => drawInk(strokes[i], i, inkPx))}
                 </g>
               )}
               {selected.map((i, k) => (

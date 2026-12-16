@@ -1,57 +1,27 @@
 import type { OutlineNode } from "rescrawl";
-import { type Box, inkBox, union } from "./bounds";
+import { type Box, union } from "./bounds";
+import { cached } from "./cached";
 import { flatten, type XY } from "./edit";
-import { lineOf, outlineOf } from "./ink";
+import { boxOf, outlineOf } from "./ink";
 import type { Stroke } from "./stroke";
 import { clamp } from "./math";
 
-const flats = new WeakMap<Stroke, XY[]>();
-
 // the stroke's line as points
-function flatOf(s: Stroke): XY[] {
-  let flat = flats.get(s);
-  if (flat == null) {
-    flat = flatten(s.nodes, 0, s.nodes.length - 1, 1);
-    flats.set(s, flat);
-  }
-  return flat;
-}
+const flatOf = cached((s: Stroke): XY[] => flatten(s.nodes, 0, s.nodes.length - 1, 1));
 
-const boxes = new WeakMap<XY[], Box>();
-
-function boxOf(line: XY[]): Box {
-  let box = boxes.get(line);
-  if (box == null) {
-    box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    for (const p of line) {
-      box.x0 = Math.min(box.x0, p.x);
-      box.y0 = Math.min(box.y0, p.y);
-      box.x1 = Math.max(box.x1, p.x);
-      box.y1 = Math.max(box.y1, p.y);
-    }
-    boxes.set(line, box);
+const flatBoxOf = cached((s: Stroke): Box => {
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const p of flatOf(s)) {
+    box.x0 = Math.min(box.x0, p.x);
+    box.y0 = Math.min(box.y0, p.y);
+    box.x1 = Math.max(box.x1, p.x);
+    box.y1 = Math.max(box.y1, p.y);
   }
   return box;
-}
+});
 
-// `rings`: a brush's outline, filled nonzero, none for
-// the pen
-type Drawn = { rings: XY[][] | null; box: Box };
-
-const drawn = new WeakMap<Stroke, Drawn>();
-
-function drawnOf(s: Stroke): Drawn {
-  let d = drawn.get(s);
-  if (d == null) {
-    const outline = outlineOf(s);
-    d = {
-      rings: outline?.shapes.map((shape) => ring(shape.nodes)) ?? null,
-      box: inkBox(lineOf(s), outline, s.size),
-    };
-    drawn.set(s, d);
-  }
-  return d;
-}
+// a brush's outline, filled nonzero, none for the pen
+const ringsOf = cached((s: Stroke) => outlineOf(s)?.shapes.map((shape) => ring(shape.nodes)));
 
 // a closed shape as a polyline, back to its start
 function ring(ns: OutlineNode[]): XY[] {
@@ -128,7 +98,7 @@ const overlaps = (a: Box, b: Box) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y
 
 // the line's box out by half the size, which holds a
 // brush's outline too, without building it
-const roughBox = (s: Stroke) => grow(boxOf(flatOf(s)), s.size / 2);
+const roughBox = (s: Stroke) => grow(flatBoxOf(s), s.size / 2);
 
 // from the segment ab to the ink, 0 inside it
 // Infinity when it's further than `reach` from the
@@ -139,7 +109,7 @@ function gapToInk(s: Stroke, a: XY, b: XY, reach: number): number {
     { x0: b.x, y0: b.y, x1: b.x, y1: b.y },
   ]);
   if (!overlaps(roughBox(s), grow(ab, reach))) return Infinity;
-  const { rings } = drawnOf(s);
+  const rings = ringsOf(s);
   if (rings != null) {
     if (inside(rings, a) || inside(rings, b)) return 0;
     return Math.min(...rings.map((r) => gapToLine(r, a, b)));
@@ -215,7 +185,7 @@ export function strokesInBox(strokes: Stroke[], box: Box): number[] {
   const hits: number[] = [];
   strokes.forEach((s, i) => {
     if (!overlaps(roughBox(s), box)) return;
-    const { rings } = drawnOf(s);
+    const rings = ringsOf(s);
     const hit =
       rings == null
         ? lineInBox(flatOf(s), grow(box, s.size / 2))
@@ -227,5 +197,5 @@ export function strokesInBox(strokes: Stroke[], box: Box): number[] {
 
 // the drawn ink's box
 export function inkBounds(strokes: Stroke[]): Box {
-  return union(strokes.map((s) => drawnOf(s).box));
+  return union(strokes.map(boxOf));
 }
