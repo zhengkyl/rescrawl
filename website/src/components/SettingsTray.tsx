@@ -12,8 +12,9 @@ import {
   type TrayTool,
   undoRemove,
 } from "../brushes";
-import { useApp } from "../context";
+import { type Tool, useApp } from "../context";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
+import type { Press } from "../hooks/useToolPress";
 import { clamp } from "../math";
 import type { Preset } from "../stroke";
 import { Icon } from "./Icon";
@@ -23,8 +24,6 @@ import { ToolRack, useRack } from "./ToolRack";
 import { isSlot, SLIDERS, SLOT, slot } from "./Tools";
 import "./settingsTray.css";
 
-// px before a press carries the tool
-const CARRY_PX = 6;
 // the rack scrolls with a tool held this near its ends,
 // px from them and a frame
 const EDGE_PX = 16;
@@ -37,20 +36,15 @@ const MOVE_MS = 240;
 const HIDDEN_PX = 180;
 const EASING = "cubic-bezier(0.2, 0.8, 0.3, 1)";
 
-// `x, y`: of the press
-// `dx, dy`: from the tip of the tool to it
-type Press = {
+// `x, y`: of the tool's tip, from the tray's corner
+// `at`: its place if let go
+type Carried = {
   tool: TrayTool;
   x: number;
   y: number;
-  dx: number;
-  dy: number;
-  now: { x: number; y: number };
-  carrying: boolean;
+  at: number;
+  over: "trash" | "plus" | null;
 };
-// `x, y`: of the tool's tip, from the tray's corner
-// `at`: its place if let go
-type Carried = { tool: TrayTool; x: number; y: number; at: number; over: "trash" | "plus" | null };
 
 // "Pen", or "Pen 2" when there is one
 function freeName(name: string): string {
@@ -77,7 +71,7 @@ export function meetTray(dialog: HTMLElement): number {
 export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose: () => void }) {
   const { tool, setTool } = useApp();
   const { tools } = tray.value;
-  const { pitch, scrolls } = useRack();
+  const { pitch } = useRack();
   const held = brushOf(tool);
   const trayRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -86,6 +80,7 @@ export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose:
   const menuRef = useRef<HTMLDivElement>(null);
   usePopoverMenu(menuRef, plusRef);
 
+  // of the tool carried
   const press = useRef<Press | null>(null);
   const [carried, setCarried] = useState<Carried | null>(null);
   const frame = useRef(0);
@@ -148,50 +143,16 @@ export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose:
     if (x > right - EDGE_PX) scroller.scrollLeft += EDGE_STEP;
     else if (x < left + EDGE_PX) scroller.scrollLeft -= EDGE_STEP;
   }
-  function endPress() {
+  function letGo() {
     cancelAnimationFrame(frame.current);
     press.current = null;
     setCarried(null);
   }
-  const carries = (tool: TrayTool) => ({
-    onPointerDown: (e: PointerEvent) => {
-      if (e.button !== 0 || press.current != null) return;
-      const button = e.currentTarget as HTMLElement;
-      button.setPointerCapture(e.pointerId);
-      const { left, top, width } = button.getBoundingClientRect();
-      const { clientX: x, clientY: y } = e;
-      const tip = { dx: x - (left + width / 2), dy: y - top };
-      press.current = { tool, x, y, ...tip, now: { x, y }, carrying: false };
-    },
-    onPointerMove: (e: PointerEvent) => {
-      const p = press.current;
-      if (p?.tool.id !== tool.id) return;
-      p.now = { x: e.clientX, y: e.clientY };
-      const dx = Math.abs(p.now.x - p.x);
-      const dy = Math.abs(p.now.y - p.y);
-      if (p.carrying || Math.hypot(dx, dy) < CARRY_PX) return;
-      // the browser scrolls, but not for a mouse
-      if (scrolls && dx > dy && e.pointerType !== "mouse") {
-        press.current = null;
-        return;
-      }
-      p.carrying = true;
-      follow();
-    },
-    onPointerUp: () => {
-      const p = press.current;
-      if (p?.tool.id !== tool.id) return;
-      if (p.carrying) drop(p);
-      else pick(tool);
-      endPress();
-    },
-    onPointerCancel: endPress,
-  });
-  function drop({ tool, now, dx, dy }: Press) {
+  function drop({ tool, before, now, dx, dy }: Press) {
     const { at, over } = place();
     const brush = brushOf(tool.id);
     if (brush != null && over === "trash") {
-      remove(brush);
+      remove(brush, before);
       return;
     }
     let { id } = tool;
@@ -209,10 +170,11 @@ export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose:
     setTool(tool.id);
     onPick();
   }
-  // the next one is held in its place
-  function remove(brush: Brush) {
-    const next = removeBrush(brush.id, tool);
-    if (tool === brush.id) setTool(next?.id ?? "select");
+  // the next one is held in its place, or the one `before`
+  // it was dragged
+  function remove(brush: Brush, before: Tool) {
+    const next = removeBrush(brush.id, before);
+    setTool(before === brush.id ? (next?.id ?? "select") : before);
   }
   function add(brush: Omit<Brush, "id">, at: number): number {
     menuRef.current?.hidePopover();
@@ -239,15 +201,23 @@ export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose:
           order={order}
           shown
           scrollerRef={scrollerRef}
-          carrying={() => press.current?.carrying === true}
+          onPick={pick}
+          onLift={(p) => {
+            press.current = p;
+            follow();
+          }}
+          onDrop={() => {
+            drop(press.current!);
+            letGo();
+          }}
+          onCancel={letGo}
           button={(t) => {
             const brush = brushOf(t.id);
             return {
-              class: t.id === carried?.tool.id && !copies ? "gone" : "",
+              class: t.id !== carried?.tool.id ? "" : copies ? "copied" : "gone",
               "aria-label": brush
                 ? `${brush.name}. Size ${brush.size}, ${colorName(brush.color)}`
                 : t.name,
-              ...carries(t),
               // from the keyboard, with no press
               onClick: (e) => {
                 if (e.detail === 0) pick(t);
@@ -261,7 +231,7 @@ export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose:
               disabled={carried != null ? !takes : held == null}
               title={trashLabel}
               aria-label={trashLabel}
-              onClick={() => remove(held!)}
+              onClick={() => remove(held!, tool)}
             >
               <Icon>
                 <path class="lid" d="M4 7h16M9 7V4h6v3" />

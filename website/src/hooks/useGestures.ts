@@ -3,6 +3,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { IS_MAC, TYPING } from "../keys";
 import { prefs } from "../prefs";
 import { clamp } from "../math";
+import { keepTouches } from "./keepTouches";
 
 // wheel px to zoom by e, mouse notches hit the cap
 const WHEEL_ZOOM_PX = 100;
@@ -155,19 +156,6 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
       zoomKeyHeld = false;
       hand();
     }
-    // iOS ignores user-select: none for the text loupe
-    // on a tap then a held press, WebKit bug 296492
-    function handleTouchStart(e: TouchEvent) {
-      // without presses a tap still clicks
-      if (latest.current.press == null) return;
-      e.preventDefault();
-      // the prevented touch doesn't blur a focused input
-      (document.activeElement as HTMLElement | null)?.blur();
-    }
-    // iOS swipes the page back even with touch-action: none
-    function handleTouchMove(e: TouchEvent) {
-      e.preventDefault();
-    }
     // no autoscroll
     function handleMouseDown(e: MouseEvent) {
       if (e.button === 1) e.preventDefault();
@@ -249,8 +237,7 @@ export function useGestures(ref: RefObject<HTMLElement | SVGElement>, options: G
     const controller = new AbortController();
     const { signal } = controller;
     element.addEventListener("wheel", handleWheel, { passive: false, signal });
-    element.addEventListener("touchstart", handleTouchStart, { passive: false, signal });
-    element.addEventListener("touchmove", handleTouchMove, { passive: false, signal });
+    keepTouches(element, { signal, when: () => latest.current.press != null });
     element.addEventListener("mousedown", handleMouseDown, { signal });
     element.addEventListener("pointerdown", handlePointerDown, { signal });
     element.addEventListener("pointermove", handlePointerMove, { signal });

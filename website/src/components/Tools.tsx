@@ -7,7 +7,7 @@ import { clamp } from "../math";
 import { BrushControls } from "./BrushControls";
 import { Icon } from "./Icon";
 import { colorName } from "./Swatches";
-import { ToolRack, useRack } from "./ToolRack";
+import { ToolRack } from "./ToolRack";
 
 type SlotTool = "select" | "hand";
 
@@ -137,8 +137,7 @@ export function Tools({
   const [panel, setPanel] = useState<Panel | null>(null);
   // opened from the keyboard
   const [keyed, setKeyed] = useState(false);
-  const { scrolls } = useRack();
-  // the pressed button's tool was held already
+  // the slot's tool was, as it was pressed
   const wasHeld = useRef(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -154,31 +153,13 @@ export function Tools({
     setPanel((open) => (open === "ink" && typeof tool === "number" ? open : null));
   }, [tool]);
 
-  function toggle(p: Panel, e: MouseEvent) {
-    setKeyed(e.detail === 0);
+  function toggle(p: Panel, fromKeys: boolean) {
+    setKeyed(fromKeys);
     setPanel((open) => (open === p ? null : p));
   }
-  // a press picks the tool on the way down, so it
-  // lifts at once; a click on it once held opens `p`.
-  // A finger may be scrolling, so it picks on its click
-  const picks = (id: Tool, p?: Panel) => ({
-    // focus stays put, so a key pressed next
-    // doesn't ring the button; Tab still reaches it
-    onMouseDown: (e: MouseEvent) => e.preventDefault(),
-    onPointerDown: (e: PointerEvent) => {
-      if (e.button !== 0) return;
-      wasHeld.current = tool === id;
-      const scrolling = !isSlot(id) && scrolls && e.pointerType !== "mouse";
-      if (tool !== id && !scrolling) setTool(id);
-    },
-    onClick: (e: MouseEvent) => {
-      // keyboard clicks have no press
-      const held = e.detail === 0 ? tool === id : wasHeld.current;
-      wasHeld.current = false;
-      if (held && p != null) toggle(p, e);
-      else if (tool !== id) setTool(id);
-    },
-  });
+  // focus stays put, so a key pressed next doesn't ring
+  // the button; Tab still reaches it
+  const onMouseDown = (e: MouseEvent) => e.preventDefault();
   const heldTool = () => scrollerRef.current?.querySelector<HTMLElement>(".tool.on") ?? null;
   const close = () => setPanel(null);
   // the bar fades out with the last one's
@@ -189,14 +170,23 @@ export function Tools({
   function toolButton(t: TrayTool, i: number) {
     const on = tool === t.id;
     const brush = brushOf(t.id);
+    const presses = {
+      onMouseDown,
+      // from the keyboard, with no press
+      onClick: (e: MouseEvent) => {
+        if (e.detail !== 0) return;
+        if (on && brush != null) toggle("ink", true);
+        else setTool(t.id);
+      },
+    };
     if (brush == null) {
       const keys = i < 9 ? `${i + 1} or E` : "E";
       const title = `${t.name} (${keys}): drag over strokes to erase them`;
-      return { ...picks(t.id), title, "aria-label": title };
+      return { ...presses, title, "aria-label": title };
     }
     const title = i < 9 ? `${t.name} (${i + 1})` : t.name;
     return {
-      ...picks(t.id, "ink"),
+      ...presses,
       title: on ? `${title}. Click again for size and color` : title,
       "aria-label": `${title}. Size ${brush.size}, ${colorName(brush.color)}`,
       "aria-expanded": on ? panel === "ink" : undefined,
@@ -236,7 +226,20 @@ export function Tools({
         <button
           ref={slotRef}
           class={`slot${slotOn ? " on" : ""}`}
-          {...picks(slot.value, "slot")}
+          onMouseDown={onMouseDown}
+          // a press picks it on the way down, and a click
+          // on it once held opens the menu
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            wasHeld.current = slotOn;
+            setTool(slot.value);
+          }}
+          onClick={(e) => {
+            // keyboard clicks have no press
+            const fromKeys = e.detail === 0;
+            if (fromKeys ? slotOn : wasHeld.current) toggle("slot", fromKeys);
+            else setTool(slot.value);
+          }}
           title={slotOn ? `${title}. Click again for more tools` : title}
           aria-label={title}
           aria-pressed={slotOn}
@@ -251,6 +254,11 @@ export function Tools({
           shown={!settingsOpen}
           scrollerRef={scrollerRef}
           button={toolButton}
+          onPick={(t) => setTool(t.id)}
+          // the eraser has no size or color
+          onTap={(t, held) => {
+            if (held && t.id !== "eraser") toggle("ink", false);
+          }}
         />
         <button
           class="settings-toggle"

@@ -65,6 +65,10 @@ body:has(#brush-settings[open]) #tray-wrap > .tray {
   --up: var(--held);
   translate: 0 calc(var(--shut) * (var(--held) - 20px) - var(--out) * var(--rise));
 }
+/* its copy is carried and held instead */
+.tray-stand .tool.copied {
+  --up: 0px;
+}
 /* its place stays open while it's carried */
 .tray-stand .tool.gone {
   opacity: 0;

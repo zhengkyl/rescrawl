@@ -619,12 +619,9 @@ button:not(:disabled, .tool):active,
   background: none;
   line-height: 0;
   pointer-events: auto;
-  /* no scrolling from a drag that starts on a tool */
+  /* ToolRack.tsx scrolls them */
   touch-action: none;
   transition: top 0.18s ease-out;
-}
-.scrolls .tool {
-  touch-action: pan-x;
 }
 @media (hover: hover) {
   #tray-wrap .tool:not(.on):hover {
