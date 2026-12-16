@@ -19,11 +19,13 @@ import {
   inkBounds,
   type Timeline,
 } from "../exportSvg";
+import { useNarrow } from "../hooks/useNarrow";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { savedSignal } from "../storage";
 import type { Stroke } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { Segmented, Slider, Switch } from "./Controls";
+import { Dialog } from "./Drawer";
 import { CopyButton, type Format, FormatMenu, Size } from "./ExportControls";
 import { CanvasFrame, highlight, Preview, SvgFrame, VideoFrame } from "./ExportPreview";
 import { ExportTimeline, PhaseFields, type PhaseName } from "./ExportTimeline";
@@ -92,7 +94,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const { selected } = useApp();
   const store = useStrokes();
   const all = store.strokes.value;
-  const ref = useRef<HTMLDialogElement>(null);
+  const narrow = useNarrow();
   const panelRef = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<Settings>) => (settings.value = { ...settings.value, ...patch });
   const { format, speed, delay, hold, reset, maxPause, ghost, method } = settings.value;
@@ -208,16 +210,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const pngBytes = usePngBytes(format === "png" ? frames : null);
   const { encoded, error, progress } = useEncoded(moving ? frames : null, format, fps, loop);
 
-  // before paint, the content is already gone
+  // before paint
   useLayoutEffect(() => {
-    const dialog = ref.current!;
-    if (open) {
-      // export the selection when there is one
-      setScope(selected.length > 0 ? "selected" : "all");
-      setTab(animated ? "timing" : "image");
-    }
-    if (open && !dialog.open) dialog.showModal();
-    else if (!open && dialog.open) dialog.close();
+    if (!open) return;
+    // export the selection when there is one
+    setScope(selected.length > 0 ? "selected" : "all");
+    setTab(animated ? "timing" : "image");
   }, [open]);
 
   useEffect(() => {
@@ -270,9 +268,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     return frames && <CanvasFrame frames={frames} elapsed={clock.elapsed} />;
   }
 
-  // one in the top bar on a phone, one in the panel's
-  // bar elsewhere; style.css shows one
-  const close = () => (
+  // a drawer has its handle
+  const close = !narrow && (
     <button class="close ghost" onClick={onClose} aria-label="Close">
       <Icon>
         <path d="M6 6l12 12M18 6 6 18" />
@@ -294,21 +291,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   );
 
   return (
-    <dialog
-      id="export-dialog"
-      aria-label="Export"
-      ref={ref}
-      onClose={onClose}
-      // the backdrop
-      onClick={(e) => {
-        if (e.target === ref.current) onClose();
-      }}
-    >
+    <Dialog id="export-dialog" title="Export" open={open} onClose={onClose}>
       {ink && (
         <div class="export-content">
           <div class="export-format">
             <FormatMenu value={format} onPick={(next) => set({ format: next })} />
-            {close()}
             {(svg || moving) && (
               <>
                 <span aria-hidden="true">Animation</span>
@@ -355,7 +342,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       if (next !== page) blotTransition(button, () => setPage(next));
                     }}
                   />
-                  {close()}
+                  {close}
                 </Preview>
                 {playback?.timeline && (
                   <ExportTimeline
@@ -375,7 +362,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                   {codeToggle}
                   <div class="end">
                     <CopyButton text={exported.svg} />
-                    {close()}
+                    {close}
                   </div>
                 </div>
                 <pre>
@@ -644,7 +631,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           </div>
         </div>
       )}
-    </dialog>
+    </Dialog>
   );
 }
 

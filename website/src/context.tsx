@@ -3,9 +3,10 @@ import { createContext } from "preact";
 import type { MutableRef } from "preact/hooks";
 import { useContext } from "preact/hooks";
 import type { useCanvasView } from "./hooks/useCanvasView";
-import type { Brush, Stroke } from "./stroke";
+import type { Stroke } from "./stroke";
 
-export type Tool = Brush | "select" | "eraser" | "hand";
+// a number is a brush's id
+export type Tool = number | "select" | "eraser" | "hand";
 
 // editing the one selected stroke's nodes
 // `nodes`: the picked ones
@@ -14,7 +15,8 @@ export type NodeEdit = { nodes: number[]; segment: { k: number; u: number } | nu
 
 type AppContextValue = {
   view: ReturnType<typeof useCanvasView>;
-  sizePreview: Signal<Brush | null>;
+  // the brush, by id, whose size the canvas shows
+  sizePreview: Signal<number | null>;
   tool: Tool;
   setTool: (tool: Tool) => void;
   // indices into strokes

@@ -1,156 +1,18 @@
+import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { brushOf, lastBrush, tray, type TrayTool } from "../brushes";
 import { type Tool, useApp } from "../context";
-import type { Brush } from "../stroke";
-import { BrushControls, brushes, screenSize } from "./Brushes";
+import { clamp } from "../math";
+import { BrushControls } from "./BrushControls";
 import { Icon } from "./Icon";
 import { colorName } from "./Swatches";
-import { clamp } from "../math";
-
-// room for the nib's keyline, iOS Safari clips overflow
-// style.css lifts include it
-const HEADROOM = 6;
-const ART_HEIGHT = 120 + HEADROOM;
-
-// filled in order; the keyline is each part
-// again, wider, in the tray's color, so the
-// nib stands clear of the ink dot behind it
-type Part = { d: string; fill: string };
-
-function Art({
-  width,
-  parts,
-  children,
-}: {
-  width: number;
-  parts: Part[];
-  children?: ComponentChildren;
-}) {
-  return (
-    <svg
-      viewBox={`0 ${-HEADROOM} ${width} ${ART_HEIGHT}`}
-      width={width}
-      height={ART_HEIGHT}
-      aria-hidden="true"
-    >
-      <g class="keyline">
-        {parts.map((p) => (
-          <path key={p.d} d={p.d} />
-        ))}
-      </g>
-      <g class="parts">
-        {parts.map((p) => (
-          <path key={p.d} d={p.d} fill={p.fill} />
-        ))}
-      </g>
-      {children}
-    </svg>
-  );
-}
-
-const METAL = "#b3b8be";
-const GRIP = "#8d939a";
-const BAND = "#c9cdd2";
-// a flat shadow down the right side
-const FACET = "#000";
-const FACET_OPACITY = 0.12;
-
-// the art doesn't change with size; the ink dot shows it
-function PenArt({ color }: { color: string }) {
-  return (
-    <Art
-      width={40}
-      parts={[
-        { d: "M18.8 1.2a1.2 1.2 0 0 1 2.4 0V9h-2.4z", fill: color },
-        { d: "M18.2 8h3.6l.7 6.5h-5z", fill: METAL },
-        { d: "M17.3 14h5.4L28 29H12z", fill: GRIP },
-        { d: "M12 29h16v3H12z", fill: BAND },
-        { d: "M12 32h16v88H12z", fill: color },
-      ]}
-    >
-      <path d="M21 14h1.7L28 29h-4zM23 32h5v88h-5z" fill={FACET} opacity={FACET_OPACITY} />
-    </Art>
-  );
-}
-
-const HAIR =
-  "M14 24C13.2 20 12.8 17 13 13.5C13.4 8 18.6 2.5 20 0C21.4 2.5 26.6 8 27 13.5C27.2 17 26.8 20 26 24Z";
-// dry hair below the dipped tip
-const HAIR_DRY = "#a89f92";
-
-function BrushArt({ color }: { color: string }) {
-  const id = useId();
-  return (
-    <Art
-      width={40}
-      parts={[
-        { d: HAIR, fill: `url(#${id})` },
-        { d: "M14 23h12v13.5H14z", fill: METAL },
-        { d: "M14 36h12c1 8 2 16 2 24l-1.5 60h-13L12 60c0-8 1-16 2-24z", fill: color },
-      ]}
-    >
-      <defs>
-        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0.55" stop-color={color} />
-          <stop offset="0.55" stop-color={HAIR_DRY} />
-        </linearGradient>
-      </defs>
-      <path d="M14 27h12M14 32.5h12" stroke="#000" stroke-opacity="0.18" />
-      <path d="M22.5 36H26c1 8 2 16 2 24l-1.5 60h-3.5z" fill={FACET} opacity={FACET_OPACITY} />
-    </Art>
-  );
-}
-
-function EraserArt() {
-  return (
-    <Art
-      width={56}
-      parts={[
-        { d: "M10 30V8q0-6 6-6h24q6 0 6 6v22z", fill: "#f4f4f2" },
-        { d: "M8 28h40v92H8z", fill: GRIP },
-      ]}
-    >
-      <path d="M8 33h40" stroke={BAND} stroke-width="1.5" />
-      <path d="M38 2.3q8 0 8 5.7V30h-8zM40 28h8v92h-8z" fill={FACET} opacity={FACET_OPACITY / 2} />
-    </Art>
-  );
-}
-
-// the chip's top sits this far above the tip
-// whatever its size, so a bigger one grows down
-// behind the tool and the tray
-const DOT_RISE = 14;
-const CHIP_MIN = 20;
-// the chip's rim around a big dot
-const CHIP_RIM = 3;
-
-// the size as drawn at this zoom, in the tool's color
-// part of the held tool's button, so a press on
-// it is a press on the tool
-function InkDot({ brush }: { brush: Brush }) {
-  const { view } = useApp();
-  const size = screenSize(brush, view.zoom.value);
-  const chip = Math.max(CHIP_MIN, size + 2 * CHIP_RIM);
-  return (
-    <span
-      class="ink-dot"
-      style={{ width: chip, height: chip, top: HEADROOM - DOT_RISE, marginLeft: -chip / 2 }}
-    >
-      <span style={{ width: size, height: size, background: brushes.value[brush].color }} />
-    </span>
-  );
-}
-
-const TOOLS: { id: Brush | "eraser"; title: string }[] = [
-  { id: "pen", title: "Pen (P): draws centerlines" },
-  { id: "brush", title: "Brush (B): draws smooth outlines" },
-  { id: "eraser", title: "Eraser (E): drag over strokes to erase them" },
-];
+import { ToolRack, useRack } from "./ToolRack";
 
 type SlotTool = "select" | "hand";
 
 // icon tools share one button, showing the last used
-const SLOT: Record<
+export const SLOT: Record<
   SlotTool,
   { name: string; key: string; title: string; icon: ComponentChildren }
 > = {
@@ -170,24 +32,33 @@ const SLOT: Record<
   },
 };
 const SLOT_TOOLS = Object.keys(SLOT) as SlotTool[];
-const isSlot = (tool: Tool): tool is SlotTool => tool in SLOT;
+export const isSlot = (tool: Tool): tool is SlotTool => tool in SLOT;
+export const slot = signal<SlotTool>("select");
 
-// px to the screen's edges, and from what it sits above
+// brush settings turns it into an X
+export const SLIDERS = (
+  <>
+    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+    <circle cx="15" cy="7" r="2" />
+    <circle cx="9" cy="17" r="2" />
+  </>
+);
+
+// px to the screen's edges, and from the button, clear of
+// the tools' tips
 const EDGE = 8;
-const GAP = 8;
+const GAP = 18;
 
 type Panel = "ink" | "slot";
 
-// Shown above `anchor`, and above the held tool and its
-// dot. Manual, since a press on the held tool, which
-// isn't its popovertarget, toggles it: an auto popover
-// would close on that press, then reopen.
+// The other icon tools, over the button they share.
+// Manual, since a press on the button while its tool is
+// held, which isn't its popovertarget, toggles it: an
+// auto popover would close on that press, then reopen.
 // Closes on a press elsewhere, before a stroke starts,
 // and on Escape, back to the anchor
-function TrayPopover({
+function SlotMenu({
   id,
-  kind,
-  label,
   open,
   focus,
   anchor,
@@ -195,9 +66,6 @@ function TrayPopover({
   children,
 }: {
   id: string;
-  // a class, for its size
-  kind: string;
-  label: string;
   open: boolean;
   // opened from the keyboard
   focus: boolean;
@@ -220,18 +88,12 @@ function TrayPopover({
       const a = anchor();
       if (a == null) return;
       const r = a.getBoundingClientRect();
-      let top = r.top;
-      for (const el of document.querySelectorAll("#tray .tool.on, #tray .ink-dot")) {
-        top = Math.min(top, el.getBoundingClientRect().top);
-      }
-      const bottom = top - GAP;
-      menu.style.maxHeight = `min(${bottom - EDGE}px, var(--max-height, 100dvh))`;
       const left = r.left + r.width / 2 - menu.offsetWidth / 2;
       menu.style.left = `${clamp(left, EDGE, Math.max(EDGE, innerWidth - menu.offsetWidth - EDGE))}px`;
-      menu.style.top = `${Math.max(EDGE, bottom - menu.offsetHeight)}px`;
+      menu.style.top = `${r.top - GAP - menu.offsetHeight}px`;
     };
     place();
-    if (focus) menu.querySelector<HTMLElement>("input, button")?.focus();
+    if (focus) menu.querySelector<HTMLElement>("button")?.focus();
     const dismiss = (e: PointerEvent) => {
       const target = e.target as Node;
       if (menu.contains(target) || anchor()?.contains(target)) return;
@@ -254,36 +116,42 @@ function TrayPopover({
     };
   }, [open]);
   return (
-    <div
-      id={id}
-      class={`tray-menu ${kind}`}
-      popover="manual"
-      role="dialog"
-      aria-label={label}
-      ref={ref}
-    >
+    <div id={id} class="tray-menu" popover="manual" role="dialog" aria-label="Tools" ref={ref}>
       {open && children}
     </div>
   );
 }
 
-export function Tools({ onEdit }: { onEdit: () => void }) {
-  const { tool, setTool } = useApp();
+// `settingsOpen`: its tray is in this one's place
+// `children`: a drawer under the tray, on a phone
+export function Tools({
+  settingsOpen,
+  onSettings,
+  children,
+}: {
+  settingsOpen: boolean;
+  onSettings: () => void;
+  children?: ComponentChildren;
+}) {
+  const { tool, setTool, closingPress } = useApp();
   const [panel, setPanel] = useState<Panel | null>(null);
   // opened from the keyboard
   const [keyed, setKeyed] = useState(false);
-  const [slot, setSlot] = useState<SlotTool>(isSlot(tool) ? tool : "select");
+  const { scrolls } = useRack();
   // the pressed button's tool was held already
   const wasHeld = useRef(false);
-  const trayRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLButtonElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const inkId = useId();
   const slotId = useId();
 
   useEffect(() => {
-    if (isSlot(tool)) setSlot(tool);
-    // a panel is about the tool in hand
-    setPanel(null);
+    if (isSlot(tool)) slot.value = tool;
+    // a panel is about the tool in hand, but the size and
+    // color bar stays for the next brush
+    setPanel((open) => (open === "ink" && typeof tool === "number" ? open : null));
   }, [tool]);
 
   function toggle(p: Panel, e: MouseEvent) {
@@ -291,7 +159,8 @@ export function Tools({ onEdit }: { onEdit: () => void }) {
     setPanel((open) => (open === p ? null : p));
   }
   // a press picks the tool on the way down, so it
-  // lifts at once; a click on it once held opens `p`
+  // lifts at once; a click on it once held opens `p`.
+  // A finger may be scrolling, so it picks on its click
   const picks = (id: Tool, p?: Panel) => ({
     // focus stays put, so a key pressed next
     // doesn't ring the button; Tab still reaches it
@@ -299,94 +168,111 @@ export function Tools({ onEdit }: { onEdit: () => void }) {
     onPointerDown: (e: PointerEvent) => {
       if (e.button !== 0) return;
       wasHeld.current = tool === id;
-      if (tool !== id) setTool(id);
+      const scrolling = !isSlot(id) && scrolls && e.pointerType !== "mouse";
+      if (tool !== id && !scrolling) setTool(id);
     },
     onClick: (e: MouseEvent) => {
       // keyboard clicks have no press
       const held = e.detail === 0 ? tool === id : wasHeld.current;
       wasHeld.current = false;
       if (held && p != null) toggle(p, e);
-      else if (e.detail === 0) setTool(id);
+      else if (tool !== id) setTool(id);
     },
   });
-  const heldTool = () => trayRef.current?.querySelector<HTMLElement>(".tool.on") ?? null;
+  const heldTool = () => scrollerRef.current?.querySelector<HTMLElement>(".tool.on") ?? null;
   const close = () => setPanel(null);
-  const sized = tool === "pen" || tool === "brush" ? tool : null;
-  const slotOn = tool === slot;
+  // the bar fades out with the last one's
+  const ink = brushOf(tool) ?? lastBrush();
+  const { title, icon } = SLOT[slot.value];
+  const slotOn = tool === slot.value;
+
+  function toolButton(t: TrayTool, i: number) {
+    const on = tool === t.id;
+    const brush = brushOf(t.id);
+    if (brush == null) {
+      const keys = i < 9 ? `${i + 1} or E` : "E";
+      const title = `${t.name} (${keys}): drag over strokes to erase them`;
+      return { ...picks(t.id), title, "aria-label": title };
+    }
+    const title = i < 9 ? `${t.name} (${i + 1})` : t.name;
+    return {
+      ...picks(t.id, "ink"),
+      title: on ? `${title}. Click again for size and color` : title,
+      "aria-label": `${title}. Size ${brush.size}, ${colorName(brush.color)}`,
+      "aria-expanded": on ? panel === "ink" : undefined,
+      "aria-controls": on ? inkId : undefined,
+    };
+  }
+
+  // a press on the drawing closes the bar, before a
+  // stroke starts
+  const inkOpen = panel === "ink";
+  useLayoutEffect(() => {
+    if (!inkOpen) return;
+    const bar = barRef.current!;
+    if (keyed) bar.querySelector("input")!.focus();
+    const dismiss = (e: PointerEvent) => {
+      if (wrapRef.current!.contains(e.target as Node)) return;
+      setPanel(null);
+      closingPress.current = e;
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (bar.contains(document.activeElement)) heldTool()?.focus();
+      setPanel(null);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [inkOpen]);
 
   return (
-    <div id="tray-wrap">
-      <div id="dock">
-        <div id="tray" ref={trayRef}>
-          <button
-            ref={slotRef}
-            class={`slot${slotOn ? " on" : ""}`}
-            {...picks(slot, "slot")}
-            title={slotOn ? `${SLOT[slot].title}. Click again for more tools` : SLOT[slot].title}
-            aria-label={SLOT[slot].title}
-            aria-pressed={slotOn}
-            aria-expanded={panel === "slot"}
-            aria-controls={slotId}
-          >
-            <Icon>{SLOT[slot].icon}</Icon>
-          </button>
-          <span class="tray-sep" />
-          {TOOLS.map(({ id, title }) => {
-            const on = tool === id;
-            if (id === "eraser") {
-              return (
-                <button
-                  key={id}
-                  class={`tool${on ? " on" : ""}`}
-                  {...picks(id)}
-                  title={title}
-                  aria-label={title}
-                  aria-pressed={on}
-                >
-                  <EraserArt />
-                </button>
-              );
-            }
-            const { size, color } = brushes.value[id];
-            return (
-              <button
-                key={id}
-                class={`tool${on ? " on" : ""}`}
-                {...picks(id, "ink")}
-                title={on ? `${title}. Click again for size and color` : title}
-                aria-label={`${title}. Size ${size}, ${colorName(color)}`}
-                aria-pressed={on}
-                aria-expanded={on ? panel === "ink" : undefined}
-                aria-controls={on ? inkId : undefined}
-              >
-                {on && <InkDot brush={id} />}
-                {id === "pen" ? <PenArt color={color} /> : <BrushArt color={color} />}
-              </button>
-            );
-          })}
-        </div>
+    <div id="tray-wrap" ref={wrapRef}>
+      <div class="tray">
         <button
-          id="settings-toggle"
-          disabled={sized == null}
-          title={sized != null ? "Edit brush" : "Pick the pen or brush to edit it"}
-          aria-label="Edit brush"
+          ref={slotRef}
+          class={`slot${slotOn ? " on" : ""}`}
+          {...picks(slot.value, "slot")}
+          title={slotOn ? `${title}. Click again for more tools` : title}
+          aria-label={title}
+          aria-pressed={slotOn}
+          aria-expanded={panel === "slot"}
+          aria-controls={slotId}
+        >
+          <Icon>{icon}</Icon>
+        </button>
+        <span class="tray-sep" />
+        <ToolRack
+          order={tray.value.tools}
+          shown={!settingsOpen}
+          scrollerRef={scrollerRef}
+          button={toolButton}
+        />
+        <button
+          class="settings-toggle"
+          title="Brush settings"
+          aria-label="Brush settings"
           onClick={() => {
             close();
-            onEdit();
+            onSettings();
           }}
         >
-          <Icon>
-            <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-            <circle cx="15" cy="7" r="2" />
-            <circle cx="9" cy="17" r="2" />
-          </Icon>
+          <Icon>{SLIDERS}</Icon>
         </button>
       </div>
-      <div id="tray-foot" />
-      <TrayPopover
+      {ink != null && (
+        <div id={inkId} class={`tray-bar${inkOpen ? " open" : ""}`} ref={barRef}>
+          <BrushControls brush={ink} />
+        </div>
+      )}
+      {children}
+      <div class="tray-foot" />
+      <SlotMenu
         id={slotId}
-        kind="tools"
-        label="Tools"
         open={panel === "slot"}
         focus={keyed}
         anchor={() => slotRef.current}
@@ -411,18 +297,7 @@ export function Tools({ onEdit }: { onEdit: () => void }) {
             </button>
           ))}
         </div>
-      </TrayPopover>
-      <TrayPopover
-        id={inkId}
-        kind="ink"
-        label="Size and color"
-        open={panel === "ink" && sized != null}
-        focus={keyed}
-        anchor={heldTool}
-        onClose={close}
-      >
-        {sized != null && <BrushControls brush={sized} />}
-      </TrayPopover>
+      </SlotMenu>
     </div>
   );
 }

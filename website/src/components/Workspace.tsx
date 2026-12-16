@@ -1,14 +1,16 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { brushOf, lastBrush, stepSize, tray } from "../brushes";
 import { AppContext, type NodeEdit, type Tool } from "../context";
 import { moveNodes, moveStrokes, remove } from "../edit";
 import { useCanvasView } from "../hooks/useCanvasView";
+import { useNarrow } from "../hooks/useNarrow";
 import { letterOf, TYPING } from "../keys";
-import type { Brush, Stroke } from "../stroke";
+import type { Stroke } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { Actions } from "./Actions";
-import { BrushEditor } from "./BrushEditor";
-import { previewSize, stepSize } from "./Brushes";
+import { previewSize } from "./BrushControls";
+import { BrushSettings } from "./BrushSettings";
 import { Canvas } from "./Canvas";
 import { ExportDialog } from "./ExportDialog";
 import { Selection } from "./Selection";
@@ -25,14 +27,16 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
-// picked by their letter, without modifiers
-const TOOL_KEYS: Record<string, Tool> = {
-  v: "select",
-  h: "hand",
-  p: "pen",
-  b: "brush",
-  e: "eraser",
-};
+// without modifiers, as are 1 to 9 for the tray's
+const TOOL_KEYS: Record<string, Tool> = { v: "select", h: "hand", e: "eraser" };
+// by where they are on the keyboard, as some layouts take
+// Shift for digits
+const digitOf = (e: KeyboardEvent) => /^Digit([1-9])$/.exec(e.code)?.[1];
+const keyOf = (e: KeyboardEvent) => digitOf(e) ?? letterOf(e);
+function toolOf(e: KeyboardEvent): Tool | undefined {
+  const digit = digitOf(e);
+  return digit == null ? TOOL_KEYS[letterOf(e)] : tray.value.tools[+digit - 1]?.id;
+}
 // each zoom in or out key press
 const ZOOM_STEP = 1.5;
 
@@ -43,12 +47,13 @@ type Spring = { key: string; back: Tool; used: boolean };
 export function Workspace() {
   const store = useStrokes();
   const view = useCanvasView();
-  const sizePreview = useSignal<Brush | null>(null);
+  const narrow = useNarrow();
+  const sizePreview = useSignal<number | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [brushSettingsOpen, setBrushSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const spring = useRef<Spring | null>(null);
-  const [tool, setToolState] = useState<Tool>("brush");
+  const [tool, setToolState] = useState<Tool>(() => lastBrush()?.id ?? "select");
   const [selected, setSelectedState] = useState<number[]>([]);
   const nodeEdit = useSignal<NodeEdit | null>(null);
   const closingPress = useRef<PointerEvent | null>(null);
@@ -59,6 +64,7 @@ export function Workspace() {
   // the hand only looks, so the selection stays
   function setTool(next: Tool) {
     setToolState(next);
+    if (typeof next === "number") tray.value = { ...tray.value, held: next };
     if (next !== "select" && next !== "hand") setSelected([]);
   }
   // for the one selected stroke
@@ -106,11 +112,12 @@ export function Workspace() {
     store.replace(all.map((s, j) => (j === i ? edited : s)));
   }
 
-  // [ and ] size the pen or brush in hand
+  // [ and ] size the brush in hand
   function sizeKey(dir: 1 | -1) {
-    if (tool !== "pen" && tool !== "brush") return;
-    stepSize(tool, dir);
-    previewSize(sizePreview, tool);
+    const brush = brushOf(tool);
+    if (brush == null) return;
+    stepSize(brush, dir);
+    previewSize(sizePreview, brush.id);
   }
   // about the middle of the canvas
   function zoomBy(factor: number) {
@@ -175,10 +182,10 @@ export function Workspace() {
       setShortcutsOpen(true);
       return;
     }
-    const next = plain && !e.shiftKey ? TOOL_KEYS[letterOf(e)] : undefined;
+    const next = plain && !e.shiftKey ? toolOf(e) : undefined;
     if (next != null) {
       if (!e.repeat && next !== tool) {
-        spring.current = { key: letterOf(e), back: tool, used: false };
+        spring.current = { key: keyOf(e), back: tool, used: false };
         setTool(next);
       }
       return;
@@ -229,7 +236,7 @@ export function Workspace() {
   }
   function onKeyUp(e: KeyboardEvent) {
     const s = spring.current;
-    if (s == null || letterOf(e) !== s.key) return;
+    if (s == null || keyOf(e) !== s.key) return;
     spring.current = null;
     if (s.used) setTool(s.back);
   }
@@ -278,12 +285,12 @@ export function Workspace() {
       <div id="canvas-wrapper">
         <Actions onExport={() => setExportOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
         <Canvas />
-        <Tools onEdit={() => setEditorOpen(true)} />
-        <Selection />
+        <Tools settingsOpen={brushSettingsOpen} onSettings={() => setBrushSettingsOpen(true)}>
+          {narrow && <Selection />}
+        </Tools>
+        {!narrow && <Selection />}
         <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
-        {(tool === "pen" || tool === "brush") && (
-          <BrushEditor tool={tool} open={editorOpen} onClose={() => setEditorOpen(false)} />
-        )}
+        <BrushSettings open={brushSettingsOpen} onClose={() => setBrushSettingsOpen(false)} />
         <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       </div>
     </AppContext.Provider>

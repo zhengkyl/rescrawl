@@ -1,4 +1,4 @@
-import { type Brush, BRUSH_DEFAULTS } from "./stroke.ts";
+import { type Preset, PRESET_LOOKS } from "./stroke.ts";
 
 export type Point = { x: number; y: number; t: number; p?: number };
 
@@ -6,7 +6,7 @@ export type Point = { x: number; y: number; t: number; p?: number };
 export type Recording = {
   points: Point[];
   zoom: number;
-  brush: Brush;
+  brush: Preset; // what its brush started as
   size: number;
   color: string;
   // missing when unknown
@@ -174,7 +174,7 @@ function readNodes(line: string, start: number, fail: (why: string) => never): E
 }
 
 export function readRecordings(text: string): Recording[] {
-  const style: Style = { brush: "pen", ...BRUSH_DEFAULTS.pen, zoom: 1 };
+  const style: Style = { brush: "pen", ...PRESET_LOOKS.pen, zoom: 1 };
   const strokes: Recording[] = [];
   let knobs: Recording["knobs"];
   let first = true;

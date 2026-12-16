@@ -1,0 +1,192 @@
+/* --above: room for the toast, which a phone on its side
+   doesn't have */
+#brush-settings {
+  --above: 64px;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  #brush-settings {
+    --above: 8px;
+  }
+}
+
+/* On a wide screen the dialog is as big as the screen:
+   the settings in the middle, and its tray at the
+   bottom, where the page's is. */
+#brush-settings:not(.drawer) {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: none;
+  /* the strip under the tray, for the home indicator */
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+  padding: var(--above) 0 calc(var(--tall) + 16px + var(--inset-bottom));
+  overflow: hidden;
+  background: none;
+  color: var(--ink);
+}
+#brush-settings:not(.drawer)[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#brush-settings::backdrop {
+  background: rgba(0, 0, 0, 0.3);
+}
+#brush-settings:not(.drawer) .tray-stand {
+  position: absolute;
+  inset: auto 0 0;
+  width: fit-content;
+  margin: 0 auto;
+}
+#brush-settings:not(.drawer) .dialog-body {
+  /* a carried tool goes behind it */
+  position: relative;
+  width: min(1100px, 94vw);
+  max-height: 760px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--surface);
+  opacity: var(--out);
+  translate: 0 calc(var(--shut) * 40px);
+}
+
+.brush-settings {
+  height: 100%;
+  display: grid;
+  grid-template: "tabs pad" auto "knobs pad" minmax(0, 1fr) / 280px minmax(0, 1fr);
+}
+.brush-settings .tabs {
+  grid-area: tabs;
+  padding: 12px 12px 0;
+}
+.brush-settings .knobs {
+  grid-area: knobs;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.brush-settings section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.brush-settings h2 {
+  font-size: var(--font-md);
+  font-weight: 600;
+}
+.brush-settings .badge {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  color: var(--muted);
+  font-size: var(--font-sm);
+  font-weight: normal;
+}
+.brush-settings .field input {
+  font-weight: 600;
+}
+
+.brush-settings .pad {
+  grid-area: pad;
+  position: relative;
+  min-height: 0;
+  background: #fff;
+}
+#brush-pad {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+/* over the pad; presses between the buttons draw */
+.pad-bar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.pad-bar button {
+  pointer-events: auto;
+}
+.pad-bar .close {
+  width: var(--control);
+  padding: 0;
+}
+/* the size and the colors over the pad's bottom */
+.pad-ink {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.pad-ink .ink-bar {
+  pointer-events: auto;
+}
+#brush-pad > * {
+  pointer-events: none;
+}
+#brush-pad text {
+  fill: var(--muted);
+}
+/* useGestures sets data-hand */
+#brush-pad[data-hand="grab"] {
+  cursor: grab;
+}
+#brush-pad[data-hand="grabbing"] {
+  cursor: grabbing;
+}
+#brush-pad[data-hand="zoom"] {
+  cursor: zoom-in;
+}
+
+/* A drawer: the pad and the settings scroll under the
+   tabs. */
+#brush-settings.drawer .dialog-body {
+  height: min(560px, 100dvh - var(--tall) - var(--above));
+  border-radius: 0;
+}
+@media (max-width: 700px) {
+  .brush-settings {
+    flex: 1;
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .brush-settings .tabs {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 0 12px 8px;
+    background: var(--surface);
+  }
+  .brush-settings .pad {
+    height: 256px;
+    display: flex;
+    flex-direction: column;
+  }
+  #brush-pad {
+    flex: 1;
+    min-height: 0;
+  }
+  /* under the drawing, which is too small to cover */
+  .pad-ink {
+    position: static;
+    padding: 0 8px 8px;
+  }
+}

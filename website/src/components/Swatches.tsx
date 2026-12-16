@@ -56,8 +56,16 @@ function onArrow(e: KeyboardEvent) {
   next.click();
 }
 
-export function Swatches({ label, value, onPick, onClear }: Choice & { label: string }) {
-  const recents = recent.value.colors.slice(0, ROW - (onClear ? 2 : 1));
+// `recents`: how many custom colors, by default what
+// fills the row
+export function Swatches({
+  label,
+  value,
+  onPick,
+  onClear,
+  recents: count = ROW - (onClear ? 2 : 1),
+}: Choice & { label: string; recents?: number }) {
+  const recents = recent.value.colors.slice(0, count);
   const custom = value != null && !COLORS.some((c) => c.hex === value) && !recents.includes(value);
   // one tab stop: the picked radio, else the first
   const radio = (color: string | null, first = false) => ({

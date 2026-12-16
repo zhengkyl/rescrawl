@@ -3,6 +3,7 @@ import { useLayoutEffect, useState } from "preact/hooks";
 import { useApp } from "../context";
 import { EDIT_LAYERS, INPUT_LAYERS, LAYER_GROUPS, LAYERS, MAX_PAUSE, scrub } from "../debug";
 import { remove, setCorner, split, straighten } from "../edit";
+import { useNarrow } from "../hooks/useNarrow";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { prefs } from "../prefs";
 import { hasInput, inputOf } from "../recentInput";
@@ -10,6 +11,7 @@ import { writeRecordings } from "../recording";
 import type { Stroke } from "../stroke";
 import { pauseOffsets, strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
+import { TrayDrawer } from "./Drawer";
 import { Timeline } from "./Timeline";
 
 // undefined where they differ
@@ -194,7 +196,8 @@ function LayerToggles({ strokes, editing }: { strokes: Stroke[]; editing: boolea
 }
 
 export function Selection() {
-  const { selected, deleteSelected, nodeEdit } = useApp();
+  const { selected, setSelected, deleteSelected, nodeEdit } = useApp();
+  const narrow = useNarrow();
   const store = useStrokes();
   const all = store.strokes.value;
   const strokes = selected.map((i) => all[i]);
@@ -218,7 +221,13 @@ export function Selection() {
     scrub.value = on && t < duration.value ? t : null;
   });
 
-  if (selected.length === 0) return null;
+  const drawer = {
+    id: "selection",
+    label: "Selection",
+    open: selected.length > 0,
+    onClose: () => setSelected([]),
+  };
+  if (selected.length === 0) return narrow ? <TrayDrawer {...drawer}>{null}</TrayDrawer> : null;
   const debug = prefs.value.debug;
   const editing = nodeEdit.value != null;
   let summary = "";
@@ -244,8 +253,8 @@ export function Selection() {
   const colors = [...new Set(strokes.map((s) => s.color))];
   const slices = colors.map((c, k) => `${c} 0 ${((k + 1) * 360) / colors.length}deg`);
 
-  return (
-    <div id="selection">
+  const content = (
+    <>
       <h2>{strokes.length === 1 ? "1 stroke" : `${strokes.length} strokes`}</h2>
       <div class="edit">
         <label class="field" title="Size of the selected strokes">
@@ -290,6 +299,8 @@ export function Selection() {
         Delete
       </button>
       {import.meta.env.DEV && <SaveSample key={selected.join(",")} strokes={strokes} />}
-    </div>
+    </>
   );
+  if (narrow) return <TrayDrawer {...drawer}>{content}</TrayDrawer>;
+  return <div id="selection">{content}</div>;
 }

@@ -1,7 +1,8 @@
 import { render } from "preact";
+// first, so the components' styles win
+import "./style.css";
 import { Workspace } from "./components/Workspace";
 import { StrokeProvider } from "./strokeStore";
-import "./style.css";
 
 // Safari ignores touch-action for pinch zoom
 document.addEventListener("gesturestart", (e) => e.preventDefault());

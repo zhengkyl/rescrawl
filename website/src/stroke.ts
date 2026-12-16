@@ -1,6 +1,7 @@
 import type { WidthPoint } from "rescrawl";
 
-export type Brush = "pen" | "brush";
+// what a brush starts as
+export type Preset = "pen" | "brush";
 
 // a finished stroke: what the pen's input and the
 // settings made, so neither changes it any more
@@ -37,8 +38,7 @@ export type StrokeNode = {
   corner: boolean;
 };
 
-export type BrushSettings = { size: number; color: string };
-export const BRUSH_DEFAULTS: Record<Brush, BrushSettings> = {
+export const PRESET_LOOKS: Record<Preset, { size: number; color: string }> = {
   pen: { size: 8, color: "#000000" },
   brush: { size: 16, color: "#000000" },
 };

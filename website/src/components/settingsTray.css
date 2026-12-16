@@ -1,0 +1,202 @@
+/* --rise: how much more of the tools shows than in the
+     tray, down to their names
+   --held: how much more of the held one
+   --out: 1 when open
+   on the dialog, whose other parts make room for it */
+#brush-settings {
+  --rise: 108px;
+  --held: 24px;
+  --tall: calc(44px + var(--rise) + var(--held));
+  --out: calc(1 - var(--shut));
+}
+/* a phone on its side; upright, Safari's bars can leave
+   as little */
+@media (orientation: landscape) and (max-height: 560px) {
+  #brush-settings {
+    --rise: 78px;
+    --held: 18px;
+  }
+}
+/* its tray is in this one's place */
+body:has(#brush-settings[open]) #tray-wrap > .tray {
+  visibility: hidden;
+}
+
+.tray-stand {
+  position: relative;
+  /* a press between the tools is outside the dialog */
+  pointer-events: none;
+}
+/* a drawer is under it instead */
+.drawer .tray-foot {
+  display: none;
+}
+.tray-stand > * {
+  pointer-events: auto;
+}
+/* as far as it's dragged */
+.tray-stand .scroller {
+  height: 100vh;
+}
+.tray-stand .slot,
+.tray-stand .tray-sep {
+  opacity: var(--shut);
+}
+.tray-stand .settings-toggle svg:first-child {
+  opacity: var(--shut);
+  rotate: calc(var(--out) * 90deg);
+}
+.tray-stand .settings-toggle svg:last-child {
+  opacity: var(--out);
+  rotate: calc(var(--shut) * -90deg);
+}
+
+.tray-stand .tool {
+  --up: 0px;
+  cursor: grab;
+  translate: 0 calc(var(--out) * -1 * var(--rise));
+  transition:
+    top 0.18s ease-out,
+    left 0.2s ease-out,
+    width 0.2s ease-out;
+}
+/* the tray lifts it 20px */
+.tray-stand .tool.on {
+  --up: var(--held);
+  translate: 0 calc(var(--shut) * (var(--held) - 20px) - var(--out) * var(--rise));
+}
+/* its place stays open while it's carried */
+.tray-stand .tool.gone {
+  opacity: 0;
+}
+/* gone once it's well out of the tray */
+.tray-stand .dot {
+  height: calc(30px + var(--out) * (var(--rise) + var(--held) - 20px));
+  opacity: calc(var(--shut) * 3 - 2);
+  animation: none;
+}
+
+/* The trash and the plus: a dotted place for a tool, on
+   the tray at either end of them. They fade as they
+   rise. */
+.ghost-tool {
+  --ink-faint: 1;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  width: 40px;
+  height: 72px;
+  padding: 0;
+  border: 2px dashed var(--muted);
+  background: color-mix(in srgb, var(--surface) 35%, transparent);
+  opacity: calc(var(--out) * var(--ink-faint));
+  pointer-events: auto;
+  translate: 0 calc(var(--shut) * 40px);
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s,
+    scale 0.12s;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .ghost-tool {
+    height: 56px;
+  }
+}
+.ghost-tool:disabled {
+  --ink-faint: 0.35;
+  color: inherit;
+}
+@media (hover: hover) {
+  .ghost-tool:not(:disabled):hover {
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
+  }
+}
+.trash {
+  right: calc(100% + 8px);
+}
+.plus {
+  left: calc(100% + 8px);
+}
+.trash:not(:disabled) {
+  color: var(--danger-text);
+}
+/* a brush is carried, then over it */
+.ghost-tool.ready {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+.ghost-tool.over {
+  scale: 1.1;
+}
+.plus.over {
+  border-color: var(--ink);
+  background: var(--on);
+}
+.trash.over {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+.trash .lid {
+  transform-origin: 4px 7px;
+  transition: rotate 0.12s;
+}
+.trash.over .lid {
+  rotate: -20deg;
+}
+
+/* in front of the other tools and behind the settings,
+   `translate` is its tip's place */
+.carried {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  line-height: 0;
+  pointer-events: none;
+}
+.carried > div {
+  width: 0;
+  display: flex;
+  justify-content: center;
+  rotate: 4deg;
+  transform-origin: 50% 80px;
+  transition:
+    rotate 0.14s,
+    scale 0.14s;
+}
+.carried > .over {
+  rotate: -14deg;
+  scale: 0.8;
+}
+.carried svg {
+  flex: none;
+}
+
+/* At the top of the screen, clear of the tools. Placed
+   from the bottom, as a drawer and the screen share it. */
+.toast {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100dvh - var(--inset-top) - var(--control) - 8px);
+  left: 50%;
+  translate: -50%;
+  max-width: calc(100% - 24px);
+  padding: 4px 4px 4px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--font-md);
+  white-space: nowrap;
+}
+.toast > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tray-stand * {
+    transition: none !important;
+  }
+}

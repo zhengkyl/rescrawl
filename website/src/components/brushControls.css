@@ -1,0 +1,144 @@
+/* the size, then the colors, under it when they don't fit */
+.ink-bar {
+  width: max-content;
+  max-width: 100%;
+  padding: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.ink-bar .size {
+  flex: 1 0 auto;
+  width: 200px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ink-bar output {
+  width: 2ch;
+  font-size: var(--font-md);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* a wedge from thin to thick, halves of it above and
+   below the middle */
+.ink-bar input[type="range"] {
+  --half: transparent calc(50% - 0.5px), var(--track) calc(50% + 0.5px);
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  padding: 3px;
+  border-radius: var(--radius);
+  background:
+    linear-gradient(to bottom right, var(--half)) 50% calc(50% - 5px) / calc(100% - 16px) 10px
+      no-repeat,
+    linear-gradient(to top right, var(--half)) 50% calc(50% + 5px) / calc(100% - 16px) 10px
+      no-repeat,
+    var(--fill);
+  outline: none;
+  cursor: pointer;
+  /* the brush's size in its color, with a line around it
+     for pale ones */
+  --thumb: radial-gradient(
+      circle,
+      var(--color) calc(var(--dot) / 2 - 1px),
+      color-mix(in srgb, var(--color), #000 20%) calc(var(--dot) / 2 - 0.5px),
+      color-mix(in srgb, var(--color), #000 20%) calc(var(--dot) / 2),
+      transparent calc(var(--dot) / 2 + 0.5px)
+    )
+    #fff;
+}
+.ink-bar input::-webkit-slider-thumb {
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: none;
+}
+.ink-bar input::-moz-range-thumb {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: none;
+}
+.ink-bar input::-moz-range-track {
+  background: none;
+}
+.ink-bar input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.ink-bar input:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.ink-bar [role="radiogroup"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ink-bar .swatches {
+  display: contents;
+}
+.ink-bar .swatch {
+  flex: 0 1 auto;
+  width: 26px;
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 1;
+}
+/* the gaps take the press too */
+.ink-bar .swatch::after {
+  content: "";
+  position: absolute;
+  inset: -9px -3px;
+}
+@media (max-width: 700px) {
+  .ink-bar [role="radiogroup"] {
+    min-height: 44px;
+  }
+}
+
+/* over the held tool and its ink dot */
+.tray-bar {
+  position: absolute;
+  bottom: calc(100% + 48px);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  visibility: hidden;
+  opacity: 0;
+  translate: -50% 12px;
+  transition:
+    opacity 0.16s,
+    translate 0.16s,
+    visibility 0s 0.16s;
+}
+.tray-bar.open {
+  visibility: visible;
+  opacity: 1;
+  translate: -50%;
+  transition:
+    opacity 0.16s,
+    translate 0.16s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tray-bar {
+    transition: none !important;
+  }
+}

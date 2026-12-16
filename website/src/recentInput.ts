@@ -1,11 +1,12 @@
 import { signal } from "@preact/signals";
+import { trayBrushes } from "./brushes";
 import { cutAt, replayOf } from "./cut";
 import { fromCubics } from "./edit";
 import {
   type BrushKnobs,
-  brushKnobs,
   lineOf,
   makeStroke,
+  PRESET_KNOBS,
   type SpeedKnobs,
   speedKnobs,
 } from "./ink";
@@ -37,12 +38,14 @@ export function keepInput(stroke: Stroke, input: Recording, samples: Point[]) {
   drawn.value = [...drawn.value, { stroke, input, samples }].slice(-KEPT_INPUTS);
 }
 
-// the strokes the app's pen and brush make of a file's
-// input, at the size, color and zoom it was drawn with
+// the strokes the tray's first pen and brush make of a
+// file's input, at the size, color and zoom it was drawn
+// with
 export function openInput(recordings: Recording[]): Stroke[] {
   const speed = speedKnobs.value;
   opened.value = recordings.map((input) => {
-    const brush = brushKnobs.value[input.brush];
+    const first = trayBrushes().find((b) => b.preset === input.brush);
+    const brush = first?.knobs ?? PRESET_KNOBS[input.brush];
     const { size, color, zoom, pointer = "", points } = input;
     const made = makeStroke(brush, speed, { size, color, zoom }, pointer, points);
     return { ...made, input: { ...input, knobs: { ...brush, ...speed } } };

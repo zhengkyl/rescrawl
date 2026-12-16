@@ -1,8 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { Fragment } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { tray } from "../brushes";
+import { useNarrow } from "../hooks/useNarrow";
 import { IS_MAC, MOD, SHIFT } from "../keys";
 import { prefs } from "../prefs";
+import { Dialog } from "./Drawer";
 import { Icon } from "./Icon";
 
 // the keys, then what they do
@@ -17,6 +19,13 @@ const keys = (...ks: string[]) =>
     </Fragment>
   ));
 
+// 1 to 9 for the tray's, and E for the eraser
+const toolRows = () =>
+  tray.value.tools.flatMap(({ id, name }, i): Row[] => {
+    const ks = [...(i < 9 ? [`${i + 1}`] : []), ...(id === "eraser" ? ["E"] : [])];
+    return ks.length > 0 ? [[keys(...ks), name]] : [];
+  });
+
 function groups(): { title: string; rows: Row[] }[] {
   const mouse = prefs.value.scroll === "mouse";
   return [
@@ -25,9 +34,7 @@ function groups(): { title: string; rows: Row[] }[] {
       rows: [
         [keys("V"), "Select"],
         [keys("H"), "Hand, to pan"],
-        [keys("P"), "Pen"],
-        [keys("B"), "Brush"],
-        [keys("E"), "Eraser"],
+        ...toolRows(),
         ["Hold a tool key", "Use it while held, then go back"],
         [
           <>
@@ -84,30 +91,20 @@ function groups(): { title: string; rows: Row[] }[] {
 }
 
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    if (open && !dialog.open) dialog.showModal();
-    else if (!open && dialog.open) dialog.close();
-  }, [open]);
+  const narrow = useNarrow();
   return (
-    <dialog
-      id="shortcuts"
-      ref={ref}
-      aria-labelledby="shortcuts-title"
-      onClose={onClose}
-      // the backdrop
-      onClick={(e) => {
-        if (e.target === ref.current) onClose();
-      }}
-    >
+    <Dialog id="shortcuts" title="Shortcuts" open={open} onClose={onClose}>
       <div class="shortcuts-content">
-        <h2 id="shortcuts-title">Shortcuts</h2>
-        <button class="close ghost" onClick={onClose} aria-label="Close">
-          <Icon>
-            <path d="M6 6l12 12M18 6 6 18" />
-          </Icon>
-        </button>
+        {!narrow && (
+          <>
+            <h2>Shortcuts</h2>
+            <button class="close ghost" onClick={onClose} aria-label="Close">
+              <Icon>
+                <path d="M6 6l12 12M18 6 6 18" />
+              </Icon>
+            </button>
+          </>
+        )}
         <div class="groups">
           {groups().map((g) => (
             <section key={g.title}>
@@ -125,6 +122,6 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
         </div>
         <p class="hint">Press ? to open this again.</p>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

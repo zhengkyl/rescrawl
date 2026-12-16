@@ -17,14 +17,13 @@ import {
 import { PRESSURE_CURVES, type PressureCurve, SIZE_CURVES, type SizeCurve } from "./curves";
 import { fromCubics, toCubics } from "./edit";
 import { savedSignal } from "./storage";
-import type { Brush, InkTexture, Stroke } from "./stroke";
+import type { InkTexture, Preset, Stroke } from "./stroke";
 
 // zoom and size come from each stroke
 type CurveKnobs = Omit<CurveOptions, "zoom">;
 const { zoom: _zoom, ...curveDefaults } = CURVE_DEFAULTS;
 
-// A brush, but for its size and color. It draws new
-// strokes, finished ones keep what it made.
+// a brush, but for its name, size and color
 // `minSize`: 0 to 1, of the stroke's size; at 1 it
 // draws a line of one width
 export type BrushKnobs = CurveKnobs & {
@@ -34,7 +33,7 @@ export type BrushKnobs = CurveKnobs & {
   pooling: number;
   texture: InkTexture | null;
 };
-const brushPreset: BrushKnobs = {
+const brushKnobs: BrushKnobs = {
   ...curveDefaults,
   minSize: OUTLINE_DEFAULTS.minSize / OUTLINE_DEFAULTS.maxSize,
   sizeCurve: "linear",
@@ -42,9 +41,9 @@ const brushPreset: BrushKnobs = {
   pooling: OUTLINE_DEFAULTS.pooling,
   texture: null,
 };
-export const BRUSH_PRESETS: Record<Brush, BrushKnobs> = {
-  pen: { ...brushPreset, minSize: 1 },
-  brush: brushPreset,
+export const PRESET_KNOBS: Record<Preset, BrushKnobs> = {
+  pen: { ...brushKnobs, minSize: 1 },
+  brush: brushKnobs,
 };
 
 // how speed turns to pressure, for every brush
@@ -65,7 +64,6 @@ export const SPEED_PRESET: SpeedKnobs = {
 };
 
 // bump when a knob's meaning, default or range changes
-export const brushKnobs = savedSignal("rescrawl-brush-knobs-1", BRUSH_PRESETS);
 export const speedKnobs = savedSignal("rescrawl-speed-1", SPEED_PRESET);
 
 // screen px at the zoom a stroke was drawn at: how far

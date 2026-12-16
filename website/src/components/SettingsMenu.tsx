@@ -1,16 +1,11 @@
-import { useRef } from "preact/hooks";
+import type { ComponentChildren, RefObject } from "preact";
+import { useRef, useState } from "preact/hooks";
 import { useApp } from "../context";
 import { download } from "../download";
 import { DEFAULT_TITLE, NO_OVERRIDES, overrides, stem } from "../exportOverrides";
+import { useNarrow } from "../hooks/useNarrow";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
-import {
-  type BrushScaling,
-  type CursorStyle,
-  type Prefs,
-  prefs,
-  type ScrollDevice,
-  type Texture,
-} from "../prefs";
+import { type CursorStyle, type Prefs, prefs, type ScrollDevice, type Texture } from "../prefs";
 import { bugReport, hasInput, hasInputs, inputOf, KEPT_INPUTS, openInput } from "../recentInput";
 import { readRecordings, writeRecordings } from "../recording";
 import { fromScrawl, toScrawl } from "../scrawl";
@@ -18,6 +13,7 @@ import type { Stroke } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
 import { Segmented, Slider, Switch } from "./Controls";
+import { Dialog } from "./Drawer";
 import { Icon } from "./Icon";
 import { PreviewPicker } from "./PreviewPicker";
 
@@ -62,16 +58,28 @@ const SCROLL_DEVICES: { value: ScrollDevice; label: string }[] = [
   { value: "mouse", label: "Mouse" },
 ];
 
-const BRUSH_SCALINGS: { value: BrushScaling; label: string }[] = [
-  { value: "canvas", label: "Canvas" },
-  { value: "screen", label: "Screen" },
-];
-
 const CURSORS: { value: CursorStyle; label: string; crosshair: boolean; circle: boolean }[] = [
   { value: "crosshair", label: "Crosshair", crosshair: true, circle: false },
   { value: "circle", label: "Outline", crosshair: false, circle: true },
   { value: "both", label: "Both", crosshair: true, circle: true },
 ];
+
+function MenuPopover({
+  menu,
+  button,
+  children,
+}: {
+  menu: RefObject<HTMLDivElement>;
+  button: RefObject<HTMLElement>;
+  children: ComponentChildren;
+}) {
+  usePopoverMenu(menu, button);
+  return (
+    <div id="settings-menu" popover="auto" ref={menu}>
+      {children}
+    </div>
+  );
+}
 
 export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const store = useStrokes();
@@ -120,14 +128,185 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const set = (patch: Partial<Prefs>) => (prefs.value = { ...prefs.value, ...patch });
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  usePopoverMenu(menuRef, buttonRef);
+  const narrow = useNarrow();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  function close() {
+    menuRef.current?.hidePopover();
+    setDrawerOpen(false);
+  }
 
+  const items = (
+    <>
+      <div class="menu-items">
+        <label class="name">
+          <input
+            type="text"
+            value={overrides.value.title}
+            placeholder={DEFAULT_TITLE}
+            aria-label="Drawing name"
+            spellcheck={false}
+            onInput={(e) =>
+              (overrides.value = { ...overrides.value, title: e.currentTarget.value })
+            }
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+          />
+          <Icon size={14}>
+            <path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />
+          </Icon>
+        </label>
+        <button class="ghost" onClick={() => fileRef.current?.click()}>
+          Open drawing<span class="hint">.scrawl</span>
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".scrawl,text/plain"
+          hidden
+          onChange={(e) => {
+            const input = e.currentTarget;
+            const file = input.files?.[0];
+            // clear so picking the same file fires a change
+            input.value = "";
+            close();
+            if (file != null) open(file, fromScrawl);
+          }}
+        />
+        <button
+          class="ghost"
+          disabled={store.strokes.value.length === 0}
+          onClick={() => {
+            close();
+            saveScrawl();
+          }}
+        >
+          Save drawing<span class="hint">.scrawl</span>
+        </button>
+        <button
+          class="ghost"
+          onClick={() => {
+            close();
+            onShortcuts();
+          }}
+        >
+          Shortcuts<span class="hint">?</span>
+        </button>
+        <hr />
+        <button
+          class="clear ghost"
+          onClick={() => {
+            close();
+            confirmRef.current?.showModal();
+          }}
+        >
+          Clear drawing
+        </button>
+      </div>
+      <section>
+        <h2 id="texture-heading">Canvas</h2>
+        <PreviewPicker
+          labelledBy="texture-heading"
+          options={TEXTURES.map((t) => ({
+            value: t.value,
+            label: t.label,
+            art: <TexturePreview texture={t.value} />,
+          }))}
+          value={prefs.value.texture}
+          onPick={(v) => set({ texture: v })}
+        />
+        {prefs.value.texture !== "none" && (
+          <Slider
+            label="Spacing (drawing px)"
+            min={FADE_TO_PX}
+            max={FADE_TO_PX * TEXTURE_STEP}
+            step={1}
+            value={prefs.value.spacing}
+            onInput={(v) => set({ spacing: v })}
+          />
+        )}
+      </section>
+      <section>
+        <h2 id="cursor-heading">Cursor</h2>
+        <PreviewPicker
+          labelledBy="cursor-heading"
+          options={CURSORS.map((c) => ({
+            value: c.value,
+            label: c.label,
+            art: <CursorPreview crosshair={c.crosshair} circle={c.circle} />,
+          }))}
+          value={prefs.value.cursor}
+          onPick={(v) => set({ cursor: v })}
+        />
+      </section>
+      <section>
+        <h2>Scroll behavior</h2>
+        <Segmented
+          ariaLabel="Scroll behavior"
+          options={SCROLL_DEVICES}
+          value={prefs.value.scroll}
+          onPick={(v) => set({ scroll: v })}
+        />
+      </section>
+      <section>
+        <Switch label="Debug mode" on={prefs.value.debug} onChange={(on) => set({ debug: on })} />
+        {prefs.value.debug && (
+          <>
+            <button
+              title="Draws a recording or a bug report's input with the first pen and brush in your tray"
+              onClick={() => inputFileRef.current?.click()}
+            >
+              Open input<span class="hint">.rawscrawl</span>
+            </button>
+            <input
+              ref={inputFileRef}
+              type="file"
+              accept=".rawscrawl,.txt,text/plain"
+              hidden
+              onChange={(e) => {
+                const input = e.currentTarget;
+                const file = input.files?.[0];
+                // clear so picking the same file fires a change
+                input.value = "";
+                close();
+                if (file != null) open(file, readInput);
+              }}
+            />
+            <button
+              disabled={noInput === store.strokes.value.length}
+              onClick={() => {
+                close();
+                saveInput();
+              }}
+            >
+              Save input<span class="hint">.rawscrawl</span>
+            </button>
+            {noInput > 0 && (
+              <p class="hint" style={{ contain: "inline-size" }}>
+                {`${noInput} of ${store.strokes.value.length} strokes have no input in memory, so they can't be saved.`}
+              </p>
+            )}
+          </>
+        )}
+      </section>
+      <section>
+        <h2>Bug report</h2>
+        <button disabled={store.strokes.value.length === 0 && !hasInputs()} onClick={saveReport}>
+          Save report<span class="hint">.txt</span>
+        </button>
+        <p class="hint" style={{ contain: "inline-size" }}>
+          {`The drawing, and the pen's movement for the last ${KEPT_INPUTS} strokes drawn since the page loaded. Includes strokes you undid or erased.`}
+        </p>
+      </section>
+    </>
+  );
   return (
     <>
       <button
         id="btn-settings"
         ref={buttonRef}
-        popovertarget="settings-menu"
+        popovertarget={narrow ? undefined : "settings-menu"}
+        onClick={() => setDrawerOpen(narrow)}
         title="Settings"
         aria-label="Settings"
       >
@@ -135,178 +314,20 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
           <path d="M4 6h16M4 12h16M4 18h16" />
         </Icon>
       </button>
-      <div id="settings-menu" popover="auto" ref={menuRef}>
-        <div class="menu-items">
-          <label class="name">
-            <input
-              type="text"
-              value={overrides.value.title}
-              placeholder={DEFAULT_TITLE}
-              aria-label="Drawing name"
-              spellcheck={false}
-              onInput={(e) =>
-                (overrides.value = { ...overrides.value, title: e.currentTarget.value })
-              }
-              onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
-              }}
-            />
-            <Icon size={14}>
-              <path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />
-            </Icon>
-          </label>
-          <button class="ghost" onClick={() => fileRef.current?.click()}>
-            Open drawing<span class="hint">.scrawl</span>
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".scrawl,text/plain"
-            hidden
-            onChange={(e) => {
-              const input = e.currentTarget;
-              const file = input.files?.[0];
-              // clear so picking the same file fires a change
-              input.value = "";
-              menuRef.current?.hidePopover();
-              if (file != null) open(file, fromScrawl);
-            }}
-          />
-          <button
-            class="ghost"
-            disabled={store.strokes.value.length === 0}
-            onClick={() => {
-              menuRef.current?.hidePopover();
-              saveScrawl();
-            }}
-          >
-            Save drawing<span class="hint">.scrawl</span>
-          </button>
-          <button
-            class="ghost"
-            onClick={() => {
-              menuRef.current?.hidePopover();
-              onShortcuts();
-            }}
-          >
-            Shortcuts<span class="hint">?</span>
-          </button>
-          <hr />
-          <button
-            class="clear ghost"
-            onClick={() => {
-              menuRef.current?.hidePopover();
-              confirmRef.current?.showModal();
-            }}
-          >
-            Clear drawing
-          </button>
-        </div>
-        <section>
-          <h2 id="texture-heading">Canvas</h2>
-          <PreviewPicker
-            labelledBy="texture-heading"
-            options={TEXTURES.map((t) => ({
-              value: t.value,
-              label: t.label,
-              art: <TexturePreview texture={t.value} />,
-            }))}
-            value={prefs.value.texture}
-            onPick={(v) => set({ texture: v })}
-          />
-          {prefs.value.texture !== "none" && (
-            <Slider
-              label="Spacing (drawing px)"
-              min={FADE_TO_PX}
-              max={FADE_TO_PX * TEXTURE_STEP}
-              step={1}
-              value={prefs.value.spacing}
-              onInput={(v) => set({ spacing: v })}
-            />
-          )}
-        </section>
-        <section>
-          <h2 id="cursor-heading">Cursor</h2>
-          <PreviewPicker
-            labelledBy="cursor-heading"
-            options={CURSORS.map((c) => ({
-              value: c.value,
-              label: c.label,
-              art: <CursorPreview crosshair={c.crosshair} circle={c.circle} />,
-            }))}
-            value={prefs.value.cursor}
-            onPick={(v) => set({ cursor: v })}
-          />
-        </section>
-        <section>
-          <h2>Brush size scaling</h2>
-          <Segmented
-            ariaLabel="Brush size scaling"
-            options={BRUSH_SCALINGS}
-            value={prefs.value.brushScaling}
-            onPick={(v) => set({ brushScaling: v })}
-          />
-        </section>
-        <section>
-          <h2>Scroll behavior</h2>
-          <Segmented
-            ariaLabel="Scroll behavior"
-            options={SCROLL_DEVICES}
-            value={prefs.value.scroll}
-            onPick={(v) => set({ scroll: v })}
-          />
-        </section>
-        <section>
-          <Switch label="Debug mode" on={prefs.value.debug} onChange={(on) => set({ debug: on })} />
-          {prefs.value.debug && (
-            <>
-              <button
-                title="Draws a recording or a bug report's input with your pen and brush"
-                onClick={() => inputFileRef.current?.click()}
-              >
-                Open input<span class="hint">.rawscrawl</span>
-              </button>
-              <input
-                ref={inputFileRef}
-                type="file"
-                accept=".rawscrawl,.txt,text/plain"
-                hidden
-                onChange={(e) => {
-                  const input = e.currentTarget;
-                  const file = input.files?.[0];
-                  // clear so picking the same file fires a change
-                  input.value = "";
-                  menuRef.current?.hidePopover();
-                  if (file != null) open(file, readInput);
-                }}
-              />
-              <button
-                disabled={noInput === store.strokes.value.length}
-                onClick={() => {
-                  menuRef.current?.hidePopover();
-                  saveInput();
-                }}
-              >
-                Save input<span class="hint">.rawscrawl</span>
-              </button>
-              {noInput > 0 && (
-                <p class="hint" style={{ contain: "inline-size" }}>
-                  {`${noInput} of ${store.strokes.value.length} strokes have no input in memory, so they can't be saved.`}
-                </p>
-              )}
-            </>
-          )}
-        </section>
-        <section>
-          <h2>Bug report</h2>
-          <button disabled={store.strokes.value.length === 0 && !hasInputs()} onClick={saveReport}>
-            Save report<span class="hint">.txt</span>
-          </button>
-          <p class="hint" style={{ contain: "inline-size" }}>
-            {`The drawing, and the pen's movement for the last ${KEPT_INPUTS} strokes drawn since the page loaded. Includes strokes you undid or erased.`}
-          </p>
-        </section>
-      </div>
+      {narrow ? (
+        <Dialog
+          id="settings-drawer"
+          title="Settings"
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+        >
+          <div id="settings-menu">{items}</div>
+        </Dialog>
+      ) : (
+        <MenuPopover menu={menuRef} button={buttonRef}>
+          {items}
+        </MenuPopover>
+      )}
       <dialog
         id="confirm-clear"
         ref={confirmRef}

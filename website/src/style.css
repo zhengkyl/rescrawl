@@ -16,6 +16,8 @@
   --radius-sm: 5px;
   --radius: 8px;
   --radius-lg: 14px;
+  /* tight, for menus on their own gray */
+  --menu-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 
   --surface: #ececec;
   --fill: #dedede;
@@ -395,7 +397,7 @@ button:not(:disabled, .tool):active,
 .color-menu {
   width: 216px;
   padding: 8px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--menu-shadow);
   color: var(--muted);
 }
 
@@ -461,8 +463,11 @@ button:not(:disabled, .tool):active,
 #tray-wrap {
   position: absolute;
   bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 0 auto;
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -471,52 +476,44 @@ button:not(:disabled, .tool):active,
 #tray-wrap > * {
   pointer-events: auto;
 }
-#dock {
-  display: flex;
-}
-/* Tools sink below the tray's lip; only their tops show. The tray's own color is a layer
-   between the held tool's ink dot and the tools, so the dot shows only above the tray. */
-#tray {
+/* Brush settings has the same tray, see settingsTray.css, whose tools rise as --shut goes
+   from 1 to 0. The carried tool and the bottom's shading go over all the rest. */
+.tray {
   position: relative;
   height: 40px;
   /* the slot sits 3px in from the tray's edges */
-  padding: 0 14px 0 3px;
+  padding-left: 3px;
   display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  clip-path: inset(-200px -1000px 0 -1000px);
-}
-#tray::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  /* the settings button joins on its right */
-  border-radius: var(--radius-lg) 0 0 0;
+  align-items: center;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--surface);
+  /* the tools sink below it */
+  clip-path: inset(-100vh -100vw 0);
+}
+#tray-wrap > .tray {
+  --shut: 1;
 }
 /* shades the bottom of the tools, as though they sit in a pocket */
-#tray::after {
+.tray::after {
   content: "";
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   left: 0;
-  right: 0;
+  right: 40px;
   bottom: 0;
   height: 6px;
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.08));
   pointer-events: none;
 }
-#tray-foot {
+.tray-foot {
   height: var(--inset-bottom);
   background: var(--surface);
 }
 /* Select or Hand, the last one used; a corner mark for the menu of the others */
-/* 3px from the tray's top, left and bottom, its corner following the tray's */
-#tray .slot {
+/* 3px from the tray's edges and the line after it, its corner following the tray's */
+.slot {
   position: relative;
   flex: none;
-  align-self: center;
   width: 34px;
   height: 34px;
   padding: 0;
@@ -524,12 +521,12 @@ button:not(:disabled, .tool):active,
   background: none;
 }
 /* the gap around it still takes the press */
-#tray .slot::before {
+.slot::before {
   content: "";
   position: absolute;
   inset: -3px;
 }
-#tray .slot::after {
+.slot::after {
   content: "";
   position: absolute;
   right: 4px;
@@ -539,64 +536,112 @@ button:not(:disabled, .tool):active,
   border-bottom-color: var(--muted);
 }
 /* held, as a pill's picked button */
-#tray .slot.on {
+.slot.on {
   background: var(--on);
 }
 @media (hover: hover) {
-  #tray .slot:not(.on):hover {
+  .slot:not(.on):hover {
     background: var(--fill);
   }
 }
+/* 8px more before the tools, and 12px after, so they're as far from either end */
 .tray-sep {
   flex: none;
-  align-self: center;
   width: 1px;
   height: 24px;
-  margin-right: 4px;
+  margin: 0 11px 0 3px;
   background: var(--line);
 }
-/* positioned, so it paints after the tray and over a big ink dot */
-#settings-toggle {
-  position: relative;
+.settings-toggle {
+  flex: none;
+  margin-left: 12px;
   width: 40px;
   height: 40px;
   padding: 0;
+  display: grid;
   border-radius: 0 var(--radius-lg) 0 0;
-  /* the tray's color, so the two read as one bar */
-  background: var(--surface);
+  background: none;
   box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.08);
 }
-#settings-toggle[aria-expanded="true"] {
-  background: var(--fill);
-}
 @media (hover: hover) {
-  #settings-toggle:not(:disabled):hover {
+  .settings-toggle:hover {
     background: var(--fill);
   }
 }
-/* Lifting is a relative offset, not a transform, which would make each tool its own
-   stacking context and keep the ink dot in front of the tray */
-.tool {
-  /* no scrolling from a drag that starts on a tool */
-  touch-action: none;
+.settings-toggle svg {
+  grid-area: 1 / 1;
+  margin: auto;
+}
+
+/* ToolRack.tsx sizes it. Its tools reach over the tray, so only they take presses there. */
+.rack {
   position: relative;
-  top: 76px;
-  height: auto;
+  z-index: 1;
+  flex: none;
+  height: 100%;
+}
+.scroller {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  height: 200px;
+  isolation: isolate;
+  pointer-events: none;
+}
+.scrolls .scroller {
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  mask: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-left) calc(100% - var(--fade-right)),
+    transparent
+  );
+}
+/* clip, as hidden would let focus scroll to the rest of a tool reached with Tab */
+.strip {
+  position: relative;
+  height: 100%;
+  overflow: visible clip;
+}
+/* Its tip is 4px over the tray, with 6px for the art's headroom, ToolArt.tsx's HEADROOM.
+   --up: how much higher it is */
+.tool {
+  --up: 0px;
+  position: absolute;
+  top: calc(100% - 50px - var(--up));
+  left: calc(var(--pitch) * var(--at));
+  width: var(--pitch);
+  height: 196px;
   padding: 0;
+  align-items: flex-start;
   background: none;
   line-height: 0;
-  /* each lift is 6px more for the art's headroom, Tools.tsx's HEADROOM */
+  pointer-events: auto;
+  /* no scrolling from a drag that starts on a tool */
+  touch-action: none;
   transition: top 0.18s ease-out;
 }
+.scrolls .tool {
+  touch-action: pan-x;
+}
 @media (hover: hover) {
-  .tool:hover {
-    top: 70px;
+  #tray-wrap .tool:not(.on):hover {
+    --up: 6px;
   }
 }
+/* behind the others, for its ink dot */
 .tool.on {
-  top: 56px;
+  --up: 20px;
+  z-index: -1;
 }
+/* the eraser's is wider than its button */
 .tool svg {
+  flex: none;
+  pointer-events: none;
+}
+.tool-art {
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.4));
 }
 .tool:focus-visible {
@@ -605,13 +650,33 @@ button:not(:disabled, .tool):active,
 .tool:focus-visible svg {
   filter: drop-shadow(0 0 1px var(--accent)) drop-shadow(0 0 1px var(--accent));
 }
-.tool .keyline {
+/* down the shaft, hidden in the tray until brush settings has the tool rise */
+.tool-name {
+  position: absolute;
+  top: 79px;
+  left: 50%;
+  max-height: 108px;
+  overflow: hidden;
+  translate: -50%;
+  writing-mode: vertical-rl;
+  color: #fff;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tool-name.on-pale {
+  color: #222;
+}
+.tool-art .keyline {
   fill: var(--surface);
   stroke: var(--surface);
   stroke-width: 3;
   stroke-linejoin: round;
 }
-.tool .parts {
+.tool-art .parts {
   stroke: rgba(0, 0, 0, 0.28);
   stroke-width: 0.6;
 }
@@ -619,12 +684,29 @@ button:not(:disabled, .tool):active,
   .tool {
     transition: none;
   }
+  .dot {
+    animation: none;
+  }
+}
+/* Cut off at the tray the held tool stands behind, 10px down and as much as it's lifted,
+   which it rises with. */
+.dot {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: calc(10px + var(--up));
+  clip-path: inset(-100px -100px 0);
+  animation: lift-dot 0.18s ease-out;
+}
+@keyframes lift-dot {
+  from {
+    height: 10px;
+  }
 }
 /* the held tool's size and color, true size at 100% in a chip of the tray's color; its top
    stays put above the tip, so a bigger one grows down behind the tool and the tray */
 .ink-dot {
   position: absolute;
-  z-index: -2;
   left: 50%;
   display: flex;
   align-items: center;
@@ -647,37 +729,7 @@ button:not(:disabled, .tool):active,
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--track) transparent;
-}
-/* only while open, or it beats the browser's display: none for a closed popover */
-.tray-menu:popover-open {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.tray-menu.tools {
   padding: 4px;
-}
-/* the size slider over five swatches */
-.tray-menu.ink {
-  width: 216px;
-  padding: 8px;
-}
-.tray-menu.knobs {
-  --max-height: 440px;
-  width: min(300px, calc(100vw - 16px));
-  padding: 12px;
-}
-.tray-menu section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.tray-menu h2 {
-  margin-top: 4px;
 }
 .tray-menu .menu-items .item {
   display: flex;
@@ -690,11 +742,15 @@ button:not(:disabled, .tool):active,
 .tray-menu .menu-items [aria-pressed="true"] {
   background: var(--on);
 }
-/* narrow split screens */
-@media (max-width: 300px) {
-  #tray {
-    gap: 6px;
-    padding-right: 8px;
+/* On a phone the tray is as wide as the screen, to sit on
+   its drawers, with the tools in the middle. */
+@media (max-width: 700px) {
+  #tray-wrap {
+    width: auto;
+    max-width: none;
+  }
+  .rack {
+    margin: 0 auto;
   }
 }
 
@@ -967,7 +1023,7 @@ button:not(:disabled, .tool):active,
 }
 
 #settings-menu {
-  padding: 8px;
+  padding: 12px;
 }
 /* only while open, or it beats the browser's display: none for a closed popover */
 #settings-menu:popover-open {
@@ -976,7 +1032,6 @@ button:not(:disabled, .tool):active,
   gap: 12px;
 }
 /* headings of a group of settings */
-.tray-menu h2,
 #settings-menu h2,
 #selection h2 {
   color: var(--ink);
@@ -1009,7 +1064,8 @@ button:not(:disabled, .tool):active,
 }
 /* Clear is red since it removes the drawing */
 #settings-menu .menu-items {
-  margin: -4px -4px 0;
+  /* its text lines up with the settings under it */
+  margin: -8px -8px 0;
   padding-bottom: 4px;
   border-bottom: 1px solid var(--line);
 }
@@ -1253,7 +1309,7 @@ button:not(:disabled, .tool):active,
 .format-menu {
   width: 200px;
   padding: 4px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--menu-shadow);
 }
 .format-menu [aria-pressed="true"] {
   background: var(--on);
@@ -1544,7 +1600,8 @@ button:not(:disabled, .tool):active,
 }
 /* buttons on the white panel */
 #export-dialog .preview-bar,
-#export-dialog .export-code {
+#export-dialog .export-code,
+.pad-bar {
   --fill: var(--surface);
   --fill-hover: #dedede;
 }

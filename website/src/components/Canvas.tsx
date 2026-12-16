@@ -3,6 +3,7 @@ import { signal, useComputed, useSignal, useSignalEffect } from "@preact/signals
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { type Point, writeCurve } from "rescrawl";
 import type { Box } from "../bounds";
+import { brushOf, screenSize, strokeSize } from "../brushes";
 import { useApp } from "../context";
 import { ACCENT, ACCENT_LINE, LAYERS, MAX_PAUSE, SAME_COLOR, SAME_PX, scrub } from "../debug";
 import {
@@ -17,14 +18,13 @@ import {
 } from "../edit";
 import { inkBounds, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
 import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
-import { brushKnobs, lineOf, outlineOf, pathOf, speedKnobs, startStroke } from "../ink";
+import { lineOf, outlineOf, pathOf, speedKnobs, startStroke } from "../ink";
 import { type Layer, prefs } from "../prefs";
 import { fittedOf, keepInput, strokeAt } from "../recentInput";
 import type { Recording } from "../recording";
-import type { Brush, Stroke, StrokeNode } from "../stroke";
+import type { Stroke, StrokeNode } from "../stroke";
 import { eventTime, pauseOffsets, strokeEnd, strokeStart, timeNow } from "../stroke";
 import { useStrokes } from "../strokeStore";
-import { brushes, screenSize, strokeSize } from "./Brushes";
 import { drawInk, drawInks } from "./drawInk";
 import { clamp } from "../math";
 
@@ -209,17 +209,18 @@ function Ring({ cx, cy, r }: { cx: number | string; cy: number | string; r: numb
 
 function ToolCursor({
   at,
-  tool,
+  size,
   zoom,
 }: {
   at: Signal<{ x: number; y: number } | null>;
-  tool: Brush | "eraser";
+  // of the brush held, none for the eraser
+  size: number | undefined;
   zoom: Signal<number>;
 }) {
   const p = at.value;
   if (p == null) return null;
-  const size = tool === "eraser" ? ERASER_PX : screenSize(tool, zoom.value);
-  return <Ring cx={p.x} cy={p.y} r={size / 2} />;
+  const width = size == null ? ERASER_PX : screenSize(size, zoom.value);
+  return <Ring cx={p.x} cy={p.y} r={width / 2} />;
 }
 
 type TrailPoint = { x: number; y: number; t: number };
@@ -237,10 +238,10 @@ function EraserTrail({ trail }: { trail: Signal<TrailPoint[]> }) {
   );
 }
 
-function SizePreview({ tool, zoom }: { tool: Signal<Brush | null>; zoom: Signal<number> }) {
-  const t = tool.value;
-  if (t == null) return null;
-  return <Ring cx="50%" cy="50%" r={screenSize(t, zoom.value) / 2} />;
+function SizePreview({ id, zoom }: { id: Signal<number | null>; zoom: Signal<number> }) {
+  const brush = id.value == null ? undefined : brushOf(id.value);
+  if (brush == null) return null;
+  return <Ring cx="50%" cy="50%" r={screenSize(brush.size, zoom.value) / 2} />;
 }
 
 // a mouse reports a fixed 0.5
@@ -878,11 +879,13 @@ export function Canvas() {
     }
     // the hand's drags pan before they get here
     if (tool === "hand") return;
-    const brush = brushKnobs.value[tool];
+    const brush = brushOf(tool);
+    if (brush == null) return;
+    const { knobs } = brush;
     const speed = speedKnobs.value;
     const look = {
-      size: strokeSize(tool, view.zoom.peek()),
-      color: brushes.value[tool].color,
+      size: strokeSize(brush.size, view.zoom.peek()),
+      color: brush.color,
       zoom: Math.round(view.zoom.peek() * 100) / 100, // round for easier serializing
     };
     action.current = {
@@ -891,12 +894,12 @@ export function Canvas() {
       points: [{ x: pt.x, y: pt.y, t: eventTime(e), ...pressure(e) }],
       pen: {
         ...look,
-        brush: tool,
+        brush: brush.preset,
         pointer: e.pointerType,
         dpr: devicePixelRatio,
-        knobs: { ...brush, ...speed },
+        knobs: { ...knobs, ...speed },
       },
-      live: startStroke(brush, speed, look, e.pointerType),
+      live: startStroke(knobs, speed, look, e.pointerType),
     };
     drawFrame();
   }
@@ -1170,13 +1173,6 @@ export function Canvas() {
       onContextMenu={(e) => e.preventDefault()}
       // a page selection would drag as an image
       onDragStart={(e) => e.preventDefault()}
-      // iOS ignores user-select: none for the text loupe
-      // on a tap then a held press, WebKit bug 296492
-      onTouchStart={(e) => {
-        e.preventDefault();
-        // the prevented touch doesn't blur a focused input
-        (document.activeElement as HTMLElement | null)?.blur();
-      }}
     >
       <g transform={view.transform}>
         {bands.map((band, i) => (
@@ -1215,10 +1211,10 @@ export function Canvas() {
         <Marquee box={marquee} />
       </g>
       {tool !== "select" && tool !== "hand" && prefs.value.cursor !== "crosshair" && (
-        <ToolCursor at={hover} tool={tool} zoom={view.zoom} />
+        <ToolCursor at={hover} size={brushOf(tool)?.size} zoom={view.zoom} />
       )}
       <EraserTrail trail={trail} />
-      <SizePreview tool={sizePreview} zoom={view.zoom} />
+      <SizePreview id={sizePreview} zoom={view.zoom} />
     </svg>
   );
 }
