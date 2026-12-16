@@ -12,8 +12,9 @@ const nodes: StrokeNode[] = [
   { x: 17.25, y: -36, t: START + 333.3, ix: 16, iy: -36.5, ox: 17.25, oy: -36 },
 ].map((n, k) => ({ ...n, dur: k === 1 ? 250.2 : 0, corner: k === 1 }));
 
-const pen: Stroke = { nodes, size: 8, color: "#000000", zoom: 1.25 };
+const pen: Stroke = { id: 1, nodes, size: 8, color: "#000000", zoom: 1.25 };
 const brush: Stroke = {
+  id: 2,
   nodes,
   widths: [
     { at: 0, w: 0.25 },
@@ -33,6 +34,7 @@ const brush: Stroke = {
   zoom: 0.5,
 };
 const dot: Stroke = {
+  id: 3,
   nodes: [{ x: 1, y: 2, t: START, dur: 80, ix: 1, iy: 2, ox: 1, oy: 2, corner: false }],
   widths: [{ at: 0, w: 0.5 }],
   size: 16,
@@ -42,6 +44,7 @@ const dot: Stroke = {
 };
 // off the grid, so rounding could add up
 const long = (zoom: number): Stroke => ({
+  id: 4,
   nodes: Array.from({ length: 2000 }, (_, i) => {
     const x = i / 3 / zoom;
     const y = Math.sin(i) / 7 / zoom;
@@ -104,7 +107,7 @@ test("comments can be anywhere after the first line", () => {
   const [head, ...lines] = toScrawl([brush, pen]).trimEnd().split("\n");
   const note = "# drawn on a tablet, size 16";
   const text = [head, ...lines.flatMap((line) => [note, line]), note].join("\n");
-  assert.deepEqual(fromScrawl(text), fromScrawl(toScrawl([brush, pen])));
+  close(fromScrawl(text), [brush, pen]);
 });
 
 test("a file that isn't a drawing is refused, with the line", () => {

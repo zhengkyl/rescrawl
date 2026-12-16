@@ -18,7 +18,7 @@ import { cached } from "./cached";
 import { PRESSURE_CURVES, type PressureCurve, SIZE_CURVES, type SizeCurve } from "./curves";
 import { fromCubics, toCubics } from "./edit";
 import { savedSignal } from "./storage";
-import type { InkTexture, Preset, Stroke } from "./stroke";
+import { type InkTexture, newId, type Preset, type Stroke } from "./stroke";
 
 // zoom and size come from each stroke
 type CurveKnobs = Omit<CurveOptions, "zoom">;
@@ -90,6 +90,7 @@ export type Nib = {
 // pen still down, then `end` once it's lifted. Both
 // return the stroke, and the samples its line was fit to.
 export function startStroke({ size, color, zoom, pointer, knobs, speed }: Nib) {
+  const id = newId();
   const live = startCurve(makeFitCurve({ ...knobs, zoom }));
   const fromSpeed =
     speed.penPressure && pointer === "pen"
@@ -115,7 +116,7 @@ export function startStroke({ size, color, zoom, pointer, knobs, speed }: Nib) {
       : undefined;
   // `tolerance`: drawing px the widths may be off
   function made(curve: Curve, tolerance: number): { stroke: Stroke; samples: Point[] } {
-    const stroke: Stroke = { nodes: fromCubics(curve.nodes), size, color, zoom };
+    const stroke: Stroke = { id, nodes: fromCubics(curve.nodes), size, color, zoom };
     if (widths != null) stroke.widths = widths(curve, tolerance);
     if (knobs.texture != null) stroke.texture = knobs.texture;
     return { stroke, samples: curve.samples };

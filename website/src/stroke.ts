@@ -5,7 +5,9 @@ export type Preset = "pen" | "brush";
 
 // a finished stroke: what the pen's input and the
 // settings made, so neither changes it any more
+// `id`: the same once it's edited, and not in files
 export type Stroke = {
+  id: number;
   nodes: StrokeNode[];
   // none for a line of one width
   widths?: WidthPoint[];
@@ -42,6 +44,9 @@ export const PRESET_LOOKS: Record<Preset, { size: number; color: string }> = {
   pen: { size: 8, color: "#000000" },
   brush: { size: 16, color: "#000000" },
 };
+
+let lastId = 0;
+export const newId = (): number => ++lastId;
 
 export const eventTime = (e: Event): number => performance.timeOrigin + e.timeStamp;
 export const timeNow = (): number => performance.timeOrigin + performance.now();

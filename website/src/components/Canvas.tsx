@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "preact/hooks";
 import { writeCurve } from "rescrawl";
 import type { Box } from "../bounds";
 import { brushOf, screenSize, strokeSize } from "../brushes";
-import { useApp } from "../context";
+import { useApp, useSelection } from "../context";
 import { ACCENT, ACCENT_LINE, LAYERS, MAX_PAUSE, SAME_COLOR, SAME_PX, scrub } from "../debug";
 import {
   bend,
@@ -86,7 +86,7 @@ type Action = {
         from: XY;
         add: boolean;
         // the stroke pressed
-        hit: number | null;
+        hit: Stroke | null;
         // on a stroke or in the selection box, so a drag
         // moves the selection
         grab: boolean;
@@ -355,39 +355,16 @@ function PointsAndSamples({
   samples: XY[] | null;
   zoom: Signal<number>;
 }) {
-  const z = zoom.value;
+  const reach = SAME_PX / zoom.value;
   const [movedPoints, movedSamples, same] = useMemo(() => {
-    if (points == null || samples == null) return [points ?? [], samples ?? [], []];
-    const reach = SAME_PX / z;
-    const cell = (p: XY) => `${Math.floor(p.x / reach)} ${Math.floor(p.y / reach)}`;
-    const grid = new Map<string, number[]>();
-    samples.forEach((q, i) => {
-      const key = cell(q);
-      const list = grid.get(key);
-      if (list == null) grid.set(key, [i]);
-      else list.push(i);
-    });
-    const kept = new Set<number>();
-    const moved: XY[] = [];
-    const same: XY[] = [];
-    for (const p of points) {
-      const cx = Math.floor(p.x / reach);
-      const cy = Math.floor(p.y / reach);
-      let found = false;
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dy = -1; dy <= 1; dy++) {
-          for (const i of grid.get(`${cx + dx} ${cy + dy}`) ?? []) {
-            const q = samples[i];
-            if (Math.hypot(q.x - p.x, q.y - p.y) > reach) continue;
-            kept.add(i);
-            found = true;
-          }
-        }
-      }
-      (found ? same : moved).push(p);
-    }
-    return [moved, samples.filter((_, i) => !kept.has(i)), same];
-  }, [points, samples, z]);
+    const among = (ps: XY[] | null, p: XY) =>
+      ps?.some((q) => Math.hypot(q.x - p.x, q.y - p.y) <= reach) ?? false;
+    return [
+      (points ?? []).filter((p) => !among(samples, p)),
+      (samples ?? []).filter((p) => !among(points, p)),
+      (points ?? []).filter((p) => among(samples, p)),
+    ];
+  }, [points, samples, reach]);
   return (
     <>
       <Mark d={dots(same)} color={SAME_COLOR} width={5} cap="round" />
@@ -611,6 +588,8 @@ function CurveTargets({
 
 // the hovered stroke's centerline, so it shows what a
 // press selects
+// `hot`: its id
+// `skip`: the one being edited
 function HoverLine({
   hot,
   strokes,
@@ -618,11 +597,11 @@ function HoverLine({
 }: {
   hot: Signal<number | null>;
   strokes: Stroke[];
-  skip: number | null;
+  skip: Stroke | null;
 }) {
-  const i = hot.value;
-  if (i == null || i === skip || i >= strokes.length) return null;
-  return <Line d={writeCurve(lineOf(strokes[i]))} color={ACCENT} width={HOVER_PX} />;
+  const stroke = strokes.find((s) => s.id === hot.value);
+  if (stroke == null || stroke === skip) return null;
+  return <Line d={writeCurve(lineOf(stroke))} color={ACCENT} width={HOVER_PX} />;
 }
 
 // the stroke being node edited: the debug layers, its
@@ -645,8 +624,8 @@ function EditOverlay({
   if (edit == null) return null;
   const ns = (draft.value ?? stroke).nodes;
   const last = ns.length - 1;
-  const picks = edit.nodes.filter((k) => k <= last);
-  const seg = edit.segment != null && edit.segment.k < last ? edit.segment.k : null;
+  const picks = edit.nodes;
+  const seg = edit.segment?.k;
   const shown = new Map<string, Handle>();
   const show = (k: number, side: "in" | "out") => {
     if (side === "in" ? k > 0 && k <= last : k >= 0 && k < last) {
@@ -692,7 +671,7 @@ export function Canvas() {
     sizePreview,
     tool,
     selected,
-    setSelected,
+    select,
     nodeEdit,
     editNodes,
     editStroke,
@@ -701,6 +680,7 @@ export function Canvas() {
     closingPress,
   } = useApp();
   const store = useStrokes();
+  const selection = useSelection();
 
   const action = useRef<Action | null>(null);
   const drawing = useDrawing(view.svgToContent);
@@ -736,7 +716,7 @@ export function Canvas() {
       let next: number | null = null;
       if (at != null) {
         const p = view.svgToContent(at.x, at.y);
-        next = pickStroke(store.strokes.peek(), p.x, p.y, PICK_PX / view.zoom.peek());
+        next = pickStroke(store.strokes.peek(), p, PICK_PX / view.zoom.peek())?.id ?? null;
       }
       if (next !== hot.peek()) hot.value = next;
     });
@@ -807,7 +787,7 @@ export function Canvas() {
       const part = partOf(el);
       const edit = nodeEdit.peek();
       if (part != null && edit != null) {
-        const { nodes } = strokes[selected[0]];
+        const { nodes } = selection[0];
         const u = part.kind === "segment" ? nearestU(nodes, part.k, pt) : 0;
         let moves = edit.nodes;
         let click = moves;
@@ -837,10 +817,10 @@ export function Canvas() {
       }
       // a press on a stroke selects it, so a drag moves
       // it, but on the one being edited picks nodes
-      const hit = pickStroke(strokes, pt.x, pt.y, PICK_PX / view.zoom.peek());
+      const hit = pickStroke(strokes, pt, PICK_PX / view.zoom.peek());
       let grab = false;
-      if (hit != null && !e.shiftKey && !closing && !(edit != null && hit === selected[0])) {
-        if (!selected.includes(hit)) setSelected([hit]);
+      if (hit != null && !e.shiftKey && !closing && !(edit != null && hit === selection[0])) {
+        if (!selected.peek().has(hit.id)) select([hit.id]);
         grab = true;
       } else {
         grab = !e.shiftKey && el.classList.contains("selection-box");
@@ -870,11 +850,10 @@ export function Canvas() {
   function eraseAlong(erase: { last: XY; reach: number }, e: PointerEvent) {
     const to = view.svgToContent(e.clientX, e.clientY);
     extendTrail(e);
-    const all = store.strokes.peek();
-    const hits = strokesTouched(all, erase.last, to, erase.reach);
+    const hits = strokesTouched(store.strokes.peek(), erase.last, to, erase.reach);
     erase.last = to;
     const marked = erasing.peek();
-    const added = [...hits].map((i) => all[i]).filter((s) => !marked.has(s));
+    const added = hits.filter((s) => !marked.has(s));
     if (added.length > 0) erasing.value = new Set([...marked, ...added]);
   }
 
@@ -936,7 +915,7 @@ export function Canvas() {
     else if (a.kind === "edit") {
       // any move reshapes, so small ones can be made
       if (travel > DRAG_PX) a.far = true;
-      draft.value = { ...strokes[selected[0]], nodes: dragged(a, pt, e) };
+      draft.value = { ...selection[0], nodes: dragged(a, pt, e) };
     } else if (a.grab) {
       if (moving.value != null || travel > DRAG_PX) {
         moving.value = { x: pt.x - a.from.x, y: pt.y - a.from.y };
@@ -999,17 +978,17 @@ export function Canvas() {
     if (a.kind === "erase") {
       if (marked.size === 0) return;
       store.replace(store.strokes.peek().filter((s) => !marked.has(s)));
-      setSelected([]);
+      select([]);
       return;
     }
     if (offset != null) {
-      store.replace(moveStrokes(strokes, selected, offset.x, offset.y));
+      store.replace(moveStrokes(strokes, selected.peek(), offset.x, offset.y));
       return;
     }
     const edit = nodeEdit.peek();
     if (box != null && edit != null) {
       const { x0, y0, x1, y1 } = box;
-      const ns = strokes[selected[0]].nodes;
+      const ns = selection[0].nodes;
       const hits = ns.flatMap((n, k) =>
         n.x >= x0 && n.x <= x1 && n.y >= y0 && n.y <= y1 ? [k] : [],
       );
@@ -1017,30 +996,28 @@ export function Canvas() {
       return;
     }
     if (box != null) {
-      const hits = strokesInBox(strokes, box);
-      setSelected(a.add ? [...new Set([...selected, ...hits])].sort((a, b) => a - b) : hits);
+      const hits = strokesInBox(strokes, box).map((s) => s.id);
+      select(a.add ? [...selected.peek(), ...hits] : hits);
       return;
     }
     const { hit } = a;
     // a click on the stroke unpicks its nodes, on empty
     // space stops editing them
-    if (edit != null && (hit == null || hit === selected[0])) {
+    if (edit != null && (hit == null || hit === selection[0])) {
       editNodes(hit == null ? null : []);
       return;
     }
     // a double click on the stroke edits its nodes
-    const again = hit != null && doubleTap(e, `stroke ${hit}`);
-    if (again && !a.add && selected.length === 1 && selected[0] === hit) {
+    const again = hit != null && doubleTap(e, `stroke ${hit.id}`);
+    if (again && !a.add && selection.length === 1 && selection[0] === hit) {
       editNodes([]);
       return;
     }
-    if (!a.add) setSelected(hit == null ? [] : [hit]);
+    if (!a.add) select(hit == null ? [] : [hit.id]);
     else if (hit != null) {
-      setSelected(
-        selected.includes(hit)
-          ? selected.filter((i) => i !== hit)
-          : [...selected, hit].sort((a, b) => a - b),
-      );
+      const ids = new Set(selected.peek());
+      if (!ids.delete(hit.id)) ids.add(hit.id);
+      select(ids);
     }
   }
 
@@ -1054,7 +1031,7 @@ export function Canvas() {
 
   const strokes = store.strokes.value;
   // EditOverlay reads the picks
-  const editing = useComputed(() => nodeEdit.value != null).value && selected.length === 1;
+  const editing = useComputed(() => nodeEdit.value != null).value;
   const dragging = useComputed(() => moving.value != null).value;
   const reshaping = useComputed(() => draft.value != null).value;
   // debug mode's scrubber fades the selected strokes
@@ -1064,24 +1041,14 @@ export function Canvas() {
   const ghosted = useMemo(() => {
     const hidden = dragging || reshaping;
     const opacity = hidden ? 0 : GHOST_OPACITY;
-    return new Map(scrubbing || hidden ? selected.map((i) => [strokes[i], opacity]) : []);
-  }, [scrubbing, dragging, reshaping, selected, strokes]);
-  const offsets = useMemo(
-    () =>
-      pauseOffsets(
-        selected.map((i) => strokes[i]),
-        MAX_PAUSE,
-      ),
-    [selected, strokes],
-  );
+    return new Map(scrubbing || hidden ? selection.map((s) => [s, opacity]) : []);
+  }, [scrubbing, dragging, reshaping, selection]);
+  const offsets = useMemo(() => pauseOffsets(selection, MAX_PAUSE), [selection]);
   const shift = useComputed(() => {
     const m = moving.value;
     return m == null ? undefined : `translate(${m.x} ${m.y})`;
   });
-  const bounds = useMemo(
-    () => (selected.length === 0 ? null : inkBounds(selected.map((i) => strokes[i]))),
-    [selected, strokes],
-  );
+  const bounds = useMemo(() => (selection.length === 0 ? null : inkBounds(selection)), [selection]);
   // a new stroke re-renders one band
   const bandsRef = useRef<Stroke[][]>([]);
   const bands = useMemo(() => {
@@ -1127,20 +1094,20 @@ export function Canvas() {
           {editing ? (
             <>
               <LiveInk live={draft} px={inkPx} />
-              <EditOverlay stroke={strokes[selected[0]]} draft={draft} zoom={view.zoom} />
+              <EditOverlay stroke={selection[0]} draft={draft} zoom={view.zoom} />
             </>
           ) : (
             <>
               {bounds != null && <SelectionBox box={bounds} zoom={view.zoom} />}
               {dragging && (
                 <g opacity={scrubbing ? GHOST_OPACITY : undefined}>
-                  {selected.map((i) => drawInk(strokes[i], i, inkPx))}
+                  {selection.map((s) => drawInk(s, s.id, inkPx))}
                 </g>
               )}
-              {selected.map((i, k) => (
+              {selection.map((s, k) => (
                 <Inspect
-                  key={i}
-                  stroke={strokes[i]}
+                  key={s.id}
+                  stroke={s}
                   offset={offsets[k]}
                   scrubbing={scrubbing}
                   zoom={view.zoom}
@@ -1150,7 +1117,7 @@ export function Canvas() {
           )}
         </g>
         {tool === "select" && (
-          <HoverLine hot={hot} strokes={strokes} skip={editing ? selected[0] : null} />
+          <HoverLine hot={hot} strokes={strokes} skip={editing ? selection[0] : null} />
         )}
         <Marquee box={marquee} />
       </g>

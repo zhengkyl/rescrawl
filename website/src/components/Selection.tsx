@@ -1,6 +1,6 @@
 import { useSignal, useSignalEffect } from "@preact/signals";
 import { useLayoutEffect, useState } from "preact/hooks";
-import { useApp } from "../context";
+import { useApp, useSelection } from "../context";
 import { EDIT_LAYERS, INPUT_LAYERS, LAYER_GROUPS, LAYERS, MAX_PAUSE, scrub } from "../debug";
 import { remove, setCorner, split, straighten } from "../edit";
 import { useNarrow } from "../hooks/useNarrow";
@@ -85,7 +85,7 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
     );
   }
   const ns = stroke.nodes;
-  const picks = edit.nodes.filter((k) => k < ns.length);
+  const picks = edit.nodes;
   // the ends can't be corners
   const inner = picks.filter((k) => k > 0 && k < ns.length - 1);
   const corner = inner.length > 0 && inner.every((k) => ns[k].corner);
@@ -119,7 +119,7 @@ function CurveEdit({ stroke }: { stroke: Stroke }) {
         </button>
       </>
     );
-  } else if (edit.segment != null && edit.segment.k + 1 < ns.length) {
+  } else if (edit.segment != null) {
     const { k, u } = edit.segment;
     buttons = (
       <>
@@ -196,11 +196,10 @@ function LayerToggles({ strokes, editing }: { strokes: Stroke[]; editing: boolea
 }
 
 export function Selection() {
-  const { selected, setSelected, deleteSelected, nodeEdit } = useApp();
+  const { select, deleteSelected, nodeEdit } = useApp();
   const narrow = useNarrow();
   const store = useStrokes();
-  const all = store.strokes.value;
-  const strokes = selected.map((i) => all[i]);
+  const strokes = useSelection();
 
   // debug mode plays the selected strokes, up to where
   // they're finished
@@ -224,10 +223,10 @@ export function Selection() {
   const drawer = {
     id: "selection",
     label: "Selection",
-    open: selected.length > 0,
-    onClose: () => setSelected([]),
+    open: strokes.length > 0,
+    onClose: () => select([]),
   };
-  if (selected.length === 0) return narrow ? <TrayDrawer {...drawer}>{null}</TrayDrawer> : null;
+  if (strokes.length === 0) return narrow ? <TrayDrawer {...drawer}>{null}</TrayDrawer> : null;
   const debug = prefs.value.debug;
   const editing = nodeEdit.value != null;
   let summary = "";
@@ -242,11 +241,11 @@ export function Selection() {
   }
 
   function change(patch: Partial<Stroke>) {
-    const changing = selected.filter((i) =>
-      Object.entries(patch).some(([k, v]) => all[i][k as keyof Stroke] !== v),
+    const changing = new Set(
+      strokes.filter((s) => Object.entries(patch).some(([k, v]) => s[k as keyof Stroke] !== v)),
     );
-    if (changing.length === 0) return;
-    store.replace(all.map((s, i) => (changing.includes(i) ? { ...s, ...patch } : s)));
+    if (changing.size === 0) return;
+    store.replace(store.strokes.peek().map((s) => (changing.has(s) ? { ...s, ...patch } : s)));
   }
   const size = common(strokes, (s) => s.size);
   // one slice of the swatch for each color
@@ -298,7 +297,9 @@ export function Selection() {
       <button class="delete" title="Delete (Del or Backspace)" onClick={deleteSelected}>
         Delete
       </button>
-      {import.meta.env.DEV && <SaveSample key={selected.join(",")} strokes={strokes} />}
+      {import.meta.env.DEV && (
+        <SaveSample key={strokes.map((s) => s.id).join()} strokes={strokes} />
+      )}
     </>
   );
   if (narrow) return <TrayDrawer {...drawer}>{content}</TrayDrawer>;

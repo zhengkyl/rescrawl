@@ -100,21 +100,14 @@ const shift = (n: StrokeNode, dx: number, dy: number): StrokeNode => ({
   oy: n.oy + dy,
 });
 
-// the strokes at `indices`
 export function moveStrokes(
   strokes: Stroke[],
-  indices: number[],
+  ids: ReadonlySet<number>,
   dx: number,
   dy: number,
 ): Stroke[] {
-  const moved = new Set(indices);
-  return strokes.map((s, i) =>
-    moved.has(i)
-      ? {
-          ...s,
-          nodes: s.nodes.map((n) => shift(n, dx, dy)),
-        }
-      : s,
+  return strokes.map((s) =>
+    ids.has(s.id) ? { ...s, nodes: s.nodes.map((n) => shift(n, dx, dy)) } : s,
   );
 }
 

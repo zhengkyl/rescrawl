@@ -1,9 +1,10 @@
 import type { Signal } from "@preact/signals";
 import { createContext } from "preact";
 import type { MutableRef } from "preact/hooks";
-import { useContext } from "preact/hooks";
+import { useContext, useMemo } from "preact/hooks";
 import type { useCanvasView } from "./hooks/useCanvasView";
 import type { Stroke } from "./stroke";
+import { useStrokes } from "./strokeStore";
 
 // a number is a brush's id
 export type Tool = number | "select" | "eraser" | "hand";
@@ -19,9 +20,10 @@ type AppContextValue = {
   sizePreview: Signal<number | null>;
   tool: Tool;
   setTool: (tool: Tool) => void;
-  // indices into strokes
-  selected: number[];
-  setSelected: (indices: number[]) => void;
+  // by id
+  selected: Signal<ReadonlySet<number>>;
+  // also stops editing nodes
+  select: (ids: Iterable<number>) => void;
   deleteSelected: () => void;
   // null when not editing
   nodeEdit: Signal<NodeEdit | null>;
@@ -39,3 +41,10 @@ type AppContextValue = {
 export const AppContext = createContext<AppContextValue>(null as unknown as AppContextValue);
 
 export const useApp = () => useContext(AppContext);
+
+// the selected strokes, in drawing order
+export function useSelection(): Stroke[] {
+  const ids = useApp().selected.value;
+  const strokes = useStrokes().strokes.value;
+  return useMemo(() => strokes.filter((s) => ids.has(s.id)), [ids, strokes]);
+}

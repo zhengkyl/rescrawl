@@ -1,6 +1,6 @@
 import type { WidthPoint } from "rescrawl";
 import { cached } from "./cached.ts";
-import type { InkTexture, Stroke, StrokeNode } from "./stroke.ts";
+import { type InkTexture, newId, type Stroke, type StrokeNode } from "./stroke.ts";
 
 // .scrawl files, see ../scrawl-format.md
 //
@@ -196,7 +196,7 @@ export function fromScrawl(text: string): Stroke[] {
       continue;
     }
     if (style == null) fail("a stroke needs a size, color and zoom above");
-    strokes.push({ nodes: readNodes(line, fail), ...style! });
+    strokes.push({ id: newId(), nodes: readNodes(line, fail), ...style! });
   }
   return strokes;
 }

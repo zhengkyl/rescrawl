@@ -84,7 +84,7 @@ function MenuPopover({
 export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const store = useStrokes();
   const confirmRef = useRef<HTMLDialogElement>(null);
-  const { view, setSelected } = useApp();
+  const { view, select } = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
   const inputFileRef = useRef<HTMLInputElement>(null);
 
@@ -121,7 +121,7 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
     // the file names the drawing
     overrides.value = { ...NO_OVERRIDES, title: file.name.replace(/\.[^.]*$/, "") };
     store.replace(strokes);
-    setSelected([]);
+    select([]);
     view.fitToView();
   }
   const noInput = prefs.value.debug ? store.strokes.value.filter((s) => !hasInput(s)).length : 0;
@@ -346,7 +346,7 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
             onClick={() => {
               // an empty drawing gets no undo step
               if (store.strokes.value.length > 0) store.replace([]);
-              setSelected([]);
+              select([]);
               view.fitStrokes([]);
               confirmRef.current?.close();
             }}

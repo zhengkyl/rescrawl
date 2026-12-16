@@ -1,7 +1,7 @@
 import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { blotTransition } from "../blot";
-import { useApp } from "../context";
+import { useSelection } from "../context";
 import { download } from "../download";
 import { type Encoded, encodeGif, encodeMp4 } from "../encode";
 import { encodePng, exportFrames, type Frames } from "../exportFrames";
@@ -91,7 +91,7 @@ const MOON = (
 );
 
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { selected } = useApp();
+  const selection = useSelection();
   const store = useStrokes();
   const all = store.strokes.value;
   const narrow = useNarrow();
@@ -128,8 +128,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const shown = tabs.includes(tab) ? tab : "image";
 
   const strokes = useMemo(
-    () => (scope === "selected" && selected.length > 0 ? selected.map((i) => all[i]) : all),
-    [all, scope, selected],
+    () => (scope === "selected" && selection.length > 0 ? selection : all),
+    [all, scope, selection],
   );
   const drawnColors = useMemo(() => [...new Set(strokes.map((s) => s.color))], [strokes]);
   const lightColor = (drawn: string) => light[drawn] ?? drawn;
@@ -214,7 +214,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   useLayoutEffect(() => {
     if (!open) return;
     // export the selection when there is one
-    setScope(selected.length > 0 ? "selected" : "all");
+    setScope(selection.length > 0 ? "selected" : "all");
     setTab(animated ? "timing" : "image");
   }, [open]);
 
@@ -396,12 +396,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             >
               {shown === "image" && (
                 <>
-                  {selected.length > 0 && (
+                  {selection.length > 0 && (
                     <Segmented
                       label="Strokes"
                       options={[
                         { value: "all" as const, label: "All" },
-                        { value: "selected" as const, label: `Selected (${selected.length})` },
+                        { value: "selected" as const, label: `Selected (${selection.length})` },
                       ]}
                       value={scope}
                       onPick={setScope}

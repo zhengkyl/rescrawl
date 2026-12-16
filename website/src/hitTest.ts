@@ -126,28 +126,21 @@ function gapToLine(line: XY[], a: XY, b: XY): number {
 }
 
 // the latest drawn wins
-export function pickStroke(strokes: Stroke[], x: number, y: number, reach: number): number | null {
-  const p = { x, y };
-  let best: number | null = null;
+export function pickStroke(strokes: Stroke[], p: XY, reach: number): Stroke | null {
+  let best: Stroke | null = null;
   let bestD = reach;
-  strokes.forEach((s, i) => {
+  for (const s of strokes) {
     const d = gapToInk(s, p, p, bestD);
-    if (d <= bestD) {
-      best = i;
-      bestD = d;
-    }
-  });
+    if (d > bestD) continue;
+    best = s;
+    bestD = d;
+  }
   return best;
 }
 
 // the strokes within `reach` of the segment ab
-export function strokesTouched(strokes: Stroke[], a: XY, b: XY, reach: number): Set<number> {
-  const hits = new Set<number>();
-  strokes.forEach((s, i) => {
-    if (gapToInk(s, a, b, reach) <= reach) hits.add(i);
-  });
-  return hits;
-}
+export const strokesTouched = (strokes: Stroke[], a: XY, b: XY, reach: number): Stroke[] =>
+  strokes.filter((s) => gapToInk(s, a, b, reach) <= reach);
 
 // Liang-Barsky
 function segmentInBox(a: XY, b: XY, box: Box): boolean {
@@ -181,19 +174,14 @@ function lineInBox(ps: XY[], box: Box): boolean {
 
 // any of the ink in the box: a brush's outline, or a
 // pen's line with the box out by half its size
-export function strokesInBox(strokes: Stroke[], box: Box): number[] {
-  const hits: number[] = [];
-  strokes.forEach((s, i) => {
-    if (!overlaps(roughBox(s), box)) return;
+export const strokesInBox = (strokes: Stroke[], box: Box): Stroke[] =>
+  strokes.filter((s) => {
+    if (!overlaps(roughBox(s), box)) return false;
     const rings = ringsOf(s);
-    const hit =
-      rings == null
-        ? lineInBox(flatOf(s), grow(box, s.size / 2))
-        : rings.some((r) => lineInBox(r, box)) || inside(rings, { x: box.x0, y: box.y0 });
-    if (hit) hits.push(i);
+    return rings == null
+      ? lineInBox(flatOf(s), grow(box, s.size / 2))
+      : rings.some((r) => lineInBox(r, box)) || inside(rings, { x: box.x0, y: box.y0 });
   });
-  return hits;
-}
 
 // the drawn ink's box
 export function inkBounds(strokes: Stroke[]): Box {

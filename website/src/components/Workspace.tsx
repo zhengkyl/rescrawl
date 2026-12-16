@@ -54,41 +54,41 @@ export function Workspace() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const spring = useRef<Spring | null>(null);
   const [tool, setToolState] = useState<Tool>(() => lastBrush()?.id ?? "select");
-  const [selected, setSelectedState] = useState<number[]>([]);
+  const selected = useSignal<ReadonlySet<number>>(new Set());
   const nodeEdit = useSignal<NodeEdit | null>(null);
   const closingPress = useRef<PointerEvent | null>(null);
-  function setSelected(indices: number[]) {
-    setSelectedState(indices);
+  function select(ids: Iterable<number>) {
+    selected.value = new Set(ids);
     nodeEdit.value = null;
   }
   // the hand only looks, so the selection stays
   function setTool(next: Tool) {
     setToolState(next);
     if (typeof next === "number") tray.value = { ...tray.value, held: next };
-    if (next !== "select" && next !== "hand") setSelected([]);
+    if (next !== "select" && next !== "hand") select([]);
   }
   // for the one selected stroke
   function editNodes(nodes: number[] | null) {
     nodeEdit.value = nodes == null ? null : { nodes, segment: null };
   }
 
-  // undo and redo can shift selected positions, so the
-  // selection stays only where they changed none but it
+  const picked = () => {
+    const ids = selected.peek();
+    return store.strokes.peek().filter((s) => ids.has(s.id));
+  };
+
+  // undo and redo can take selected strokes and their
+  // nodes away
   function travel(step: () => void) {
-    const before = store.strokes.peek();
     step();
-    const after = store.strokes.peek();
-    if (after === before) return;
-    const kept =
-      after.length === before.length &&
-      after.every((s, i) => s === before[i] || selected.includes(i));
-    if (!kept) {
-      setSelected([]);
+    const left = picked();
+    if (left.length < selected.peek().size) {
+      select(left.map((s) => s.id));
       return;
     }
     const edit = nodeEdit.peek();
     if (edit == null) return;
-    const n = after[selected[0]].nodes.length;
+    const n = left[0].nodes.length;
     const { segment } = edit;
     nodeEdit.value = {
       nodes: edit.nodes.filter((k) => k < n),
@@ -98,18 +98,16 @@ export function Workspace() {
   const undo = () => travel(store.undo);
   const redo = () => travel(store.redo);
   function deleteSelected() {
-    if (selected.length === 0) return;
-    const gone = new Set(selected);
-    store.replace(store.strokes.value.filter((_, i) => !gone.has(i)));
-    setSelected([]);
+    const ids = selected.peek();
+    if (ids.size === 0) return;
+    store.replace(store.strokes.peek().filter((s) => !ids.has(s.id)));
+    select([]);
   }
   function editStroke(op: (stroke: Stroke) => Stroke) {
-    if (selected.length !== 1) return;
-    const i = selected[0];
-    const all = store.strokes.value;
-    const edited = op(all[i]);
-    if (edited === all[i]) return;
-    store.replace(all.map((s, j) => (j === i ? edited : s)));
+    const [stroke] = picked();
+    const edited = op(stroke);
+    if (edited === stroke) return;
+    store.replace(store.strokes.peek().map((s) => (s === stroke ? edited : s)));
   }
 
   // [ and ] size the brush in hand
@@ -139,10 +137,10 @@ export function Workspace() {
       if (target !== document.body) (target as HTMLElement).blur();
       else if (picks.length > 0 || edit?.segment != null) editNodes([]);
       else if (edit != null) editNodes(null);
-      else setSelected([]);
+      else select([]);
       return;
     }
-    if (e.key === "Enter" && target === document.body && selected.length === 1) {
+    if (e.key === "Enter" && target === document.body && selected.peek().size === 1) {
       e.preventDefault();
       editNodes(edit == null ? [] : null);
       return;
@@ -170,10 +168,12 @@ export function Workspace() {
       return;
     }
     // with no nodes being edited, the selected strokes move
-    if (arrow != null && edit == null && selected.length > 0 && !taken) {
+    if (arrow != null && edit == null && selected.peek().size > 0 && !taken) {
       e.preventDefault();
       const step = (e.shiftKey ? NUDGE_SHIFT_PX : NUDGE_PX) / view.zoom.peek();
-      store.replace(moveStrokes(store.strokes.value, selected, arrow[0] * step, arrow[1] * step));
+      store.replace(
+        moveStrokes(store.strokes.peek(), selected.peek(), arrow[0] * step, arrow[1] * step),
+      );
       return;
     }
     const plain = !(e.ctrlKey || e.metaKey || e.altKey);
@@ -199,10 +199,9 @@ export function Workspace() {
     // as in Figma: Shift+0 100%, Shift+1 fit, Shift+2 selection
     if (plain && e.shiftKey && /^Digit[012]$/.test(e.code)) {
       e.preventDefault();
-      const strokes = store.strokes.value;
       if (e.code === "Digit0") view.zoomTo(1);
       else if (e.code === "Digit1") view.fitToView();
-      else if (selected.length > 0) view.fitStrokes(selected.map((i) => strokes[i]));
+      else if (selected.peek().size > 0) view.fitStrokes(picked());
       return;
     }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -211,12 +210,11 @@ export function Workspace() {
     if (key === "a" && !e.shiftKey) {
       e.preventDefault();
       if (edit != null) {
-        const n = store.strokes.value[selected[0]].nodes.length;
-        editNodes([...Array(n).keys()]);
+        editNodes([...picked()[0].nodes.keys()]);
         return;
       }
       setToolState("select");
-      setSelected(store.strokes.value.map((_, i) => i));
+      select(store.strokes.peek().map((s) => s.id));
     } else if (key === "z" && !e.shiftKey) {
       e.preventDefault();
       undo();
@@ -272,7 +270,7 @@ export function Workspace() {
         tool,
         setTool,
         selected,
-        setSelected,
+        select,
         deleteSelected,
         nodeEdit,
         editNodes,

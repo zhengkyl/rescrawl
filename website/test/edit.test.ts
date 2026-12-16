@@ -28,6 +28,7 @@ const S: StrokeNode[] = [
 ].map((n) => ({ ...n, dur: 0, corner: false }));
 
 const stroke: Stroke = {
+  id: 1,
   nodes: S,
   widths: [
     { at: 0, w: 0.2 },
@@ -183,7 +184,7 @@ test("a smooth node's handles on it reach a third of the way to its neighbors", 
 });
 
 test("moved strokes take their handles, the rest stay as they are", () => {
-  const [a, b] = moveStrokes([stroke, stroke], [1], 3, -2);
+  const [a, b] = moveStrokes([stroke, { ...stroke, id: 2 }], new Set([2]), 3, -2);
   assert.equal(a, stroke);
   assert.deepEqual(
     b.nodes.map((n) => [n.x, n.y, n.ix, n.iy, n.ox, n.oy, n.t]),

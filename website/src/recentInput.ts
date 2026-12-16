@@ -5,15 +5,12 @@ import { fromCubics } from "./edit";
 import { lineOf, type Nib, PRESET_KNOBS, speedKnobs, startStroke } from "./ink";
 import { type Point, type Recording, writeRecordings } from "./recording";
 import { toScrawl } from "./scrawl";
-import { type Preset, type Stroke, strokeEnd, strokeStart } from "./stroke";
+import { type Preset, type Stroke, strokeStart } from "./stroke";
 
 // The input of the last strokes drawn, for bug reports,
 // samples and debug mode. Only in memory, and kept when a
 // stroke is undone or erased.
 export const KEPT_INPUTS = 200;
-
-// px two coordinates are one within, as files round them
-const SAME_XY = 0.02;
 
 // `stroke`: as it came out
 // `nib`: what drew it
@@ -57,10 +54,8 @@ export function openInput(recordings: Recording[]): Stroke[] {
   return opened.value.map((d) => d.stroke);
 }
 
-function drawnOf(stroke: Stroke): Drawn | undefined {
-  // an edit makes a new stroke, at the same time
-  const at = strokeStart(stroke);
-  const same = (d: Drawn) => strokeStart(d.stroke) - 1 <= at && at <= strokeEnd(d.stroke) + 1;
+function drawnOf({ id }: Stroke): Drawn | undefined {
+  const same = (d: Drawn) => d.stroke.id === id;
   return opened.value.find(same) ?? drawn.value.find(same);
 }
 
@@ -78,53 +73,11 @@ export function inputOf(stroke: Stroke): Recording | undefined {
   return { ...found.input, nodes: stroke.nodes.map((n) => ({ ...n, edited: !same.includes(n) })) };
 }
 
-// the points and samples where the stroke is now
-// `edited`: its line isn't what they made any more
-export function fittedOf(stroke: Stroke) {
+// what its line was fit to, where it was drawn, also
+// when the stroke has moved since
+export function fittedOf(stroke: Stroke): { points: Point[]; samples: Point[] } | undefined {
   const found = drawnOf(stroke);
-  if (found == null) return undefined;
-  const { input, nib, samples } = found;
-  const { nodes } = found.stroke;
-  // as far as most of its nodes went: moving the stroke
-  // takes them all, an edit a few
-  const before = new Map(nodes.map((n) => [n.t, n]));
-  const moves = new Map<string, { x: number; y: number; count: number }>();
-  let most = { x: 0, y: 0, count: 0 };
-  for (const n of stroke.nodes) {
-    const from = before.get(n.t);
-    if (from == null) continue;
-    const x = n.x - from.x;
-    const y = n.y - from.y;
-    const key = `${x.toFixed(2)} ${y.toFixed(2)}`;
-    const move = moves.get(key) ?? { x, y, count: 0 };
-    move.count++;
-    moves.set(key, move);
-    if (move.count > most.count) most = move;
-  }
-  const { x: dx, y: dy } = most;
-  const off = (a: number, b: number) => Math.abs(a - b) > SAME_XY;
-  const edited =
-    stroke.nodes.length !== nodes.length ||
-    stroke.nodes.some((n, k) => {
-      const from = nodes[k];
-      return (
-        n.corner !== from.corner ||
-        off(n.x - from.x, dx) ||
-        off(n.y - from.y, dy) ||
-        off(n.ix - from.ix, dx) ||
-        off(n.iy - from.iy, dy) ||
-        off(n.ox - from.ox, dx) ||
-        off(n.oy - from.oy, dy)
-      );
-    });
-  const shift = (p: Point) => ({ ...p, x: p.x + dx, y: p.y + dy });
-  const still = dx === 0 && dy === 0;
-  return {
-    nib,
-    points: still ? input.points : input.points.map(shift),
-    samples: still ? samples : samples.map(shift),
-    edited,
-  };
+  return found && { points: found.input.points, samples: found.samples };
 }
 
 // The stroke as it was at `time`, with its points and
@@ -133,20 +86,20 @@ export function fittedOf(stroke: Stroke) {
 // edited or without input shows its finished line as far
 // as the pen got.
 export function strokeAt(stroke: Stroke, time: number) {
-  const fitted = fittedOf(stroke);
+  const found = drawnOf(stroke);
   const past = (ps: Point[] = []) => ps.filter((p) => p.t <= time);
-  const points = past(fitted?.points);
-  if (fitted != null && !fitted.edited) {
+  const points = past(found?.input.points);
+  if (found?.stroke.nodes === stroke.nodes) {
     if (points.length === 0) return null;
     const { size, color } = stroke;
-    return { ...startStroke({ ...fitted.nib, size, color }).draw(points, time), points };
+    return { ...startStroke({ ...found.nib, size, color }).draw(points, time), points };
   }
   if (time < strokeStart(stroke)) return null;
   const cut = cutAt(replayOf(lineOf(stroke).nodes, stroke.widths), time);
   return {
     stroke: { ...stroke, nodes: fromCubics(cut.nodes), ...(cut.widths && { widths: cut.widths }) },
     points,
-    samples: past(fitted?.samples),
+    samples: past(found?.samples),
   };
 }
 
