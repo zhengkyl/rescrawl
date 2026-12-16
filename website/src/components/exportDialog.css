@@ -7,8 +7,7 @@
 /* Spacing is --pad: the dialog's padding, the gaps
    between areas, and the panel's padding. The format
    heads the settings, the panel takes the rest out to
-   the dialog's edges. Narrow screens stack the format,
-   the panel, then the settings.
+   the dialog's edges. The rules for a drawer are last.
    --panel is the background of the panel. */
 #export-dialog .export-content {
   --pad: 12px;
@@ -23,18 +22,7 @@
     "settings main";
   gap: var(--pad);
 }
-@media (max-width: 700px) {
-  #export-dialog .export-content {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 45% minmax(0, 1fr);
-    grid-template-areas:
-      "format"
-      "main"
-      "settings";
-  }
-}
-/* "Export as", the menu, and on a phone the X, then
-   the animation for SVG; labels in one column */
+/* "Export as" and "Animation", labels in one column */
 #export-dialog .export-format {
   grid-area: format;
   min-width: 0;
@@ -45,9 +33,6 @@
   color: var(--muted);
   font-size: var(--font-md);
   white-space: nowrap;
-}
-#export-dialog .export-format .segmented {
-  grid-column: 2 / -1;
 }
 #export-dialog .format-button {
   min-width: 0;
@@ -67,20 +52,6 @@
   width: var(--control);
   padding: 0;
 }
-#export-dialog .export-format .close {
-  display: none;
-}
-@media (max-width: 700px) {
-  #export-dialog .export-format {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-  #export-dialog .export-format .close {
-    display: inline-flex;
-  }
-  #export-dialog .preview-bar .close {
-    display: none;
-  }
-}
 /* out to the dialog's edges, and to the settings'
    scroll area, which bleeds over the gap */
 #export-dialog .export-main {
@@ -90,17 +61,12 @@
   display: flex;
   flex-direction: column;
 }
-@media (max-width: 700px) {
-  #export-dialog .export-main {
-    margin: 0 calc(-1 * var(--pad));
-  }
-}
 #export-dialog .export-main.dark {
   --panel: #1e1e1e;
 }
-/* The scroll container bleeds --pad past its area on the sides and bottom, and the top on
-   a phone, and pads its content by --pad, so the content keeps its place and a scrollbar,
-   overlaid as in Firefox, sits in the padding. */
+/* The scroll container bleeds --pad past its area on the sides and bottom, and pads its
+   content by --pad, so the content keeps its place and a scrollbar, overlaid as in
+   Firefox, sits in the padding. */
 #export-dialog .export-settings {
   grid-area: settings;
   min-height: 0;
@@ -129,11 +95,6 @@
   gap: 2px;
   background: var(--fill);
 }
-@media (max-width: 700px) {
-  #export-dialog .export-settings {
-    margin-top: calc(-1 * var(--pad));
-  }
-}
 #export-dialog .tabs [role="tab"] {
   height: 30px;
   padding: 0 var(--pad);
@@ -158,10 +119,6 @@
   flex-direction: column;
   gap: var(--pad);
 }
-#export-dialog .download {
-  padding-top: var(--pad);
-  border-top: 1px solid var(--line);
-}
 /* a label over the size fields, or a slider and its
    hint, as close as in .segmented */
 #export-dialog .size,
@@ -181,6 +138,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  border-top: 1px solid var(--line);
   background: var(--surface);
 }
 #export-dialog .download .sizes {
@@ -318,10 +276,34 @@
   mix-blend-mode: normal;
 }
 
-#export-dialog.drawer .export-content {
-  height: min(720px, 100dvh - 120px);
-  padding-top: 4px;
+/* A drawer: the preview stays at the top, and the rest
+   is one scroll under it, where the tabs stick to its
+   top and the download to its bottom. */
+#export-dialog.drawer .drawer-handle h2 {
+  display: none;
 }
-#export-dialog.drawer .export-format {
-  grid-template-columns: auto minmax(0, 1fr);
+/* --tall: the drawing's height by its width, so a wide
+   one leaves more room for the settings. 112px is for
+   the bar, the timeline and the space around it */
+#export-dialog.drawer .export-content {
+  /* to .dialog-body's most, less the handle */
+  height: calc(100dvh - 68px - env(safe-area-inset-bottom, 0px));
+  padding: 0;
+  grid-template:
+    "main" min(42%, 100vw * var(--tall) + 112px)
+    "settings" minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 0;
+}
+#export-dialog.drawer .export-main {
+  margin: 0;
+}
+#export-dialog.drawer .export-settings {
+  margin: 0;
+  gap: 16px;
+}
+#export-dialog.drawer .tabs {
+  margin-top: 0;
+}
+#export-dialog.drawer .tab-panel {
+  gap: 16px;
 }

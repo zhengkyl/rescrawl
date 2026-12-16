@@ -30,40 +30,56 @@ import { SwatchMenu } from "./Swatches";
 import "./exportDialog.css";
 
 // animation only, but for the format
+// `loop`: for "draw", a boil always does
 type Settings = Omit<
   ExportOptions,
-  "width" | "height" | "margin" | "background" | "colors" | "dark" | "precision"
-> & { format: Format; gifFps: number; mp4Fps: number };
+  "play" | "width" | "height" | "margin" | "background" | "colors" | "dark" | "precision"
+> & {
+  format: Format;
+  animation: "none" | "draw" | "boil";
+  loop: boolean;
+  gifFps: number;
+  mp4Fps: number;
+};
 const DEFAULTS: Settings = {
   format: "svg",
   gifFps: 25,
   mp4Fps: 30,
+  animation: "draw",
+  loop: true,
   maxPause: 2000,
-  play: "loop",
   speed: 1,
   delay: 1000,
   hold: 5000,
-  reset: 1000,
+  reset: 1500,
+  resetAs: "rewind",
   ghost: 0,
+  boilAmount: 0.5,
+  boilSpeed: 8,
+  boilLength: 4000,
   timingTolerance: 25,
   method: "smil",
   respectReducedMotion: true,
 };
-const settings = savedSignal("rescrawl-export-6", DEFAULTS);
+const settings = savedSignal("rescrawl-export-7", DEFAULTS);
 const SPEEDS = [1, 2, 4, 8];
 // GIF delays come in 10 ms steps
 const FRAME_RATES = { gif: [10, 20, 25, 50], mp4: [24, 30, 60] };
+const BOIL_SPEEDS = [4, 6, 8, 12];
 const TIMING_TOLERANCES = [0, 25, 50, 100, "constant"] as const;
 const METHOD_HINTS = {
   smil: "Maximum compatibility with legacy browsers and other SVG renderers.",
   css: "Requires a modern browser (>=2024).",
 };
 
-type Tab = "image" | "timing" | "svg";
-const TABS: Record<Tab, string> = { image: "Image", timing: "Timing", svg: "SVG" };
+type Tab = "image" | "timing" | "boil" | "svg";
+const TABS: Record<Tab, string> = { image: "Image", timing: "Timing", boil: "Boil", svg: "SVG" };
+// an animation's own settings
+const ANIMATION_TABS = { none: "image", draw: "timing", boil: "boil" } as const;
 const RESET_LABELS: Record<Tab, string> = {
   image: "Reset image settings",
   timing: "Reset timing settings",
+  boil: "Reset boil settings",
   svg: "Reset SVG settings",
 };
 // a ring that fades, on the setting of a phase
@@ -98,11 +114,16 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const svg = format === "svg";
   // the formats that always play
   const moving = format === "gif" || format === "mp4";
-  const picked = settings.value.play;
-  const play = svg ? picked : moving ? (picked === "none" ? "loop" : picked) : "none";
-  const animated = play !== "none";
-  const loop = play === "loop";
-  const fps = format === "gif" ? settings.value.gifFps : settings.value.mp4Fps;
+  const picked = settings.value.animation;
+  const animation = svg ? picked : moving ? (picked === "none" ? "draw" : picked) : "none";
+  const animated = animation !== "none";
+  const draws = animation === "draw";
+  const boils = animation === "boil";
+  const loop = boils || settings.value.loop;
+  const play = !draws ? animation : loop ? "loop" : "once";
+  const frameRate = format === "gif" ? settings.value.gifFps : settings.value.mp4Fps;
+  // one frame for each drawing
+  const fps = boils ? settings.value.boilSpeed : frameRate;
   const { size, margin, precision, background, darkMode, light, title, fileName } = overrides.value;
   // MP4 frames are opaque, white when unset
   const fill = format === "mp4" ? (background ?? "#ffffff") : background;
@@ -119,7 +140,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [flash, setFlash] = useState<{ phase: PhaseName } | null>(null);
   const tabs = [
     "image" as const,
-    ...(animated ? ["timing" as const] : []),
+    ...(draws ? ["timing" as const] : []),
+    ...(boils ? ["boil" as const] : []),
     ...(svg ? ["svg" as const] : []),
   ];
   const shown = tabs.includes(tab) ? tab : "image";
@@ -152,6 +174,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     const { width, height } = out;
     return exportSvg(strokes, {
       ...settings.value,
+      play,
       width,
       height,
       margin,
@@ -168,6 +191,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     return exportFrames(strokes, {
       ...settings.value,
       play,
+      // a GIF repeats by itself
+      boilLength: format === "mp4" ? settings.value.boilLength : 0,
       width: even(out.width),
       height: even(out.height),
       margin,
@@ -192,7 +217,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     const was = before.current;
     before.current = { timeline, strokes };
     duration.value = playback?.duration ?? 0;
-    if (timeline == null) clock.seek(0);
+    if (duration.value === 0) clock.seek(0);
+    // a boil has no timeline, and nothing to seek
+    else if (timeline == null) {
+      if (!clock.isPlaying) clock.startPlayback();
+    }
     // a new timeline or other strokes start over
     else if (was.timeline == null || was.strokes !== strokes) {
       clock.seek(0);
@@ -215,7 +244,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (!open) return;
     // export the selection when there is one
     setScope(selection.length > 0 ? "selected" : "all");
-    setTab(animated ? "timing" : "image");
+    setTab(ANIMATION_TABS[animation]);
   }, [open]);
 
   useEffect(() => {
@@ -240,8 +269,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   function resetTab() {
     if (shown === "image") override({ ...NO_OVERRIDES, precision, title, fileName });
     else if (shown === "timing") {
-      const { speed, maxPause, ghost, delay, hold, reset, gifFps, mp4Fps } = DEFAULTS;
-      set({ speed, maxPause, ghost, delay, hold, reset, gifFps, mp4Fps });
+      const { loop, speed, maxPause, ghost, gifFps, mp4Fps } = DEFAULTS;
+      const { delay, hold, reset, resetAs } = DEFAULTS;
+      set({ loop, speed, maxPause, ghost, gifFps, mp4Fps, delay, hold, reset, resetAs });
+    } else if (shown === "boil") {
+      const { boilAmount, boilSpeed, boilLength } = DEFAULTS;
+      set({ boilAmount, boilSpeed, boilLength });
     } else {
       const { method, timingTolerance, respectReducedMotion } = DEFAULTS;
       set({ method, timingTolerance, respectReducedMotion });
@@ -290,31 +323,36 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     </button>
   );
 
+  // on a phone they scroll with the settings
+  const choices = (
+    <div class="export-format">
+      <FormatMenu value={format} onPick={(next) => set({ format: next })} />
+      {(svg || moving) && (
+        <>
+          <span aria-hidden="true">Animation</span>
+          <Segmented
+            ariaLabel="Animation"
+            options={[
+              ...(svg ? [{ value: "none" as const, label: "None" }] : []),
+              { value: "draw" as const, label: "Draw" },
+              { value: "boil" as const, label: "Boil" },
+            ]}
+            value={animation}
+            onPick={(next) => {
+              set({ animation: next });
+              setTab(ANIMATION_TABS[next]);
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
+
   return (
     <Dialog id="export-dialog" title="Export" open={open} onClose={onClose}>
       {ink && (
-        <div class="export-content">
-          <div class="export-format">
-            <FormatMenu value={format} onPick={(next) => set({ format: next })} />
-            {(svg || moving) && (
-              <>
-                <span aria-hidden="true">Animation</span>
-                <Segmented
-                  ariaLabel="Animation"
-                  options={[
-                    ...(svg ? [{ value: "none" as const, label: "None" }] : []),
-                    { value: "once" as const, label: "Once" },
-                    { value: "loop" as const, label: "Loop" },
-                  ]}
-                  value={play}
-                  onPick={(next) => {
-                    if (!animated) setTab("timing");
-                    set({ play: next });
-                  }}
-                />
-              </>
-            )}
-          </div>
+        <div class="export-content" style={{ "--tall": out.height / out.width }}>
+          {!narrow && choices}
           <div class={`export-main ${view === "preview" || !exported ? page : ""}`}>
             {view === "preview" || !exported ? (
               <div class="export-preview">
@@ -372,6 +410,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             )}
           </div>
           <div class="export-settings">
+            {narrow && choices}
             <div class="tabs" role="tablist" aria-label="Settings">
               {tabs.map((t) => (
                 <button
@@ -489,6 +528,15 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               )}
               {shown === "timing" && (
                 <>
+                  <Segmented
+                    label="Play"
+                    options={[
+                      { value: "once", label: "Once" },
+                      { value: "loop", label: "Loop" },
+                    ]}
+                    value={loop ? "loop" : "once"}
+                    onPick={(v) => set({ loop: v === "loop" })}
+                  />
                   <div data-flash="drawing">
                     <Segmented
                       label="Playback speed"
@@ -501,7 +549,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     <Segmented
                       label="Frame rate (fps)"
                       options={FRAME_RATES[format].map((v) => ({ value: v, label: String(v) }))}
-                      value={fps}
+                      value={frameRate}
                       onPick={(v) => set(format === "gif" ? { gifFps: v } : { mp4Fps: v })}
                     />
                   )}
@@ -512,6 +560,17 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     loop={loop}
                     onPhase={(phase, ms) => set({ [phase]: ms })}
                   />
+                  {loop && (
+                    <Segmented
+                      label="Reset animation"
+                      options={[
+                        { value: "rewind" as const, label: "Rewind" },
+                        { value: "erase" as const, label: "Erase" },
+                      ]}
+                      value={settings.value.resetAs}
+                      onPick={(v) => set({ resetAs: v })}
+                    />
+                  )}
                   <Slider
                     label="Max pause between strokes (s)"
                     min={0}
@@ -538,9 +597,37 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                   </div>
                 </>
               )}
+              {shown === "boil" && (
+                <>
+                  <Slider
+                    label="Amount (%)"
+                    min={0}
+                    max={200}
+                    step={1}
+                    value={Math.round(settings.value.boilAmount * 100)}
+                    onInput={(v) => set({ boilAmount: v / 100 })}
+                  />
+                  <Segmented
+                    label="Drawings per second"
+                    options={BOIL_SPEEDS.map((v) => ({ value: v, label: String(v) }))}
+                    value={settings.value.boilSpeed}
+                    onPick={(v) => set({ boilSpeed: v })}
+                  />
+                  {format === "mp4" && (
+                    <Slider
+                      label="Length (s)"
+                      min={1}
+                      max={15}
+                      step={1}
+                      value={settings.value.boilLength / 1000}
+                      onInput={(s) => set({ boilLength: s * 1000 })}
+                    />
+                  )}
+                </>
+              )}
               {shown === "svg" && (
                 <>
-                  {animated && (
+                  {draws && (
                     <Segmented
                       label="Animation method"
                       options={[
@@ -570,23 +657,23 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                     value={precision ?? "auto"}
                     onPick={(v) => override({ precision: v === "auto" ? null : v })}
                   />
+                  {draws && (
+                    <Segmented
+                      label="Timing tolerance (ms)"
+                      options={TIMING_TOLERANCES.map((v) => ({
+                        value: v,
+                        label: v === "constant" ? "∞" : String(v),
+                      }))}
+                      value={settings.value.timingTolerance}
+                      onPick={(v) => set({ timingTolerance: v })}
+                    />
+                  )}
                   {animated && (
-                    <>
-                      <Segmented
-                        label="Timing tolerance (ms)"
-                        options={TIMING_TOLERANCES.map((v) => ({
-                          value: v,
-                          label: v === "constant" ? "∞" : String(v),
-                        }))}
-                        value={settings.value.timingTolerance}
-                        onPick={(v) => set({ timingTolerance: v })}
-                      />
-                      <Switch
-                        label="Respect reduced motion"
-                        on={settings.value.respectReducedMotion}
-                        onChange={(v) => set({ respectReducedMotion: v })}
-                      />
-                    </>
+                    <Switch
+                      label="Respect reduced motion"
+                      on={settings.value.respectReducedMotion}
+                      onChange={(v) => set({ respectReducedMotion: v })}
+                    />
                   )}
                 </>
               )}

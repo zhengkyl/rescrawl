@@ -11,11 +11,19 @@ import { pauseOffsets, type Stroke, strokeEnd, strokeStart } from "./stroke";
 // `maxPause`: real ms, longer gaps are cut to it
 // `width`, `height`: output px, also the view box
 // `margin`: minimum output px around the ink
+// `play`: "once" and "loop" draw the strokes as they
+// were drawn, "boil" loops the finished drawing redrawn
 // `delay`: ms before the first stroke, each loop
 // `speed`: relative to how it was drawn
 // `hold`: ms a loop shows the finished drawing
-// `reset`: ms a loop takes to play backwards
+// `reset`: ms a loop takes to clear the drawing
+// `resetAs`: "rewind" plays it backwards, "erase"
+// clears each stroke from its start, timed as drawn
 // `ghost`: opacity of the drawing under the ink
+// `boilAmount`: the farthest a boil moves a line, in
+// stroke sizes
+// `boilSpeed`: drawings shown per second
+// `boilLength`: ms of video, to the nearest whole loop
 // `timingTolerance`: ms a stroke may stray from its timing
 // "constant" plays each stroke at constant speed
 // `method`: "smil" plays in older browsers
@@ -29,12 +37,16 @@ export type ExportOptions = {
   width: number;
   height: number;
   margin: number;
-  play: "none" | "once" | "loop";
+  play: "none" | "once" | "loop" | "boil";
   delay: number;
   speed: number;
   hold: number;
   reset: number;
+  resetAs: "rewind" | "erase";
   ghost: number;
+  boilAmount: number;
+  boilSpeed: number;
+  boilLength: number;
   timingTolerance: number | "constant";
   method: "smil" | "css";
   respectReducedMotion: boolean;
@@ -86,10 +98,11 @@ export function placement(
 // `starts`, `durations`: long pauses capped
 // starts include the delay
 // `keys`: ms from a stroke's start, fraction drawn
+// `eraseKeys`: the same for an erase, null for a rewind
 // `drawn`: when the last stroke ends
 // `hold`: 0 without a loop
-// `reset`: backwards play, 0 without one
-// `backwards`: when the reset passes a time
+// `reset`: clearing the drawing, 0 without a loop
+// `resetAt`: when the reset passes a time
 // `cycle`: one play-through
 // `playTime`: `cycle` in real ms
 export type Timing = {
@@ -97,10 +110,11 @@ export type Timing = {
   starts: number[];
   durations: number[];
   keys: ArcKey[][];
+  eraseKeys: ArcKey[][] | null;
   drawn: number;
   hold: number;
   reset: number;
-  backwards: (ms: number) => number;
+  resetAt: (ms: number) => number;
   cycle: number;
   playTime: number;
 };
@@ -109,7 +123,7 @@ export function timing(
   strokes: Stroke[],
   o: Pick<
     ExportOptions,
-    "maxPause" | "play" | "delay" | "speed" | "hold" | "reset" | "timingTolerance"
+    "maxPause" | "play" | "delay" | "speed" | "hold" | "reset" | "resetAs" | "timingTolerance"
   >,
 ): Timing {
   // real ms to drawing time
@@ -120,44 +134,49 @@ export function timing(
   const starts = strokes.map((s, i) => delay + Math.round(strokeStart(s) - offsets[i]));
   const durations = strokes.map((s) => Math.max(1, Math.round(strokeEnd(s) - strokeStart(s))));
   const tolerance = o.timingTolerance === "constant" ? Infinity : o.timingTolerance * o.speed;
-  const keys = strokes.map((s, i) =>
-    strokeKeys(lineOf(s).nodes, strokeStart(s), durations[i], tolerance),
-  );
+  const keysWithin = (ms: number) =>
+    strokes.map((s, i) => strokeKeys(lineOf(s).nodes, strokeStart(s), durations[i], ms));
   const drawn = Math.max(delay + 1, ...starts.map((start, i) => start + durations[i]));
   const loop = o.play === "loop";
   const hold = loop ? Math.round(o.hold * o.speed) : 0;
   const reset = loop ? Math.round(o.reset * o.speed) : 0;
   const cycle = drawn + hold + reset;
+  const erases = reset > 0 && o.resetAs === "erase";
+  // ms of the reset for each ms of the drawing
+  const pace = reset / (drawn - delay);
   return {
     delay,
     starts,
     durations,
-    keys,
+    keys: keysWithin(tolerance),
+    eraseKeys: erases ? keysWithin(tolerance / pace) : null,
     drawn,
     hold,
     reset,
-    backwards: (ms) => cycle - (reset * (ms - delay)) / (drawn - delay),
+    resetAt: (ms) => (erases ? drawn + hold + pace * (ms - delay) : cycle - pace * (ms - delay)),
     cycle,
     playTime: Math.round(cycle / o.speed),
   };
 }
 
 // `t`: ms of drawing time
-// `s`: fraction of stroke `i` drawn
-// a reset retracts it at constant speed
+// `s`: fraction of stroke `i` drawn, past 1 by the
+// fraction erased
+// a rewind retracts it at constant speed
 export function cycleKeys(t: Timing, i: number): ArcKey[] {
   const start = t.starts[i];
   const end = start + t.durations[i];
+  const drawing = [{ t: 0, s: 0 }, ...t.keys[i].map((k) => ({ t: start + k.t, s: k.s }))];
+  if (t.reset === 0) return [...drawing, { t: t.cycle, s: 1 }];
+  if (t.eraseKeys != null) {
+    const erase = t.eraseKeys[i].map((k) => ({ t: t.resetAt(start + k.t), s: 1 + k.s }));
+    return [...drawing, ...erase, { t: t.cycle, s: 2 }];
+  }
   return [
-    { t: 0, s: 0 },
-    ...t.keys[i].map((k) => ({ t: start + k.t, s: k.s })),
-    ...(t.reset > 0
-      ? [
-          { t: t.backwards(end), s: 1 },
-          { t: t.backwards(start), s: 0 },
-          { t: t.cycle, s: 0 },
-        ]
-      : [{ t: t.cycle, s: 1 }]),
+    ...drawing,
+    { t: t.resetAt(end), s: 1 },
+    { t: t.resetAt(start), s: 0 },
+    { t: t.cycle, s: 0 },
   ];
 }
 

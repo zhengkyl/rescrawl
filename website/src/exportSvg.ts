@@ -1,6 +1,7 @@
 import { type CubicNode, decimalsFor, type OutlineNode, writeCurve, writeOutline } from "rescrawl";
 import { type ArcKey, nodeArcs } from "./arcKeys";
 import { bezierOf, lengthOf } from "./bezier";
+import { boiled, DRAWINGS } from "./boil";
 import { type Box, union } from "./box";
 import {
   cycleKeys,
@@ -39,14 +40,81 @@ export type Exported = {
 const MASK_PAD = 2;
 
 export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
+  const boils = o.play === "boil";
+  const versions = boils ? boiled(strokes, o.boilAmount) : [strokes];
+  const fit = placement(versions.flat(), o);
+  const t = timing(strokes, o);
+  const method = boils || o.play === "none" ? null : o.method;
+  const ghost = method != null && o.ghost > 0;
+  const cycle = Math.round((1000 * DRAWINGS) / o.boilSpeed);
+  const drawings = versions.map((v, k) =>
+    drawingOf(v, o, { fit, t, method, ghost, seed: SEED + k, turn: boils ? { k, cycle } : null }),
+  );
+  // pen strokes with a ghost are uses
+  const selector = ghost ? "mask path, use:not([mask])" : "path";
+
+  const backdrop =
+    o.background != null || (o.dark != null && o.dark.background != null)
+      ? [element("rect", [`width="100%"`, `height="100%"`, `fill="${o.background ?? "none"}"`])]
+      : [];
+  const body = [...backdrop, ...drawings.map((d) => d.content)].map((e) => e.replace(/^/gm, "  "));
+  const dark = o.dark == null ? [] : darkRules(strokes, o, o.dark);
+  // `still`: with the reduced motion rules
+  // `scheme`: "auto" follows the viewer's
+  function head(still: boolean, scheme: "auto" | "light" | "dark"): string[] {
+    const rules = [
+      ...(method === "css" ? cssAnimation(t, o, selector) : []),
+      ...(method && still && o.respectReducedMotion ? reducedMotion(method, selector) : []),
+      ...(boils && still && o.respectReducedMotion ? STILL_BOIL : []),
+      ...(scheme === "auto" ? media("prefers-color-scheme: dark", dark) : []),
+      ...(scheme === "dark" ? dark : []),
+    ];
+    if (rules.length === 0) return [];
+    return ["  <style>", ...rules.map((r) => `    ${r}`), "  </style>"];
+  }
+  const page = (still: boolean, scheme: "auto" | "light" | "dark") =>
+    [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${num(o.width)} ${num(o.height)}" width="${num(o.width)}" height="${num(o.height)}">`,
+      ...head(still, scheme),
+      ...body,
+      "</svg>",
+      "",
+    ].join("\n");
+  return {
+    svg: page(true, "auto"),
+    preview: page(false, "light"),
+    previewDark: page(false, "dark"),
+    width: o.width,
+    height: o.height,
+    finest: Math.max(...drawings.map((d) => d.finest)),
+    duration: method ? t.playTime : boils ? cycle : 0,
+    timeline: method ? timeline(t, o.speed) : null,
+  };
+}
+
+// `seed`: of its textures' noise
+// `turn`: when a boil shows it, `cycle` is ms
+type DrawingOptions = {
+  fit: Placement;
+  t: Timing;
+  method: "smil" | "css" | null;
+  ghost: boolean;
+  seed: number;
+  turn: { k: number; cycle: number } | null;
+};
+
+// the group that draws `strokes`
+// `finest`: as in Exported
+function drawingOf(
+  strokes: Stroke[],
+  o: ExportOptions,
+  { fit, t, method, ghost, seed, turn }: DrawingOptions,
+): { content: string; finest: number } {
   const curves = strokes.map(lineOf);
-  const fit = placement(strokes, o);
   // noise is fixed to the origin, so a textured file
   // keeps the drawing's and a group moves the ink
   const textured = strokes.some((s) => s.texture != null);
   const place = !textured ? fit : { ...fit, dx: 0, dy: 0 };
-  const t = timing(strokes, o);
-  const method = o.play === "none" ? null : o.method;
   // a coarser tolerance in output px needs a coarser grid
   const natural = curves.map((c) => decimalsFor(c.tolerance * place.scale));
   const decimals = natural.map((n) => Math.min(o.precision ?? n, n));
@@ -60,14 +128,17 @@ export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
     if (method === "css") {
       // steps of at most one grid step
       const drawnDecimals = splitDecimals(length * grid);
+      // erased to past the end, or rounding would
+      // leave a dot there
+      const reached = (s: number) => (s === 2 ? "2.01" : fixed(s, drawnDecimals));
       const points = keys.map(
-        (k) =>
-          `${fixed(k.s, drawnDecimals)} ${fixed((100 * k.t) / t.cycle, Math.max(0, timeDecimals - 2))}%`,
+        (k) => `${reached(k.s)} ${fixed((100 * k.t) / t.cycle, Math.max(0, timeDecimals - 2))}%`,
       );
       return [[`style="animation-timing-function: linear(${dedupe(points).join(", ")})"`], []];
     }
     // the dash covers the path, the gap is twice that
-    // offset by the dash hides it, offset 0 shows it
+    // offset by the dash hides it, offset 0 shows it,
+    // and on to minus the dash erases it
     // on the grid, or rounding down would show a dot
     const dash = Math.ceil((length + 0.1) * grid) / grid;
     const pairs = dedupe(
@@ -122,12 +193,11 @@ export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
   }
   const filters = sets.map(({ noise, members }) => {
     const ink = union(members.map((i) => boxOf(strokes[i])));
-    return noise && textureFilter(noise, ink, place.scale);
+    return noise && textureFilter(noise, ink, place.scale, seed);
   });
   // ids differ between drawings on one page
   const prefix = `m${hash([...lines.map((l) => l?.d), ...outlines.flat(), ...filters.flat(2)].join(""))}-`;
   let ids = 0;
-  const ghost = method != null && o.ghost > 0;
 
   // `own`: attributes not set by a group
   // with a ghost, the paths go in it
@@ -218,14 +288,6 @@ export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
   });
   // one group, so overlaps don't darken
   const ghostGroup = ghost ? [element("g", [`opacity="${num(o.ghost)}"`], under)] : [];
-  // pen strokes with a ghost are uses
-  const drawing = ghost ? "mask path, use:not([mask])" : "path";
-
-  const backdrop =
-    o.background != null || (o.dark != null && o.dark.background != null)
-      ? [element("rect", [`width="100%"`, `height="100%"`, `fill="${o.background ?? "none"}"`])]
-      : [];
-  const dark = o.dark == null ? [] : darkRules(strokes, o, o.dark);
   const content = element(
     "g",
     [
@@ -233,41 +295,16 @@ export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
       `stroke-linecap="round"`,
       `stroke-linejoin="round"`,
       ...(!textured ? [] : [`transform="translate(${num(fit.dx)} ${num(fit.dy)})"`]),
+      ...(turn == null ? [] : [`display="${shownAt(turn.k, 0)}"`]),
     ],
-    [...(defs.length > 0 ? [element("defs", [], defs)] : []), ...ghostGroup, ...body],
-  );
-
-  // `still`: with the reduced motion rules
-  // `scheme`: "auto" follows the viewer's
-  function head(still: boolean, scheme: "auto" | "light" | "dark"): string[] {
-    const rules = [
-      ...(method === "css" ? cssAnimation(t, o, drawing) : []),
-      ...(method && still && o.respectReducedMotion ? reducedMotion(method, drawing) : []),
-      ...(scheme === "auto" ? media("prefers-color-scheme: dark", dark) : []),
-      ...(scheme === "dark" ? dark : []),
-    ];
-    if (rules.length === 0) return [];
-    return ["  <style>", ...rules.map((r) => `    ${r}`), "  </style>"];
-  }
-  const page = (still: boolean, scheme: "auto" | "light" | "dark") =>
     [
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${num(o.width)} ${num(o.height)}" width="${num(o.width)}" height="${num(o.height)}">`,
-      ...head(still, scheme),
-      ...backdrop.map((e) => e.replace(/^/gm, "  ")),
-      content.replace(/^/gm, "  "),
-      "</svg>",
-      "",
-    ].join("\n");
-  return {
-    svg: page(true, "auto"),
-    preview: page(false, "light"),
-    previewDark: page(false, "dark"),
-    width: o.width,
-    height: o.height,
-    finest: Math.max(0, ...natural),
-    duration: method ? t.playTime : 0,
-    timeline: method ? timeline(t, o.speed) : null,
-  };
+      ...(turn == null ? [] : [turnOf(turn)]),
+      ...(defs.length > 0 ? [element("defs", [], defs)] : []),
+      ...ghostGroup,
+      ...body,
+    ],
+  );
+  return { content, finest: Math.max(0, ...natural) };
 }
 
 // CSS overrides the attributes it selects
@@ -297,13 +334,15 @@ const media = (query: string, rules: string[]) =>
 // `a`, `b`: where it starts and ends, as fractions
 // of the stroke, from nodeFractions
 function pieceKeys(keys: ArcKey[], a: number, b: number): ArcKey[] {
-  const share = (s: number) => (b > a ? clamp((s - a) / (b - a), 0, 1) : s > a ? 1 : 0);
+  const part = (s: number) => (b > a ? clamp((s - a) / (b - a), 0, 1) : s > a ? 1 : 0);
+  // past 1, the erase reaches the piece as drawing did
+  const share = (s: number) => (s <= 1 ? part(s) : 1 + part(s - 1));
   const out: ArcKey[] = [];
   keys.forEach((k, i) => {
     const prev = keys[i - 1];
     // a key where the stroke passes each end
     if (prev != null && prev.s !== k.s) {
-      const passed = [a, b]
+      const passed = [a, b, 1 + a, 1 + b]
         .map((e) => (e - prev.s) / (k.s - prev.s))
         .filter((u) => u > 0 && u < 1)
         .sort((u, v) => u - v);
@@ -327,7 +366,7 @@ function nodeFractions(nodes: CubicNode[]): number[] {
 
 // attributes and children of the canvas's filter,
 // in output px, around `ink`, drawing px
-function textureFilter(noise: Noise, ink: Box, scale: number): [string[], string[]] {
+function textureFilter(noise: Noise, ink: Box, scale: number, seed: number): [string[], string[]] {
   const shift = noise.shift * scale;
   // out a px for antialiasing and rounded paths
   const x = Math.floor(ink.x0 * scale - shift) - 1;
@@ -348,7 +387,7 @@ function textureFilter(noise: Noise, ink: Box, scale: number): [string[], string
         `type="fractalNoise"`,
         `baseFrequency="${Number((1 / (noise.size * scale)).toPrecision(6))}"`,
         `numOctaves="${noise.octaves}"`,
-        `seed="${SEED}"`,
+        `seed="${seed}"`,
       ]),
       element("feDisplacementMap", [
         `in="SourceGraphic"`,
@@ -410,6 +449,7 @@ function pathData(
 // lines that `selector` picks play the same keyframes
 // linear() easing sets the timing
 // pathLength="1", offset 1 hides, offset 0 shows
+// easing past 1 takes the offset below 0, to erase
 function cssAnimation(t: Timing, o: ExportOptions, selector: string): string[] {
   return [
     "@keyframes draw {",
@@ -426,6 +466,30 @@ function cssAnimation(t: Timing, o: ExportOptions, selector: string): string[] {
     "}",
   ];
 }
+
+// a boil's drawing `k` is on show in turn `j`
+const shownAt = (k: number, j: number) => (k === j ? "inline" : "none");
+
+function turnOf({ k, cycle }: { k: number; cycle: number }): string {
+  const turns = Array.from({ length: DRAWINGS }, (_, j) => shownAt(k, j));
+  return element("animate", [
+    `attributeName="display"`,
+    `values="${turns.join(";")}"`,
+    `calcMode="discrete"`,
+    `dur="${cycle}ms"`,
+    `repeatCount="indefinite"`,
+  ]);
+}
+
+// the first drawing
+const STILL_BOIL = media("prefers-reduced-motion: reduce", [
+  `[display="none"] {`,
+  "  display: none !important;",
+  "}",
+  `[display="inline"] {`,
+  "  display: inline !important;",
+  "}",
+]);
 
 // shows the drawing finished
 // !important beats SMIL's animated values
@@ -444,7 +508,8 @@ const fixed = (n: number, d: number) =>
   n
     .toFixed(d)
     .replace(/(\.\d*?)0+$/, "$1")
-    .replace(/\.$/, "");
+    .replace(/\.$/, "")
+    .replace(/^-0$/, "0");
 
 // read as f32 in Chromium and Firefox
 const MAX_DECIMALS = 7;

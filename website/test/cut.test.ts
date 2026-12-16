@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { finalWidth, makeFitCurve, makeWidths, type Point } from "rescrawl";
-import { cutAt, replayOf } from "../src/cut.ts";
+import { cutAt, cutFrom, replayOf, widthAt } from "../src/cut.ts";
 
 // right, a 400 ms rest at x = 200, and right again
 const points: Point[] = [];
@@ -54,6 +54,22 @@ test("a pool grows while the pen rests, then stays", () => {
   assert.ok(during[2] < finalWidth(pool));
   const after = cutAt(line, node.tEnd + 100).widths!;
   assert.ok(after.some((p) => finalWidth(p) === finalWidth(pool)));
+});
+
+test("what's left of an erased stroke starts where the pen was", () => {
+  const total = line.arcs[line.arcs.length - 1];
+  const last = curve.nodes[curve.nodes.length - 1];
+  for (let s = 0; s < total; s += 3) {
+    const rest = cutFrom(line, s);
+    const at = rest.widths!.map((p) => p.at);
+    assert.equal(at[0], 0, `${s} px`);
+    assert.ok(at[at.length - 1] <= rest.nodes.length - 1, `${s} px`);
+    at.forEach((v, i) => assert.ok(i === 0 || v >= at[i - 1], `${s} px`));
+    assert.equal(rest.widths![0].w, widthAt(widths, line.spots, s));
+    assert.equal(rest.nodes[rest.nodes.length - 1], last);
+    const { arcs } = replayOf(rest.nodes);
+    assert.ok(Math.abs(arcs[arcs.length - 1] - (total - s)) < 0.1, `${s} px`);
+  }
 });
 
 test("a line of one width is cut without widths", () => {

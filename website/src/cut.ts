@@ -66,6 +66,26 @@ export function cutAt(r: Replay, time: number): { nodes: CubicNode[]; widths?: W
   return { nodes: [...ns.slice(0, k), head, tip], widths: cutWidths(r, time, s, place, k + 1) };
 }
 
+// the stroke from arc length `s` on, its pools full
+// `s`: before its end
+export function cutFrom(r: Replay, s: number): { nodes: CubicNode[]; widths?: WidthPoint[] } {
+  const { nodes: ns, widths, arcs, spots } = r;
+  let k = 0;
+  while (k + 2 < ns.length && arcs[k + 1] <= s) k++;
+  const segment = bezierOf(ns[k], ns[k + 1]);
+  const u = uAfter(segment, s - arcs[k]);
+  const [, [{ x, y }, c1, c2]] = splitAt(segment, u);
+  const tail = { ...ns[k], x, y, corner: false, c1x: c1.x, c1y: c1.y, c2x: c2.x, c2y: c2.y };
+  const place = (at: number) => (at < k + 1 ? Math.max(0, (at - k - u) / (1 - u)) : at - k);
+  return {
+    nodes: [tail, ...ns.slice(k + 1)],
+    widths: widths && [
+      { at: 0, w: widthAt(widths, spots, s) },
+      ...widths.filter((_, i) => spots[i] > s + SAME).map((p) => ({ ...p, at: place(p.at) })),
+    ],
+  };
+}
+
 // the widths up to arc length `s`, at node `end` of the
 // cut line
 // `place`: from a place on the line to the cut one

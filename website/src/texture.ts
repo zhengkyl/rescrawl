@@ -13,6 +13,7 @@ export const TEXTURES: Record<string, { label: string; texture: InkTexture }> = 
   wobble: { label: "Wobble", texture: { size: 3, shift: 0.3, octaves: 2 } },
 };
 
+// of the noise; a boil counts up from it
 export const SEED = 1;
 // the noise channels that shift x and y
 export const SHIFT_X = "R";

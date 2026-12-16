@@ -1,10 +1,12 @@
 import { type CubicNode, type Outline, outlineInk } from "rescrawl";
 import { along } from "./arcKeys";
+import { boiled, DRAWINGS } from "./boil";
 import { type Box, union } from "./box";
-import { cutAt, replayOf } from "./cut";
+import { cutAt, cutFrom, replayOf } from "./cut";
 import {
   cycleKeys,
   type ExportOptions,
+  type Placement,
   placement,
   type Timeline,
   timeline,
@@ -16,20 +18,9 @@ import { fractalNoise } from "./noise";
 import { type Stroke, strokeStart } from "./stroke";
 import { type InkRun, inkRuns, type Noise, noiseOf, SEED, SHIFT_X, SHIFT_Y } from "./texture";
 
-type FrameOptions = Pick<
+type FrameOptions = Omit<
   ExportOptions,
-  | "maxPause"
-  | "width"
-  | "height"
-  | "margin"
-  | "play"
-  | "delay"
-  | "speed"
-  | "hold"
-  | "reset"
-  | "ghost"
-  | "background"
-  | "colors"
+  "timingTolerance" | "method" | "respectReducedMotion" | "dark" | "precision"
 >;
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -38,7 +29,8 @@ type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 // `draw`: the frame `ms` into a cycle,
 // the finished drawing when still
 // `progress`: the fraction of each stroke's time drawn
-// at `ms`; frames with the same progress look the same
+// at `ms`, past 1 by the fraction of its length erased;
+// frames with the same progress look the same
 // `updater`: draws frames on `ctx` in any order, each
 // over the one before: it redraws the strokes that
 // changed and returns the box redrawn, output px, null
@@ -53,13 +45,62 @@ export type Frames = {
   updater: (ctx: Context) => (ms: number) => Box | null;
 };
 
+export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
+  if (o.play === "boil") return boilFrames(strokes, o);
+  return drawingFrames(strokes, o, placement(strokes, o), SEED);
+}
+
+// each of its drawings is a still, drawn once
+function boilFrames(strokes: Stroke[], o: FrameOptions): Frames {
+  const drawings = boiled(strokes, o.boilAmount);
+  const fit = placement(drawings.flat(), o);
+  const stills = drawings.map((d, k) => drawingFrames(d, { ...o, play: "none" }, fit, SEED + k));
+  const images: OffscreenCanvas[] = [];
+  const imageOf = (k: number) => {
+    if (images[k] == null) {
+      images[k] = new OffscreenCanvas(o.width, o.height);
+      stills[k].draw(images[k].getContext("2d")!, 0);
+    }
+    return images[k];
+  };
+  const step = 1000 / o.boilSpeed;
+  const cycles = Math.max(1, Math.round(o.boilLength / (DRAWINGS * step)));
+  // a frame's time can round to just before its turn
+  const turnAt = (ms: number) => Math.floor(ms / step + 1e-6) % DRAWINGS;
+  const draw = (ctx: Context, k: number) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, o.width, o.height);
+    ctx.drawImage(imageOf(k), 0, 0);
+  };
+  return {
+    ...stills[0],
+    duration: cycles * DRAWINGS * step,
+    draw: (ctx, ms) => draw(ctx, turnAt(ms)),
+    updater(ctx) {
+      let drawn: number | null = null;
+      return (ms) => {
+        const k = turnAt(ms);
+        if (k === drawn) return null;
+        drawn = k;
+        draw(ctx, k);
+        return { x0: 0, y0: 0, x1: o.width, y1: o.height };
+      };
+    },
+  };
+}
+
 // A stroke in progress is the final curve cut at the
 // pen, with the widths up to there. Its outline is
 // clipped to the final one, so the ink stays inside
 // where it ends up. A pool grows while the pen rests.
-// The reset retracts the curve with its pools full.
-export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
-  const { scale, dx, dy } = placement(strokes, o);
+// The reset cuts the curve with its pools full.
+// `seed`: of its textures' noise
+function drawingFrames(
+  strokes: Stroke[],
+  o: FrameOptions,
+  { scale, dx, dy }: Placement,
+  seed: number,
+): Frames {
   // exact timing, the tolerance is for file size
   const t = timing(strokes, { ...o, timingTolerance: 0 });
   const animated = o.play !== "none";
@@ -90,28 +131,31 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
   const runs = inkRuns(strokes, scale);
   const keys = strokes.map((_, i) => cycleKeys(t, i));
   const replays = strokes.map((s) => replayOf(lineOf(s).nodes, s.widths));
+  const lengths = replays.map(({ arcs }) => arcs[arcs.length - 1]);
   const begins = strokes.map(strokeStart);
   // a rest changes a stroke where its ink pools
   const pools = strokes.map((s) => s.widths?.some((p) => p.grow != null) ?? false);
   // the fraction of stroke `i`'s time at `time`
   const fraction = (i: number, time: number) => clamp((time - begins[i]) / t.durations[i], 0, 1);
 
-  // `f`: fraction of stroke `i`'s time drawn
+  // `f`: of stroke `i`, from `progress`
   function paint(ctx: Context, i: number, f: number) {
-    if (f <= 0) return;
     const stroke = strokes[i];
     const color = o.colors[stroke.color] ?? stroke.color;
-    const cut = () => cutAt(replays[i], begins[i] + f * t.durations[i]);
+    const cut = () =>
+      f < 1
+        ? cutAt(replays[i], begins[i] + f * t.durations[i])
+        : cutFrom(replays[i], (f - 1) * lengths[i]);
     if (stroke.widths == null) {
       ctx.strokeStyle = color;
       ctx.lineWidth = stroke.size;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      ctx.stroke(f >= 1 ? finished[i] : linePath(cut().nodes, dot));
+      ctx.stroke(f === 1 ? finished[i] : linePath(cut().nodes, dot));
       return;
     }
     ctx.fillStyle = color;
-    if (f >= 1) {
+    if (f === 1) {
       ctx.fill(finished[i]);
       return;
     }
@@ -127,7 +171,7 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
     if (!animated) return strokes.map(() => 1);
     const now = t.playTime > 0 ? clamp(ms / t.playTime, 0, 1) * t.cycle : t.cycle;
     return strokes.map((_, i) => {
-      const { arcs, times } = replays[i];
+      const { times } = replays[i];
       if (now <= t.drawn) {
         const f = clamp((now - t.starts[i]) / t.durations[i], 0, 1);
         if (pools[i] || f <= 0 || f >= 1) return f;
@@ -135,11 +179,12 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
         const arc = along(times, "t", begins[i] + f * t.durations[i]);
         return fraction(i, along(times, "s", arc));
       }
-      // the reset's place along the stroke, as a time
       const s = along(keys[i], "t", now);
-      const total = arcs[arcs.length - 1];
-      if (s <= 0 || s >= 1 || total === 0) return s;
-      return fraction(i, along(times, "s", s * total));
+      // a dot goes all at once
+      if (lengths[i] === 0) return s > 1 ? 2 : s;
+      if (s <= 0 || s >= 1) return s;
+      // the rewind's place along the stroke, as a time
+      return fraction(i, along(times, "s", s * lengths[i]));
     });
   }
 
@@ -165,14 +210,14 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
   // their noise; they're painted whole, as in a whole
   // frame
   function drawRun(ctx: Context, fs: number[], { noise, members }: InkRun, box: Box) {
-    const group = members.filter((k) => fs[k] > 0 && meets(reach[k], box));
+    const group = members.filter((k) => shows(fs[k]) && meets(reach[k], box));
     if (group.length === 0) return;
     if (noise == null) {
       ctx.setTransform(...transform);
       for (const k of group) paint(ctx, k, fs[k]);
       return;
     }
-    const shift = makeShift(noise, transform, width, height);
+    const shift = makeShift(noise, seed, transform, width, height);
     const near = union(group.map((k) => reach[k]!));
     const x0 = Math.max(box.x0, near.x0);
     const y0 = Math.max(box.y0, near.y0);
@@ -279,7 +324,7 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
         const run = runs.find((r) => r.members.includes(changed[0]))!;
         const first = run.members[0];
         const last = run.members[run.members.length - 1];
-        const above = (f: number, k: number) => k > last && f > 0 && meets(reach[k], box);
+        const above = (f: number, k: number) => k > last && shows(f) && meets(reach[k], box);
         if (changed[changed.length - 1] > last || fs.some(above)) {
           without = null;
           render(layer, fs, box);
@@ -305,6 +350,9 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
     },
   };
 }
+
+// `f`: from `progress`, 2 once erased
+const shows = (f: number) => f > 0 && f < 2;
 
 // whether boxes `a` and `b` share a pixel
 const meets = (a: Box | null, b: Box) =>
@@ -332,17 +380,18 @@ const recentShifts = new Map<string, Shift>();
 // as the canvas's filter moves ink, with `transform`
 function makeShift(
   noise: Noise,
+  seed: number,
   transform: readonly number[],
   width: number,
   height: number,
 ): Shift {
-  const key = JSON.stringify([noise, transform, width, height]);
+  const key = JSON.stringify([noise, seed, transform, width, height]);
   const recent = recentShifts.get(key);
   if (recent !== undefined) return recent;
   if (recentShifts.size >= 8) recentShifts.delete(recentShifts.keys().next().value!);
   const [scale, , , , dx, dy] = transform;
   const most = noise.shift * scale;
-  const noiseAt = fractalNoise(SEED, noise.octaves);
+  const noiseAt = fractalNoise(seed, noise.octaves);
   const x = "RGBA".indexOf(SHIFT_X);
   const y = "RGBA".indexOf(SHIFT_Y);
   const fromX = new Int16Array(width * height);
