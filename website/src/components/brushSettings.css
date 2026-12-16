@@ -56,7 +56,9 @@
 .brush-settings {
   height: 100%;
   display: grid;
-  grid-template: "tabs pad" auto "knobs pad" minmax(0, 1fr) / 280px minmax(0, 1fr);
+  grid-template:
+    "tabs pad" auto "name pad" auto "knobs pad" minmax(0, 1fr)
+    / 280px minmax(0, 1fr);
 }
 .brush-settings .tabs {
   grid-area: tabs;
@@ -90,8 +92,22 @@
   font-size: var(--font-sm);
   font-weight: normal;
 }
-.brush-settings .field input {
+.brush-name {
+  grid-area: name;
+  margin: 12px 12px 0;
+}
+.brush-name input {
   font-weight: 600;
+}
+.arts button {
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  align-items: flex-start;
+  overflow: hidden;
+}
+.arts svg {
+  flex: none;
 }
 
 .brush-settings .pad {
@@ -175,10 +191,18 @@
     padding: 0 12px 8px;
     background: var(--surface);
   }
+  .brush-name {
+    margin: 0 12px 8px;
+  }
+  /* what's under it starts at the same place with the name
+     and without */
   .brush-settings .pad {
-    height: 256px;
+    height: 296px;
     display: flex;
     flex-direction: column;
+  }
+  .brush-name + .pad {
+    height: 256px;
   }
   #brush-pad {
     flex: 1;
@@ -187,6 +211,6 @@
   /* under the drawing, which is too small to cover */
   .pad-ink {
     position: static;
-    padding: 0 8px 8px;
+    padding: 0 12px 8px;
   }
 }

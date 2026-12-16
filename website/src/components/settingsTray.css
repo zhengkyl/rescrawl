@@ -4,8 +4,8 @@
    --out: 1 when open
    on the dialog, whose other parts make room for it */
 #brush-settings {
-  --rise: 108px;
-  --held: 24px;
+  --rise: 80px;
+  --held: 32px;
   --tall: calc(44px + var(--rise) + var(--held));
   --out: calc(1 - var(--shut));
 }
@@ -13,8 +13,8 @@
    as little */
 @media (orientation: landscape) and (max-height: 560px) {
   #brush-settings {
-    --rise: 78px;
-    --held: 18px;
+    --rise: 56px;
+    --held: 24px;
   }
 }
 /* its tray is in this one's place */
@@ -51,19 +51,25 @@ body:has(#brush-settings[open]) #tray-wrap > .tray {
   rotate: calc(var(--shut) * -90deg);
 }
 
+/* --tray-up: --up in the tray, where it starts from */
 .tray-stand .tool {
   --up: 0px;
+  --tray-up: 0px;
   cursor: grab;
-  translate: 0 calc(var(--out) * -1 * var(--rise));
+  translate: 0 calc(var(--shut) * (var(--up) - var(--tray-up)) - var(--out) * var(--rise));
   transition:
     top 0.18s ease-out,
     left 0.2s ease-out,
     width 0.2s ease-out;
 }
-/* the tray lifts it 20px */
+/* down to the tray's bottom, as a gap under it looks like
+   it's held */
+.tray-stand .tool.eraser {
+  --up: -8px;
+}
 .tray-stand .tool.on {
   --up: var(--held);
-  translate: 0 calc(var(--shut) * (var(--held) - 20px) - var(--out) * var(--rise));
+  --tray-up: 20px;
 }
 /* its copy is carried and held instead */
 .tray-stand .tool.copied {
@@ -82,10 +88,11 @@ body:has(#brush-settings[open]) #tray-wrap > .tray {
 
 /* The trash and the plus: a dotted place for a tool, on
    the tray at either end of them. They fade as they
-   rise. */
+   rise from behind it. */
 .ghost-tool {
   --ink-faint: 1;
   position: absolute;
+  z-index: -2;
   bottom: calc(100% + 6px);
   width: 40px;
   height: 72px;
@@ -94,7 +101,7 @@ body:has(#brush-settings[open]) #tray-wrap > .tray {
   background: color-mix(in srgb, var(--surface) 35%, transparent);
   opacity: calc(var(--out) * var(--ink-faint));
   pointer-events: auto;
-  translate: 0 calc(var(--shut) * 40px);
+  translate: 0 calc(var(--shut) * (100% + 6px));
   transition:
     background 0.12s,
     border-color 0.12s,
@@ -117,16 +124,27 @@ body:has(#brush-settings[open]) #tray-wrap > .tray {
 }
 .trash {
   right: calc(100% + 8px);
+  background: color-mix(in srgb, var(--danger) 20%, transparent);
 }
 .plus {
   left: calc(100% + 8px);
 }
-.trash:not(:disabled) {
+.trash,
+.trash:disabled {
+  border-color: currentColor;
   color: var(--danger-text);
+}
+@media (hover: hover) {
+  .trash:not(:disabled):hover {
+    background: color-mix(in srgb, var(--danger) 40%, transparent);
+  }
 }
 /* a brush is carried, then over it */
 .ghost-tool.ready {
   background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+.trash.ready {
+  background: color-mix(in srgb, var(--danger) 35%, transparent);
 }
 .ghost-tool.over {
   scale: 1.1;
@@ -136,7 +154,6 @@ body:has(#brush-settings[open]) #tray-wrap > .tray {
   background: var(--on);
 }
 .trash.over {
-  border-color: var(--danger);
   background: var(--danger);
   color: #fff;
 }
@@ -155,25 +172,36 @@ body:has(#brush-settings[open]) #tray-wrap > .tray {
   z-index: 2;
   top: 0;
   left: 0;
-  line-height: 0;
-  pointer-events: none;
-}
-.carried > div {
   width: 0;
   display: flex;
   justify-content: center;
-  rotate: 4deg;
-  transform-origin: 50% 80px;
+  line-height: 0;
+  pointer-events: none;
+}
+/* it leans and grows when picked up, and is itself again
+   in its place */
+.tray-stand .tool-body {
+  transform-origin: 50% 100px;
   transition:
-    rotate 0.14s,
-    scale 0.14s;
+    rotate 0.14s ease-out,
+    scale 0.14s ease-out;
 }
-.carried > .over {
-  rotate: -14deg;
+.tray-stand .tool.gone .tool-body,
+.carried .tool-body {
+  rotate: 8deg;
+  scale: 1.08;
+}
+.carried .tool-body {
+  animation: pick-up 0.14s ease-out;
+}
+@keyframes pick-up {
+  from {
+    rotate: 0deg;
+    scale: 1;
+  }
+}
+.carried.over .tool-body {
   scale: 0.8;
-}
-.carried svg {
-  flex: none;
 }
 
 /* At the top of the screen, clear of the tools. Placed

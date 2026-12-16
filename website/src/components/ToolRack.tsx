@@ -147,7 +147,7 @@ export function ToolRack({
             return (
               <button
                 key={t.id}
-                class={`tool${on ? " on" : ""}${more ? ` ${more}` : ""}`}
+                class={`tool${on ? " on" : ""}${t.id === "eraser" ? " eraser" : ""}${more ? ` ${more}` : ""}`}
                 style={{ "--at": order.indexOf(t) }}
                 aria-pressed={on}
                 {...presses(t)}

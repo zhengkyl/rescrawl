@@ -293,14 +293,13 @@ export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose:
           </Icon>
         </button>
         {carried && (
-          <div class="carried" style={{ translate: `${carried.x}px ${carried.y}px` }}>
-            <div class={carried.over === "trash" ? "over" : ""}>
-              <ToolArt
-                tool={
-                  copies ? { ...carried.tool, name: freeName(carried.tool.name) } : carried.tool
-                }
-              />
-            </div>
+          <div
+            class={`carried${carried.over === "trash" ? " over" : ""}`}
+            style={{ translate: `${carried.x}px ${carried.y}px` }}
+          >
+            <ToolArt
+              tool={copies ? { ...carried.tool, name: freeName(carried.tool.name) } : carried.tool}
+            />
           </div>
         )}
       </div>

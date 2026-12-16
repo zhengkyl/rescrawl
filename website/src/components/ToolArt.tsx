@@ -1,129 +1,13 @@
-import type { ComponentChildren } from "preact";
-import { useId } from "preact/hooks";
 import { type Brush, screenSize, type TrayTool } from "../brushes";
 import { useApp } from "../context";
+import { TOOL_ARTS } from "../toolArts";
 
-// room for the nib's keyline, iOS Safari clips overflow
-// style.css lifts include it
+// px over the tip, as iOS Safari clips the shadow of what
+// overflows; style.css lifts include it
 const HEADROOM = 6;
 // the tray shows the top of it
 const ART_HEIGHT = 190 + HEADROOM;
-
-// filled in order; the keyline is each part
-// again, wider, in the tray's color, so the
-// nib stands clear of the ink dot behind it
-type Part = { d: string; fill: string };
-
-function Art({
-  width,
-  parts,
-  children,
-}: {
-  width: number;
-  parts: Part[];
-  children?: ComponentChildren;
-}) {
-  return (
-    <svg
-      class="tool-art"
-      viewBox={`0 ${-HEADROOM} ${width} ${ART_HEIGHT}`}
-      width={width}
-      height={ART_HEIGHT}
-      aria-hidden="true"
-    >
-      <g class="keyline">
-        {parts.map((p) => (
-          <path key={p.d} d={p.d} />
-        ))}
-      </g>
-      <g class="parts">
-        {parts.map((p) => (
-          <path key={p.d} d={p.d} fill={p.fill} />
-        ))}
-      </g>
-      {children}
-    </svg>
-  );
-}
-
-const METAL = "#b3b8be";
-const GRIP = "#8d939a";
-const BAND = "#c9cdd2";
-// a flat shadow down the right side
-const FACET = "#000";
-const FACET_OPACITY = 0.12;
-
-// the art doesn't change with size; the ink dot shows it
-function PenArt({ color }: { color: string }) {
-  return (
-    <Art
-      width={40}
-      parts={[
-        { d: "M18.8 1.2a1.2 1.2 0 0 1 2.4 0V9h-2.4z", fill: color },
-        { d: "M18.2 8h3.6l.7 6.5h-5z", fill: METAL },
-        { d: "M17.3 14h5.4L28 29H12z", fill: GRIP },
-        { d: "M12 29h16v3H12z", fill: BAND },
-        { d: "M12 32h16v152q0 6-6 6h-4q-6 0-6-6z", fill: color },
-      ]}
-    >
-      <path d="M21 14h1.7L28 29h-4zM23 32h5v152q0 6-5 6z" fill={FACET} opacity={FACET_OPACITY} />
-    </Art>
-  );
-}
-
-const HAIR =
-  "M14 24C13.2 20 12.8 17 13 13.5C13.4 8 18.6 2.5 20 0C21.4 2.5 26.6 8 27 13.5C27.2 17 26.8 20 26 24Z";
-// dry hair below the dipped tip
-const HAIR_DRY = "#a89f92";
-
-function BristleArt({ color }: { color: string }) {
-  const id = useId();
-  return (
-    <Art
-      width={40}
-      parts={[
-        { d: HAIR, fill: `url(#${id})` },
-        { d: "M14 23h12v13.5H14z", fill: METAL },
-        {
-          d: "M14 36h12c1 8 2 16 2 24 0 44-2 92-4 127a4 4 0 0 1-8 0C14 152 12 104 12 60c0-8 1-16 2-24z",
-          fill: color,
-        },
-      ]}
-    >
-      <defs>
-        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0.55" stop-color={color} />
-          <stop offset="0.55" stop-color={HAIR_DRY} />
-        </linearGradient>
-      </defs>
-      <path d="M14 27h12M14 32.5h12" stroke="#000" stroke-opacity="0.18" />
-      <path
-        d="M22.5 36H26c1 8 2 16 2 24 0 44-2 92-4 127a4 4 0 0 1-3 3.5c2-44 3-110 1.5-154.5z"
-        fill={FACET}
-        opacity={FACET_OPACITY}
-      />
-    </Art>
-  );
-}
-
-function EraserArt() {
-  return (
-    <Art
-      width={56}
-      parts={[
-        { d: "M10 30V8q0-6 6-6h24q6 0 6 6v22z", fill: "#f4f4f2" },
-        { d: "M8 28h40v156q0 6-6 6H14q-6 0-6-6z", fill: GRIP },
-      ]}
-    >
-      <path d="M8 33h40" stroke={BAND} stroke-width="1.5" />
-      <path
-        d="M38 2.3q8 0 8 5.7V30h-8zM40 28h8v156q0 6-6 6h-2z"
-        fill={FACET}
-        opacity={FACET_OPACITY / 2}
-      />
-    </Art>
-  );
-}
+const ART_WIDTH = 40;
 
 // out of 255, over which the name is dark
 const PALE = 140;
@@ -132,20 +16,75 @@ function isPale(hex: string): boolean {
   return 0.299 * r + 0.587 * g + 0.114 * b > PALE;
 }
 
+function printOn(art: keyof typeof TOOL_ARTS, color: string): string {
+  return isPale(TOOL_ARTS[art].body ?? color) ? "#222" : "#fff";
+}
+
+// px the light rim on the right is wide
+const RIM = 1.2;
+const viewBox = (height: number) => `0 ${-HEADROOM} ${ART_WIDTH} ${height}`;
+
+// `height`: cuts it off there
+export function Art({
+  art,
+  color = "",
+  height = ART_HEIGHT,
+}: {
+  art: keyof typeof TOOL_ARTS;
+  color?: string;
+  height?: number;
+}) {
+  const { parts, details, thin = 0 } = TOOL_ARTS[art];
+  return (
+    <svg
+      class="tool-art"
+      viewBox={viewBox(height)}
+      width={ART_WIDTH}
+      height={height}
+      style={{ color, "--print": printOn(art, color) }}
+      aria-hidden="true"
+    >
+      <g class="parts">
+        {/* The rim is what shows of the same shape from
+            behind. Not a mask, which Safari keeps at the
+            size it first had as the tool grows. */}
+        {parts.slice(thin).map(([d, fill]) => (
+          <path
+            key={`rim ${d}`}
+            d={d}
+            transform={`translate(${RIM})`}
+            style={{ fill: `color-mix(in srgb, ${fill} 25%, #fff)` }}
+          />
+        ))}
+        {parts.map(([d, fill]) => (
+          <path key={d} d={d} fill={fill} />
+        ))}
+      </g>
+      <g class="details">
+        {details.map((attributes) => (
+          <path key={attributes.d} {...attributes} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+// px from the top of the art
+const NAME_TOP = 70;
+
 // a tool with its name down the shaft, which the tray
 // shows in brush settings
 export function ToolArt({ tool }: { tool: TrayTool }) {
-  const pale = isPale(tool.id === "eraser" ? GRIP : tool.color);
-  let art = <EraserArt />;
-  if (tool.id !== "eraser") {
-    const Preset = tool.preset === "pen" ? PenArt : BristleArt;
-    art = <Preset color={tool.color} />;
-  }
+  const [art, color] = tool.id === "eraser" ? (["eraser", ""] as const) : [tool.art, tool.color];
+  const { nameEnd = 174 } = TOOL_ARTS[art];
+  const maxHeight = HEADROOM + nameEnd - NAME_TOP;
   return (
-    <>
-      {art}
-      <span class={`tool-name${pale ? " on-pale" : ""}`}>{tool.name}</span>
-    </>
+    <span class="tool-body">
+      <Art art={art} color={color} />
+      <span class="tool-name" style={{ color: printOn(art, color), top: NAME_TOP, maxHeight }}>
+        {tool.name}
+      </span>
+    </span>
   );
 }
 
@@ -160,16 +99,32 @@ const CHIP_RIM = 3;
 // the size as drawn at this zoom, in the tool's color
 // part of the held tool's button, so a press on
 // it is a press on the tool
+// in the art's coordinates, so it's centered on the tool,
+// whose rim doesn't count
 export function InkDot({ brush }: { brush: Brush }) {
   const { view } = useApp();
   const size = screenSize(brush.size, view.zoom.value);
-  const chip = Math.max(CHIP_MIN, size + 2 * CHIP_RIM);
+  const radius = Math.max(CHIP_MIN, size + 2 * CHIP_RIM) / 2;
+  const center = { cx: ART_WIDTH / 2, cy: radius - DOT_RISE };
   return (
-    <span
+    <svg
       class="ink-dot"
-      style={{ width: chip, height: chip, top: HEADROOM - DOT_RISE, marginLeft: -chip / 2 }}
+      width={ART_WIDTH}
+      height={ART_HEIGHT}
+      viewBox={viewBox(ART_HEIGHT)}
+      style={{
+        marginLeft: -ART_WIDTH / 2,
+        clipPath: `circle(${radius}px at 50% ${center.cy + HEADROOM}px)`,
+      }}
     >
-      <span style={{ width: size, height: size, background: brush.color }} />
-    </span>
+      <circle class="chip" {...center} r={radius} />
+      {/* less half its line */}
+      <circle class="ink" {...center} r={Math.max(size - 1, 0.5) / 2} fill={brush.color} />
+      {/* the tool in the chip's gray, wider, so that its
+          tip stands clear of the same color */}
+      {TOOL_ARTS[brush.art].parts.map(([d]) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
   );
 }

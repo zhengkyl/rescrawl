@@ -4,12 +4,14 @@ import { useApp } from "../context";
 import { PRESSURE_CURVES, type PressureCurve, SIZE_CURVES, type SizeCurve } from "../curves";
 import { type BrushKnobs, PRESET_KNOBS, SPEED_PRESET, type SpeedKnobs, speedKnobs } from "../ink";
 import { type BrushScaling, prefs } from "../prefs";
+import { type BrushArt, BRUSH_ARTS, TOOL_ARTS } from "../toolArts";
 import { BrushControls } from "./BrushControls";
 import { BrushPad } from "./BrushPad";
 import { Segmented, Slider, Switch } from "./Controls";
 import { Dialog } from "./Drawer";
 import { meetTray, Removed, SettingsTray } from "./SettingsTray";
 import { sameTexture, TEXTURES } from "./textures";
+import { Art } from "./ToolArt";
 import "./brushSettings.css";
 
 type NumberKeys<T> = { [K in keyof T]-?: T[K] extends number ? K : never }[keyof T];
@@ -141,29 +143,58 @@ function TextureControls({
   );
 }
 
+function NameField({ brush: { id, name } }: { brush: Brush }) {
+  // not blank, once left for another brush too
+  const fill = () => {
+    const brush = brushOf(id);
+    if (brush?.name.trim() === "") editBrush(id, { name: PRESET_NAMES[brush.preset] });
+  };
+  useEffect(() => fill, []);
+  return (
+    <label class="field brush-name">
+      <input
+        type="text"
+        value={name}
+        aria-label="Brush name"
+        spellcheck={false}
+        onInput={(e) => editBrush(id, { name: e.currentTarget.value })}
+        onBlur={fill}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+      />
+    </label>
+  );
+}
+
+// px, the tips as they stand in the tray
+const TIP_HEIGHT = 48;
+
+function ArtPicker({ brush: { id, art, color } }: { brush: Brush }) {
+  return (
+    <div class="arts">
+      <Segmented<BrushArt>
+        ariaLabel="Tool"
+        options={BRUSH_ARTS.map((value) => ({
+          value,
+          label: TOOL_ARTS[value].label,
+          icon: <Art art={value} color={color} height={TIP_HEIGHT} />,
+        }))}
+        value={art}
+        onPick={(art) => editBrush(id, { art })}
+      />
+    </div>
+  );
+}
+
 // its knobs change as they move, and the pad's ink, but
 // no finished stroke
-function BrushTab({ brush: { id, name, preset, knobs } }: { brush: Brush }) {
+function BrushTab({ brush }: { brush: Brush }) {
+  const { id, preset, knobs } = brush;
   const set = (patch: Partial<BrushKnobs>) => editBrush(id, { knobs: { ...knobs, ...patch } });
   return (
     <>
-      <section>
-        <label class="field">
-          <input
-            type="text"
-            value={name}
-            aria-label="Brush name"
-            spellcheck={false}
-            onInput={(e) => editBrush(id, { name: e.currentTarget.value })}
-            onBlur={() => {
-              if (name.trim() === "") editBrush(id, { name: PRESET_NAMES[preset] });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-            }}
-          />
-        </label>
-      </section>
+      <ArtPicker brush={brush} />
       <section>
         <h2>Width</h2>
         <Slider
@@ -289,6 +320,7 @@ export function BrushSettings({ open, onClose }: { open: boolean; onClose: () =>
             }}
           />
         </div>
+        {held != null && tab === "brush" && <NameField key={`name ${held.id}`} brush={held} />}
         <BrushPad brush={last} onClose={onClose}>
           {held != null && (
             <div class="pad-ink">

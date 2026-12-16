@@ -5,15 +5,18 @@ import { clamp } from "./math";
 import { prefs } from "./prefs";
 import { savedSignal } from "./storage";
 import { type Preset, PRESET_LOOKS } from "./stroke";
+import type { BrushArt } from "./toolArts";
 
 // A brush in the tray. It draws new strokes, finished
 // ones keep what it made.
-// `preset`: what it started as, for its art, its size
-// slider and its reset
+// `preset`: what it started as, for its size slider and
+// its reset
+// `art`: how it looks in the tray
 export type Brush = {
   id: number;
   name: string;
   preset: Preset;
+  art: BrushArt;
   size: number;
   color: string;
   knobs: BrushKnobs;
@@ -30,6 +33,7 @@ export const PRESET_NAMES: Record<Preset, string> = { pen: "Pen", brush: "Brush"
 export const presetBrush = (preset: Preset): Omit<Brush, "id"> => ({
   name: PRESET_NAMES[preset],
   preset,
+  art: preset,
   ...PRESET_LOOKS[preset],
   knobs: PRESET_KNOBS[preset],
 });
@@ -37,7 +41,7 @@ export const presetBrush = (preset: Preset): Omit<Brush, "id"> => ({
 // `tools`: in the tray's order
 // `held`: the last brush held, its id
 // bump when a knob's meaning, default or range changes
-export const tray = savedSignal("rescrawl-tray-2", {
+export const tray = savedSignal("rescrawl-tray-3", {
   tools: [
     { id: 1, ...presetBrush("pen") },
     { id: 2, ...presetBrush("brush") },
