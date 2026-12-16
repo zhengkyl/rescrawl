@@ -12,7 +12,8 @@ import {
   overrides,
   stem,
 } from "../exportOverrides";
-import { type DarkColors, type ExportOptions, exportSvg, type Timeline } from "../exportSvg";
+import type { DarkColors, ExportOptions, Timeline } from "../exportPlan";
+import { exportSvg } from "../exportSvg";
 import { inkBounds } from "../hitTest";
 import { useNarrow } from "../hooks/useNarrow";
 import { usePlayhead } from "../hooks/usePlayhead";

@@ -1,9 +1,7 @@
 import { type CubicNode, type Outline, outlineInk } from "rescrawl";
 import { along } from "./arcKeys";
 import { type Box, union } from "./box";
-import { isPlain, octavesAt, SEED, sharesFilter, SHIFT_X, SHIFT_Y } from "./components/textures";
 import { cutAt, replayOf } from "./cut";
-import { inkBounds } from "./hitTest";
 import {
   cycleKeys,
   type ExportOptions,
@@ -11,13 +9,14 @@ import {
   type Timeline,
   timeline,
   timing,
-} from "./exportSvg";
+} from "./exportPlan";
 import { boxOf, lineOf, outlineOf } from "./ink";
 import { clamp } from "./math";
 import { fractalNoise } from "./noise";
-import { type InkTexture, type Stroke, strokeStart } from "./stroke";
+import { type Stroke, strokeStart } from "./stroke";
+import { type InkRun, inkRuns, type Noise, noiseOf, SEED, SHIFT_X, SHIFT_Y } from "./texture";
 
-export type FrameOptions = Pick<
+type FrameOptions = Pick<
   ExportOptions,
   | "maxPause"
   | "width"
@@ -60,7 +59,7 @@ export type Frames = {
 // where it ends up. A pool grows while the pen rests.
 // The reset retracts the curve with its pools full.
 export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
-  const { scale, dx, dy } = placement(inkBounds(strokes), o);
+  const { scale, dx, dy } = placement(strokes, o);
   // exact timing, the tolerance is for file size
   const t = timing(strokes, { ...o, timingTolerance: 0 });
   const animated = o.play !== "none";
@@ -74,15 +73,12 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
     const outline = outlines[i];
     return outline == null ? linePath(lineOf(s).nodes, dot) : outlinePath(outline);
   });
-  // null for plain ink
-  const shiftFor = (s: Stroke) =>
-    isPlain(s, scale) ? null : makeShift(s.texture!, s.size, transform, width, height);
   // output px a stroke's ink can reach at any time,
   // moved by its texture, out a px for antialiasing;
   // null off the frame
   const reach = strokes.map((s) => {
     const b = boxOf(s);
-    const out = 1 + (shiftFor(s)?.pad ?? 0);
+    const out = 1 + padOf(noiseOf(s, scale), scale);
     const box = {
       x0: Math.max(0, Math.floor(b.x0 * scale + dx) - out),
       y0: Math.max(0, Math.floor(b.y0 * scale + dy) - out),
@@ -91,15 +87,7 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
     };
     return box.x0 < box.x1 && box.y0 < box.y1 ? box : null;
   });
-  // the first stroke of each stroke's group: a run of
-  // one size and texture that moves as one, as it shares
-  // a filter on the canvas, or a stroke with plain ink
-  // alone
-  const groups: number[] = [];
-  strokes.forEach((s, i) => {
-    const run = i > 0 && sharesFilter(s, strokes[i - 1]) && !isPlain(s, scale);
-    groups.push(run ? groups[i - 1] : i);
-  });
+  const runs = inkRuns(strokes, scale);
   const keys = strokes.map((_, i) => cycleKeys(t, i));
   const replays = strokes.map((s) => replayOf(lineOf(s).nodes, s.widths));
   const begins = strokes.map(strokeStart);
@@ -172,16 +160,19 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
     to.drawImage(from.canvas, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
   };
 
-  // the strokes in `group`, each drawn to its fraction
-  // in `fs`, over `ctx` in `box`, then moved by their
-  // texture; they're painted whole, as in a whole frame
-  function drawGroup(ctx: Context, fs: number[], group: number[], box: Box) {
-    const shift = shiftFor(strokes[group[0]]);
-    if (shift == null) {
+  // the strokes of a run that show in `box`, each drawn
+  // to its fraction in `fs`, over `ctx`, then moved by
+  // their noise; they're painted whole, as in a whole
+  // frame
+  function drawRun(ctx: Context, fs: number[], { noise, members }: InkRun, box: Box) {
+    const group = members.filter((k) => fs[k] > 0 && meets(reach[k], box));
+    if (group.length === 0) return;
+    if (noise == null) {
       ctx.setTransform(...transform);
       for (const k of group) paint(ctx, k, fs[k]);
       return;
     }
+    const shift = makeShift(noise, transform, width, height);
     const near = union(group.map((k) => reach[k]!));
     const x0 = Math.max(box.x0, near.x0);
     const y0 = Math.max(box.y0, near.y0);
@@ -220,24 +211,9 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
     ctx.drawImage(moved.canvas, x0, y0, w, y1 - y0, x0, y0, w, y1 - y0);
   }
 
-  // the strokes of group `g` that show in `box`
-  const shown = (g: number, fs: number[], box: Box) => {
-    const group: number[] = [];
-    for (let k = g; k < strokes.length && groups[k] === g; k++) {
-      if (fs[k] > 0 && meets(reach[k], box)) group.push(k);
-    }
-    return group;
+  const drawStrokes = (ctx: Context, fs: number[], box: Box) => {
+    for (const run of runs) drawRun(ctx, fs, run, box);
   };
-
-  // the strokes that reach `box`, each drawn to its
-  // fraction in `fs`, group by group
-  function drawStrokes(ctx: Context, fs: number[], box: Box) {
-    for (let g = 0; g < strokes.length; g++) {
-      if (groups[g] !== g) continue;
-      const group = shown(g, fs, box);
-      if (group.length > 0) drawGroup(ctx, fs, group, box);
-    }
-  }
 
   // `box` of the frame with each stroke drawn to its
   // fraction in `fs`; strokes that meet it draw whole
@@ -282,11 +258,11 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
       // All frames draw here, on the CPU, so they
       // rasterize alike.
       const layer = cpu();
-      // the frame in `box` without the group that changes,
-      // while that group is the one that changes and no
+      // the frame in `box` without the run that changes,
+      // while that run is the one that changes and no
       // later stroke draws there
       let under: OffscreenCanvasRenderingContext2D | null = null;
-      let without: { g: number; box: Box } | null = null;
+      let without: { run: InkRun; box: Box } | null = null;
       let drawn: number[] | null = null;
       return (ms) => {
         const fs = progress(ms);
@@ -300,9 +276,11 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
         const changed = fs.flatMap((f, i) => (f !== before[i] && reach[i] != null ? [i] : []));
         if (changed.length === 0) return null;
         const box = union(changed.map((k) => reach[k]!));
-        const g = groups[changed[0]];
-        const above = (f: number, k: number) => groups[k] > g && f > 0 && meets(reach[k], box);
-        if (changed.some((k) => groups[k] !== g) || fs.some(above)) {
+        const run = runs.find((r) => r.members.includes(changed[0]))!;
+        const first = run.members[0];
+        const last = run.members[run.members.length - 1];
+        const above = (f: number, k: number) => k > last && f > 0 && meets(reach[k], box);
+        if (changed[changed.length - 1] > last || fs.some(above)) {
           without = null;
           render(layer, fs, box);
           copy(layer, ctx, box);
@@ -310,18 +288,17 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
         }
         const same = (a: Box, b: Box) =>
           a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1;
-        if (without == null || without.g !== g || !same(without.box, box)) {
+        if (without == null || without.run !== run || !same(without.box, box)) {
           under ??= cpu();
           render(
             under,
-            fs.map((f, k) => (groups[k] === g ? 0 : f)),
+            fs.map((f, k) => (k >= first && k <= last ? 0 : f)),
             box,
           );
-          without = { g, box };
+          without = { run, box };
         }
         copy(under!, layer, box);
-        const group = shown(g, fs, box);
-        if (group.length > 0) drawGroup(layer, fs, group, box);
+        drawRun(layer, fs, run, box);
         copy(layer, ctx, box);
         return box;
       };
@@ -332,6 +309,10 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
 // whether boxes `a` and `b` share a pixel
 const meets = (a: Box | null, b: Box) =>
   a != null && a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+
+// output px the noise moves ink by, at the most
+const padOf = (noise: Noise | null, scale: number) =>
+  noise == null ? 0 : Math.ceil(noise.shift * scale);
 
 // where each output px takes its ink from, as offsets
 // made when a pixel first needs them
@@ -344,34 +325,31 @@ type Shift = {
   make: (p: number) => void;
 };
 
-// the last shifts made, by texture, stroke size and
-// placement, so frames for new timing reuse the noise
+// the last shifts made, by noise and placement, so frames
+// for new timing reuse them
 const recentShifts = new Map<string, Shift>();
 
-// the texture's noise for strokes of `size`, as the
-// canvas's filter draws it with `transform`
+// as the canvas's filter moves ink, with `transform`
 function makeShift(
-  texture: InkTexture,
-  size: number,
+  noise: Noise,
   transform: readonly number[],
   width: number,
   height: number,
 ): Shift {
-  const key = JSON.stringify([texture, size, transform, width, height]);
+  const key = JSON.stringify([noise, transform, width, height]);
   const recent = recentShifts.get(key);
   if (recent !== undefined) return recent;
   if (recentShifts.size >= 8) recentShifts.delete(recentShifts.keys().next().value!);
   const [scale, , , , dx, dy] = transform;
-  const most = texture.shift * size * scale;
-  const noiseSize = texture.size * size;
-  const noise = fractalNoise(SEED, octavesAt(noiseSize, texture.octaves, scale));
+  const most = noise.shift * scale;
+  const noiseAt = fractalNoise(SEED, noise.octaves);
   const x = "RGBA".indexOf(SHIFT_X);
   const y = "RGBA".indexOf(SHIFT_Y);
   const fromX = new Int16Array(width * height);
   const fromY = new Int16Array(width * height);
   const made = new Uint8Array(width * height);
   const shift: Shift = {
-    pad: Math.ceil(most),
+    pad: padOf(noise, scale),
     fromX,
     fromY,
     made,
@@ -380,10 +358,10 @@ function makeShift(
       const py = (p - px) / width;
       // at the pixel's center plus half a user unit,
       // where Chrome samples the noise
-      const u = ((px + 0.5 - dx) / scale + 0.5) / noiseSize;
-      const v = ((py + 0.5 - dy) / scale + 0.5) / noiseSize;
-      fromX[p] = Math.round(2 * most * (noise(x, u, v) - 0.5));
-      fromY[p] = Math.round(2 * most * (noise(y, u, v) - 0.5));
+      const u = ((px + 0.5 - dx) / scale + 0.5) / noise.size;
+      const v = ((py + 0.5 - dy) / scale + 0.5) / noise.size;
+      fromX[p] = Math.round(2 * most * (noiseAt(x, u, v) - 0.5));
+      fromY[p] = Math.round(2 * most * (noiseAt(y, u, v) - 0.5));
       made[p] = 1;
     },
   };

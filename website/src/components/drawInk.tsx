@@ -4,13 +4,14 @@ import { useId } from "preact/hooks";
 import { union } from "../box";
 import { boxOf, pathOf } from "../ink";
 import type { Stroke } from "../stroke";
-import { isPlain, sharesFilter, TextureFilter } from "./textures";
+import { inkRuns, type Noise, noiseOf, SEED, SHIFT_X, SHIFT_Y } from "../texture";
 
 // `px`: device px a drawing px, read when it's textured
 export function drawInk(stroke: Stroke, key: string | number, px: ReadonlySignal<number>) {
-  if (stroke.texture == null || isPlain(stroke, px.value)) return plainInk(stroke, key);
+  const noise = stroke.texture && noiseOf(stroke, px.value);
+  if (noise == null) return plainInk(stroke, key);
   return (
-    <FilteredInk key={key} strokes={[stroke]} px={px.value}>
+    <FilteredInk key={key} strokes={[stroke]} noise={noise}>
       {plainInk(stroke)}
     </FilteredInk>
   );
@@ -29,33 +30,23 @@ export function LiveInk({
 }
 
 // strokes in order, each from `wrap` around its ink;
-// a run of one size and texture shares a filter, which
-// draws the same with fewer filters
+// a run with one filter draws the same as with more
 export function drawInks(
   strokes: Stroke[],
   px: ReadonlySignal<number>,
   wrap: (ink: VNode, s: Stroke, j: number) => ComponentChildren,
 ) {
-  const out: ComponentChildren[] = [];
-  let i = 0;
-  while (i < strokes.length) {
-    const first = strokes[i];
-    if (first.texture == null || isPlain(first, px.value)) {
-      out.push(wrap(plainInk(first, i), first, i));
-      i++;
-      continue;
-    }
-    let k = i + 1;
-    while (k < strokes.length && sharesFilter(first, strokes[k])) k++;
-    const run = strokes.slice(i, k);
-    out.push(
-      <FilteredInk key={`run ${i}`} strokes={run} px={px.value}>
-        {run.map((s, n) => wrap(plainInk(s, i + n), s, i + n))}
-      </FilteredInk>,
+  const textured = strokes.some((s) => s.texture != null);
+  return inkRuns(strokes, textured ? px.value : 1).map(({ noise, members }) => {
+    const [first] = members;
+    const ink = members.map((i) => wrap(plainInk(strokes[i], i), strokes[i], i));
+    if (noise == null) return ink;
+    return (
+      <FilteredInk key={`run ${first}`} strokes={members.map((i) => strokes[i])} noise={noise}>
+        {ink}
+      </FilteredInk>
     );
-    i = k;
-  }
-  return out;
+  });
 }
 
 // nonzero: the inner side of a turn folds back over itself and must fill solid
@@ -77,23 +68,21 @@ function plainInk(stroke: Stroke, key?: string | number) {
   );
 }
 
-// a filter over strokes of one size and texture, its
-// region around them, so a change repaints their area
+// a filter over strokes with the same noise, its region
+// around them, so a change repaints their area
 function FilteredInk({
   strokes,
-  px,
+  noise,
   children,
 }: {
   strokes: Stroke[];
-  px: number;
+  noise: Noise;
   children: ComponentChildren;
 }) {
   const id = "ink-" + useId();
-  const { size } = strokes[0];
-  const texture = strokes[0].texture!;
   const { x0, y0, x1, y1 } = union(strokes.map(boxOf));
   // room for antialiasing
-  const out = 2 + texture.shift * size;
+  const out = 2 + noise.shift;
   return (
     <>
       <filter
@@ -105,7 +94,18 @@ function FilteredInk({
         height={y1 - y0 + 2 * out}
         color-interpolation-filters="sRGB"
       >
-        <TextureFilter texture={texture} size={size} px={px} />
+        <feTurbulence
+          type="fractalNoise"
+          baseFrequency={1 / noise.size}
+          numOctaves={noise.octaves}
+          seed={SEED}
+        />
+        <feDisplacementMap
+          in="SourceGraphic"
+          scale={2 * noise.shift}
+          xChannelSelector={SHIFT_X}
+          yChannelSelector={SHIFT_Y}
+        />
       </filter>
       <g filter={`url(#${id})`}>{children}</g>
     </>

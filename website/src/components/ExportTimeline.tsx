@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import type { Timeline } from "../exportSvg";
+import type { Timeline } from "../exportPlan";
 import type { Playhead } from "../hooks/usePlayhead";
 import { clamp } from "../math";
 

@@ -4,13 +4,13 @@ import { useApp } from "../context";
 import { PRESSURE_CURVES, type PressureCurve, SIZE_CURVES, type SizeCurve } from "../curves";
 import { type BrushKnobs, PRESET_KNOBS, SPEED_PRESET, type SpeedKnobs, speedKnobs } from "../ink";
 import { type BrushScaling, prefs } from "../prefs";
+import { sameTexture, TEXTURES } from "../texture";
 import { type BrushArt, BRUSH_ARTS, TOOL_ARTS } from "../toolArts";
 import { BrushControls } from "./BrushControls";
 import { BrushPad } from "./BrushPad";
 import { Segmented, Slider, Switch } from "./Controls";
 import { Dialog } from "./Drawer";
 import { meetTray, Removed, SettingsTray } from "./SettingsTray";
-import { sameTexture, TEXTURES } from "./textures";
 import { Art } from "./ToolArt";
 import "./brushSettings.css";
 

@@ -1,49 +1,22 @@
 import { type CubicNode, decimalsFor, type OutlineNode, writeCurve, writeOutline } from "rescrawl";
-import { type ArcKey, arcKeys, nodeArcs, simplifyArcKeys } from "./arcKeys";
+import { type ArcKey, nodeArcs } from "./arcKeys";
 import { bezierOf, lengthOf } from "./bezier";
 import { type Box, union } from "./box";
-import { isPlain, octavesAt, SEED, sharesFilter, SHIFT_X, SHIFT_Y } from "./components/textures";
-import { inkBounds } from "./hitTest";
+import {
+  cycleKeys,
+  type DarkColors,
+  type ExportOptions,
+  type Placement,
+  placement,
+  type Timeline,
+  timeline,
+  type Timing,
+  timing,
+} from "./exportPlan";
 import { boxOf, lineOf, outlineOf } from "./ink";
-import { type InkTexture, pauseOffsets, type Stroke, strokeEnd, strokeStart } from "./stroke";
+import type { Stroke } from "./stroke";
+import { type InkRun, inkRuns, type Noise, SEED, SHIFT_X, SHIFT_Y } from "./texture";
 import { clamp, type XY } from "./math";
-
-// `maxPause`: real ms, longer gaps are cut to it
-// `width`, `height`: output px, also the view box
-// `margin`: minimum output px around the ink
-// `delay`: ms before the first stroke, each loop
-// `speed`: relative to how it was drawn
-// `hold`: ms a loop shows the finished drawing
-// `reset`: ms a loop takes to play backwards
-// `ghost`: opacity of the drawing under the ink
-// `timingTolerance`: ms a stroke may stray from its timing
-// "constant" plays each stroke at constant speed
-// `method`: "smil" plays in older browsers
-// "css" needs the linear() easing function
-// `background`: null is transparent
-// `colors`: keyed by drawn color, missing keeps it
-// `dark`: for prefers-color-scheme, null adds no rule
-// `precision`: max decimals, null is natural
-export type ExportOptions = {
-  maxPause: number;
-  width: number;
-  height: number;
-  margin: number;
-  play: "none" | "once" | "loop";
-  delay: number;
-  speed: number;
-  hold: number;
-  reset: number;
-  ghost: number;
-  timingTolerance: number | "constant";
-  method: "smil" | "css";
-  respectReducedMotion: boolean;
-  background: string | null;
-  colors: Record<string, string>;
-  dark: DarkColors | null;
-  precision: number | null;
-};
-export type DarkColors = { background: string | null; colors: Record<string, string> };
 
 // `preview`, `previewDark`: without reduced motion
 // and with dark rules left out or applied
@@ -62,23 +35,12 @@ export type Exported = {
   timeline: Timeline | null;
 };
 
-// ms of playback
-// `delay`, `drawing`, `hold`, `reset`: the phases
-// of one cycle, in order
-export type Timeline = {
-  delay: number;
-  drawing: number;
-  hold: number;
-  reset: number;
-};
-
 // output px, the mask's soft edge past the outline
 const MASK_PAD = 2;
-const MIN_MARGIN = 0.5; // avoid cutoff at any precision
 
 export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
   const curves = strokes.map(lineOf);
-  const fit = placement(inkBounds(strokes), o);
+  const fit = placement(strokes, o);
   // noise is fixed to the origin, so a textured file
   // keeps the drawing's and a group moves the ink
   const textured = strokes.some((s) => s.texture != null);
@@ -147,23 +109,20 @@ export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
       return writeOutline({ shapes, tolerance: curves[i].tolerance * place.scale }, decimals[i]);
     }),
   );
-  // strokes that share a filter, or plain ink
-  // a still has a filter for neighbors of one size and
-  // texture, as on the canvas; when animated, a change
-  // redraws all a filter covers, so each stroke has one
-  const sets: { plain: boolean; members: number[] }[] = [];
-  strokes.forEach((s, i) => {
-    const plain = isPlain(s, place.scale);
+  // strokes under one filter, or plain ones
+  // a still has the canvas's filters; when animated, a
+  // change redraws all a filter covers, so each stroke
+  // has one
+  const sets: InkRun[] = [];
+  for (const { noise, members } of inkRuns(strokes, place.scale)) {
     const last = sets[sets.length - 1];
-    const shares = plain || (method == null && i > 0 && sharesFilter(s, strokes[i - 1]));
-    if (last != null && last.plain === plain && shares) last.members.push(i);
-    else sets.push({ plain, members: [i] });
-  });
-  const filters = sets.map(({ plain, members }) => {
-    if (plain) return null;
-    const { size, texture } = strokes[members[0]];
+    if (noise == null && last != null && last.noise == null) last.members.push(...members);
+    else if (noise == null || method == null) sets.push({ noise, members });
+    else sets.push(...members.map((i) => ({ noise, members: [i] })));
+  }
+  const filters = sets.map(({ noise, members }) => {
     const ink = union(members.map((i) => boxOf(strokes[i])));
-    return textureFilter(texture!, size, ink, place.scale);
+    return noise && textureFilter(noise, ink, place.scale);
   });
   // ids differ between drawings on one page
   const prefix = `m${hash([...lines.map((l) => l?.d), ...outlines.flat(), ...filters.flat(2)].join(""))}-`;
@@ -334,137 +293,6 @@ function darkRules(strokes: Stroke[], o: ExportOptions, dark: DarkColors): strin
 const media = (query: string, rules: string[]) =>
   rules.length === 0 ? [] : [`@media (${query}) {`, ...rules.map((r) => `  ${r}`), "}"];
 
-// drawing px to output px: x * scale + dx
-type Placement = { scale: number; dx: number; dy: number };
-
-// largest that fits inside the margin, centered
-export function placement(
-  ink: Box,
-  o: Pick<ExportOptions, "width" | "height" | "margin">,
-): Placement {
-  const margin = Math.max(o.margin, MIN_MARGIN);
-
-  const width = ink.x1 - ink.x0;
-  const height = ink.y1 - ink.y0;
-  const scale = Math.min(
-    Math.max(1, o.width - 2 * margin) / Math.max(1, width),
-    Math.max(1, o.height - 2 * margin) / Math.max(1, height),
-  );
-  return {
-    scale,
-    dx: (o.width - width * scale) / 2 - ink.x0 * scale,
-    dy: (o.height - height * scale) / 2 - ink.y0 * scale,
-  };
-}
-
-// ms of drawing time, except `playTime`
-// `delay`: before the first stroke
-// `starts`, `durations`: long pauses capped
-// starts include the delay
-// `keys`: ms from a stroke's start, fraction drawn
-// `drawn`: when the last stroke ends
-// `hold`: 0 without a loop
-// `reset`: backwards play, 0 without one
-// `backwards`: when the reset passes a time
-// `cycle`: one play-through
-// `playTime`: `cycle` in real ms
-type Timing = {
-  delay: number;
-  starts: number[];
-  durations: number[];
-  keys: ArcKey[][];
-  drawn: number;
-  hold: number;
-  reset: number;
-  backwards: (ms: number) => number;
-  cycle: number;
-  playTime: number;
-};
-
-export function timing(
-  strokes: Stroke[],
-  o: Pick<
-    ExportOptions,
-    "maxPause" | "play" | "delay" | "speed" | "hold" | "reset" | "timingTolerance"
-  >,
-): Timing {
-  // real ms to drawing time
-  const offsets = pauseOffsets(strokes, o.maxPause * o.speed);
-  // SMIL has no backwards fill, so a delay
-  // before `begin` would show the paths
-  const delay = Math.round(o.delay * o.speed);
-  const starts = strokes.map((s, i) => delay + Math.round(strokeStart(s) - offsets[i]));
-  const durations = strokes.map((s) => Math.max(1, Math.round(strokeEnd(s) - strokeStart(s))));
-  const tolerance = o.timingTolerance === "constant" ? Infinity : o.timingTolerance * o.speed;
-  const keys = strokes.map((s, i) =>
-    strokeKeys(lineOf(s).nodes, strokeStart(s), durations[i], tolerance),
-  );
-  const drawn = Math.max(delay + 1, ...starts.map((start, i) => start + durations[i]));
-  const loop = o.play === "loop";
-  const hold = loop ? Math.round(o.hold * o.speed) : 0;
-  const reset = loop ? Math.round(o.reset * o.speed) : 0;
-  const cycle = drawn + hold + reset;
-  return {
-    delay,
-    starts,
-    durations,
-    keys,
-    drawn,
-    hold,
-    reset,
-    backwards: (ms) => cycle - (reset * (ms - delay)) / (drawn - delay),
-    cycle,
-    playTime: Math.round(cycle / o.speed),
-  };
-}
-
-// `t`: ms of drawing time
-// `s`: fraction of stroke `i` drawn
-// a reset retracts it at constant speed
-export function cycleKeys(t: Timing, i: number): ArcKey[] {
-  const start = t.starts[i];
-  const end = start + t.durations[i];
-  return [
-    { t: 0, s: 0 },
-    ...t.keys[i].map((k) => ({ t: start + k.t, s: k.s })),
-    ...(t.reset > 0
-      ? [
-          { t: t.backwards(end), s: 1 },
-          { t: t.backwards(start), s: 0 },
-          { t: t.cycle, s: 0 },
-        ]
-      : [{ t: t.cycle, s: 1 }]),
-  ];
-}
-
-// the phases in real ms
-export const timeline = (t: Timing, speed: number): Timeline => ({
-  delay: t.delay / speed,
-  drawing: (t.drawn - t.delay) / speed,
-  hold: t.hold / speed,
-  reset: t.reset / speed,
-});
-
-// constant speed keeps the stroke's duration
-// a dot has no length, so it draws in one step
-function strokeKeys(nodes: CubicNode[], start: number, duration: number, tolerance: number) {
-  const keys = arcKeys(nodes);
-  const length = keys.length > 0 ? keys[keys.length - 1].s : 0;
-  if (length === 0) {
-    return [
-      { t: 0, s: 0 },
-      { t: duration, s: 1 },
-    ];
-  }
-  const scaled = keys.map((k) => ({
-    t: clamp(k.t - start, 0, duration),
-    s: k.s / length,
-  }));
-  scaled[0] = { t: 0, s: 0 };
-  scaled[scaled.length - 1] = { t: duration, s: 1 };
-  return simplifyArcKeys(scaled, tolerance);
-}
-
 // a piece's share of a stroke's keys
 // `a`, `b`: where it starts and ends, as fractions
 // of the stroke, from nodeFractions
@@ -498,16 +326,9 @@ function nodeFractions(nodes: CubicNode[]): number[] {
 }
 
 // attributes and children of the canvas's filter,
-// in output px, for strokes of `size` in `ink`,
-// both drawing px
-function textureFilter(
-  texture: InkTexture,
-  size: number,
-  ink: Box,
-  scale: number,
-): [string[], string[]] {
-  const noiseSize = texture.size * size * scale;
-  const shift = texture.shift * size * scale;
+// in output px, around `ink`, drawing px
+function textureFilter(noise: Noise, ink: Box, scale: number): [string[], string[]] {
+  const shift = noise.shift * scale;
   // out a px for antialiasing and rounded paths
   const x = Math.floor(ink.x0 * scale - shift) - 1;
   const y = Math.floor(ink.y0 * scale - shift) - 1;
@@ -525,8 +346,8 @@ function textureFilter(
     [
       element("feTurbulence", [
         `type="fractalNoise"`,
-        `baseFrequency="${Number((1 / noiseSize).toPrecision(6))}"`,
-        `numOctaves="${octavesAt(noiseSize, texture.octaves, 1)}"`,
+        `baseFrequency="${Number((1 / (noise.size * scale)).toPrecision(6))}"`,
+        `numOctaves="${noise.octaves}"`,
         `seed="${SEED}"`,
       ]),
       element("feDisplacementMap", [
