@@ -19,21 +19,17 @@
   max-width: none;
   max-height: none;
   margin: 0;
-  border: none;
+  border-radius: 0;
   /* the strip under the tray, for the home indicator */
   --inset-bottom: env(safe-area-inset-bottom, 0px);
   padding: var(--above) 0 calc(var(--tall) + 16px + var(--inset-bottom));
   overflow: hidden;
   background: none;
-  color: var(--ink);
 }
 #brush-settings:not(.drawer)[open] {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-#brush-settings::backdrop {
-  background: rgba(0, 0, 0, 0.3);
 }
 #brush-settings:not(.drawer) .tray-stand {
   position: absolute;
@@ -78,10 +74,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-.brush-settings h2 {
-  font-size: var(--font-md);
-  font-weight: 600;
 }
 .brush-settings .badge {
   margin-left: 4px;
@@ -133,6 +125,9 @@
   justify-content: flex-end;
   gap: 8px;
   pointer-events: none;
+  /* on the white pad */
+  --fill: var(--surface);
+  --fill-hover: #dedede;
 }
 .pad-bar button {
   pointer-events: auto;
@@ -160,17 +155,6 @@
 #brush-pad text {
   fill: var(--muted);
 }
-/* useGestures sets data-hand */
-#brush-pad[data-hand="grab"] {
-  cursor: grab;
-}
-#brush-pad[data-hand="grabbing"] {
-  cursor: grabbing;
-}
-#brush-pad[data-hand="zoom"] {
-  cursor: zoom-in;
-}
-
 /* A drawer: the pad and the settings scroll under the
    tabs. */
 #brush-settings.drawer .dialog-body {

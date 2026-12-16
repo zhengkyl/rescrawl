@@ -261,7 +261,7 @@ export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose:
                   )}
                 </Icon>
               </button>
-              <div id="add-brush" class="format-menu" popover="auto" ref={menuRef}>
+              <div id="add-brush" class="menu raised" popover="auto" ref={menuRef}>
                 <div class="menu-items">
                   {(Object.keys(PRESET_NAMES) as Preset[]).map((preset) => (
                     <button

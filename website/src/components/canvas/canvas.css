@@ -1,0 +1,32 @@
+#canvas-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  background: white;
+  /* perf: the surface itself is the only event target */
+  pointer-events: all;
+}
+/* perf: reduce hit test time */
+#canvas-svg > g {
+  pointer-events: none;
+}
+#canvas-svg.select {
+  cursor: default;
+}
+/* dragging the selection */
+#canvas-svg.moving {
+  cursor: move;
+}
+/* the tool's outline is the cursor */
+#canvas-svg.no-crosshair {
+  cursor: none;
+}
+/* the ring or line after a node's, handle's or segment's
+   target shows where a press lands, in EditOverlay's color */
+@media (hover: hover) {
+  #canvas-svg[data-hand=""] :is(.edit-point, .edit-segment):hover + .hover {
+    stroke: currentColor;
+  }
+}

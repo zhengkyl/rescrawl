@@ -24,12 +24,9 @@ dialog:is(.drawer, #_) {
   height: auto;
   max-height: none;
   margin: 0;
-  border: none;
-  padding: 0;
   border-radius: 0;
   overflow: visible;
   background: none;
-  color: var(--ink);
 }
 dialog.slides::backdrop {
   animation: fade-in 0.24s;
@@ -82,7 +79,6 @@ dialog:is(.drawer, #_) .dialog-body > :not(.drawer-handle) {
 .drawer-handle > h2 {
   padding: 0 12px 4px;
   font-size: var(--font-lg);
-  font-weight: 600;
 }
 
 /* under the tray, as wide as the screen */
@@ -97,51 +93,6 @@ dialog:is(.drawer, #_) .dialog-body > :not(.drawer-handle) {
 }
 .tray-drawer > .drawer-handle {
   margin: 0 -12px;
-}
-
-#export-dialog.drawer .export-content {
-  height: min(720px, 100dvh - 120px);
-  padding-top: 4px;
-}
-#export-dialog.drawer .export-format {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-#settings-drawer::backdrop {
-  background: rgba(0, 0, 0, 0.3);
-}
-#settings-drawer #settings-menu {
-  position: static;
-  /* the top is what .menu-items takes back */
-  padding: 8px 12px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-#settings-drawer .previews > * {
-  flex: 1;
-}
-#shortcuts.drawer .shortcuts-content {
-  padding: 4px 12px 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-#shortcuts.drawer .groups {
-  margin-top: 0;
-}
-
-/* in place of the panel at the top right */
-.tray-drawer#selection {
-  position: static;
-  max-width: none;
-  max-height: 50dvh;
-  padding: 0 12px 12px;
-  border-radius: 0;
-}
-#selection > .drawer-handle {
-  margin: 0 -12px -8px;
 }
 
 @media (prefers-reduced-motion: reduce) {

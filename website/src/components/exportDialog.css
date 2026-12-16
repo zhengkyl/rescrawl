@@ -1,0 +1,327 @@
+#export-dialog {
+  width: min(1100px, 94vw);
+  height: min(760px, 90dvh);
+  max-width: none;
+  max-height: none;
+}
+/* Spacing is --pad: the dialog's padding, the gaps
+   between areas, and the panel's padding. The format
+   heads the settings, the panel takes the rest out to
+   the dialog's edges. Narrow screens stack the format,
+   the panel, then the settings.
+   --panel is the background of the panel. */
+#export-dialog .export-content {
+  --pad: 12px;
+  --panel: #fff;
+  height: 100%;
+  padding: var(--pad);
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "format main"
+    "settings main";
+  gap: var(--pad);
+}
+@media (max-width: 700px) {
+  #export-dialog .export-content {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 45% minmax(0, 1fr);
+    grid-template-areas:
+      "format"
+      "main"
+      "settings";
+  }
+}
+/* "Export as", the menu, and on a phone the X, then
+   the animation for SVG; labels in one column */
+#export-dialog .export-format {
+  grid-area: format;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--font-md);
+  white-space: nowrap;
+}
+#export-dialog .export-format .segmented {
+  grid-column: 2 / -1;
+}
+#export-dialog .format-button {
+  min-width: 0;
+  padding: 0 8px 0 12px;
+  justify-content: space-between;
+  background: #fff;
+}
+.format-menu {
+  width: 200px;
+}
+#export-dialog .format-button svg {
+  flex: none;
+  color: var(--muted);
+}
+#export-dialog .close {
+  flex: none;
+  width: var(--control);
+  padding: 0;
+}
+#export-dialog .export-format .close {
+  display: none;
+}
+@media (max-width: 700px) {
+  #export-dialog .export-format {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  #export-dialog .export-format .close {
+    display: inline-flex;
+  }
+  #export-dialog .preview-bar .close {
+    display: none;
+  }
+}
+/* out to the dialog's edges, and to the settings'
+   scroll area, which bleeds over the gap */
+#export-dialog .export-main {
+  grid-area: main;
+  min-height: 0;
+  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0;
+  display: flex;
+  flex-direction: column;
+}
+@media (max-width: 700px) {
+  #export-dialog .export-main {
+    margin: 0 calc(-1 * var(--pad));
+  }
+}
+#export-dialog .export-main.dark {
+  --panel: #1e1e1e;
+}
+/* The scroll container bleeds --pad past its area on the sides and bottom, and the top on
+   a phone, and pads its content by --pad, so the content keeps its place and a scrollbar,
+   overlaid as in Firefox, sits in the padding. */
+#export-dialog .export-settings {
+  grid-area: settings;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: var(--pad);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pad);
+  container: settings / inline-size;
+}
+/* Bleeds over the scroll container's padding on the
+   sides and top, as .download does at the bottom.
+   A strip, with the open tab in the color of the
+   settings under it. The first tab meets the left
+   edge, so its title lines up with the settings. */
+#export-dialog .tabs {
+  position: sticky;
+  top: calc(-1 * var(--pad));
+  z-index: 1;
+  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0;
+  padding: 6px var(--pad) 0 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  background: var(--fill);
+}
+@media (max-width: 700px) {
+  #export-dialog .export-settings {
+    margin-top: calc(-1 * var(--pad));
+  }
+}
+#export-dialog .tabs [role="tab"] {
+  height: 30px;
+  padding: 0 var(--pad);
+  border-radius: var(--radius) var(--radius) 0 0;
+  color: var(--muted);
+}
+#export-dialog .tabs [role="tab"]:first-child {
+  border-top-left-radius: 0;
+}
+#export-dialog .tabs [aria-selected="true"] {
+  background: var(--surface);
+  color: var(--ink);
+}
+@media (hover: hover) {
+  #export-dialog .tabs [role="tab"]:not([aria-selected="true"]):hover {
+    background: color-mix(in srgb, var(--fill), var(--surface));
+    color: var(--ink);
+  }
+}
+#export-dialog .tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pad);
+}
+#export-dialog .download {
+  padding-top: var(--pad);
+  border-top: 1px solid var(--line);
+}
+/* a label over the size fields, or a slider and its
+   hint, as close as in .segmented */
+#export-dialog .size,
+#export-dialog .with-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* Bleeds over the scroll container's padding on the sides and bottom so scrolled content
+   passes under its background, and pads the button by --pad. Sticky offsets count from
+   inside the container's padding, so bottom: -pad sticks it to the container's edge. */
+#export-dialog .download {
+  position: sticky;
+  bottom: calc(-1 * var(--pad));
+  margin: auto calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: var(--pad);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--surface);
+}
+#export-dialog .download .sizes {
+  color: var(--muted);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* the bar takes the rest of the line */
+#export-dialog .download .encoding {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+#export-dialog .download progress {
+  flex: 1;
+  width: 0;
+  height: 4px;
+  border: none;
+  border-radius: 2px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--fill);
+}
+#export-dialog .download progress::-webkit-progress-bar {
+  background: var(--fill);
+}
+#export-dialog .download progress::-webkit-progress-value {
+  background: var(--accent);
+}
+#export-dialog .download progress::-moz-progress-bar {
+  background: var(--accent);
+}
+/* the name field takes what the button leaves */
+#export-dialog .download .save {
+  display: flex;
+  gap: 8px;
+}
+/* the name ends where .svg starts */
+#export-dialog .download .field {
+  --suffix: 36px;
+  flex: 1;
+  min-width: 0;
+}
+/* wide settings, as on the stacked layout, fit it on one line */
+@container settings (min-width: 440px) {
+  #export-dialog .download {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  #export-dialog .download .sizes {
+    flex: 1;
+  }
+  #export-dialog .download .field {
+    flex: none;
+    width: 220px;
+  }
+}
+#export-dialog .colors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#export-dialog .colors-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#export-dialog .colors-head > span {
+  flex: 1;
+}
+/* the background, then strokes wrapping beside it */
+#export-dialog .colors > .swatches {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  padding: 0;
+}
+#export-dialog .colors > .swatches > .swatch {
+  flex: none;
+}
+#export-dialog .colors .strokes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#export-dialog .colors > .scheme {
+  color: var(--muted);
+}
+#export-dialog .divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 0;
+  background: var(--track);
+}
+/* W [width] link H [height] px or reset */
+#export-dialog .size-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+/* W or H, then the number */
+#export-dialog .size-row .field {
+  --prefix: 28px;
+  flex: 1;
+  width: 0;
+}
+#export-dialog .size-row input {
+  font-variant-numeric: tabular-nums;
+}
+#export-dialog .size-row.auto input:not(:focus) {
+  color: var(--muted);
+}
+#export-dialog .size-row .unit {
+  width: var(--control-sm);
+  text-align: center;
+}
+/* the link between the fields: gray and broken when unlocked, blue when locked */
+#export-dialog .size-row button {
+  flex: none;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+#export-dialog .size-row .lock.on {
+  color: var(--accent);
+}
+/* blot.ts clips the new page itself */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+#export-dialog.drawer .export-content {
+  height: min(720px, 100dvh - 120px);
+  padding-top: 4px;
+}
+#export-dialog.drawer .export-format {
+  grid-template-columns: auto minmax(0, 1fr);
+}

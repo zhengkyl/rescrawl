@@ -1,6 +1,7 @@
 import { useId, useRef } from "preact/hooks";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
 import { savedSignal } from "../storage";
+import "./swatches.css";
 
 // grays, then colors, five a row
 // the colors read on white and on black
@@ -146,7 +147,7 @@ export function SwatchMenu({ label, ...choice }: Choice & { label: string }) {
         aria-label={named}
         popovertarget={id}
       />
-      <div class="color-menu" id={id} popover="auto" ref={menuRef}>
+      <div class="menu raised color-menu" id={id} popover="auto" ref={menuRef}>
         <Swatches label={label} {...choice} />
       </div>
     </>

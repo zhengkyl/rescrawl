@@ -113,32 +113,3 @@
     min-height: 44px;
   }
 }
-
-/* over the held tool and its ink dot */
-.tray-bar {
-  position: absolute;
-  bottom: calc(100% + 48px);
-  left: 50%;
-  width: max-content;
-  max-width: calc(100vw - 16px);
-  visibility: hidden;
-  opacity: 0;
-  translate: -50% 12px;
-  transition:
-    opacity 0.16s,
-    translate 0.16s,
-    visibility 0s 0.16s;
-}
-.tray-bar.open {
-  visibility: visible;
-  opacity: 1;
-  translate: -50%;
-  transition:
-    opacity 0.16s,
-    translate 0.16s;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tray-bar {
-    transition: none !important;
-  }
-}

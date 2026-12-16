@@ -31,7 +31,7 @@ export function FormatMenu({ value, onPick }: { value: Format; onPick: (format: 
           <path d="m6 9 6 6 6-6" />
         </Icon>
       </button>
-      <div id={`${id}-menu`} class="format-menu" popover="auto" ref={menuRef}>
+      <div id={`${id}-menu`} class="menu raised format-menu" popover="auto" ref={menuRef}>
         <div class="menu-items">
           {FORMATS.map((f) => (
             <button

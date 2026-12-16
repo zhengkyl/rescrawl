@@ -80,7 +80,7 @@ body:has(#brush-settings[open]) #tray-wrap > .tray {
   opacity: 0;
 }
 /* gone once it's well out of the tray */
-.tray-stand .dot {
+.tray-stand .dot-clip {
   height: calc(30px + var(--out) * (var(--rise) + var(--held) - 20px));
   opacity: calc(var(--shut) * 3 - 2);
   animation: none;
@@ -138,6 +138,9 @@ body:has(#brush-settings[open]) #tray-wrap > .tray {
   .trash:not(:disabled):hover {
     background: color-mix(in srgb, var(--danger) 40%, transparent);
   }
+}
+#add-brush {
+  width: 200px;
 }
 /* a brush is carried, then over it */
 .ghost-tool.ready {

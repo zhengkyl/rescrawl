@@ -1,0 +1,36 @@
+/* The toolbar takes presses in the gaps between its buttons and in a --slop margin around
+   them, so a near miss doesn't draw. It sits --slop up and left of its place, and the
+   padding puts the buttons back. */
+#floating-toolbar {
+  --slop: 8px;
+  position: absolute;
+  top: calc(var(--inset-top) - var(--slop));
+  left: calc(var(--inset-left) - var(--slop));
+  padding: var(--slop);
+  display: flex;
+  gap: 8px;
+  z-index: 10;
+}
+/* child selectors leave out the menus and the dialog inside the toolbar */
+#floating-toolbar > button,
+#floating-toolbar > .pill > button {
+  height: var(--control-lg);
+  min-width: var(--control-lg);
+  padding: 0 9px;
+  background: var(--surface);
+}
+@media (hover: hover) {
+  #floating-toolbar > button:not(:disabled):hover,
+  #floating-toolbar > .pill > button:not(:disabled):hover {
+    background: var(--fill);
+  }
+}
+#floating-toolbar > #btn-zoom {
+  min-width: 56px;
+  font-variant-numeric: tabular-nums;
+}
+/* icon then label */
+#floating-toolbar > #btn-export {
+  padding: 0 12px 0 10px;
+  font-weight: 500;
+}

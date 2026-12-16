@@ -1,0 +1,132 @@
+/* ToolRack.tsx sizes it. Its tools reach over the tray, so only they take presses there. */
+.rack {
+  position: relative;
+  flex: none;
+  height: 100%;
+}
+.scroller {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  height: 200px;
+  isolation: isolate;
+  pointer-events: none;
+}
+.scrolls .scroller {
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  mask: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-left) calc(100% - var(--fade-right)),
+    transparent
+  );
+}
+/* clip, as hidden would let focus scroll to the rest of a tool reached with Tab */
+.strip {
+  position: relative;
+  height: 100%;
+  overflow: visible clip;
+}
+/* Its tip is 4px over the tray, with 6px for the art's headroom, ToolArt.tsx's HEADROOM.
+   --up: how much higher it is */
+.tool {
+  --up: 0px;
+  position: absolute;
+  top: calc(100% - 50px - var(--up));
+  left: calc(var(--pitch) * var(--at));
+  width: var(--pitch);
+  height: 196px;
+  padding: 0;
+  align-items: flex-start;
+  background: none;
+  line-height: 0;
+  pointer-events: auto;
+  /* ToolRack.tsx scrolls them */
+  touch-action: none;
+  transition: top 0.18s ease-out;
+}
+/* behind the others, for its ink dot */
+.tool.on {
+  --up: 20px;
+  z-index: -1;
+}
+.tool-body {
+  position: relative;
+  flex: none;
+  pointer-events: none;
+}
+.tool-art {
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.4));
+}
+.tool:focus-visible {
+  outline: none;
+}
+.tool:focus-visible svg {
+  filter: drop-shadow(0 0 1px var(--accent)) drop-shadow(0 0 1px var(--accent));
+}
+/* down the shaft, hidden in the tray until brush settings has the tool rise */
+.tool-name {
+  position: absolute;
+  left: 50%;
+  overflow: hidden;
+  translate: -50%;
+  writing-mode: vertical-rl;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.tool-art .parts {
+  stroke: rgba(0, 0, 0, 0.28);
+  stroke-width: 0.6;
+}
+.tool-art .details {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool {
+    transition: none;
+  }
+  .dot-clip {
+    animation: none;
+  }
+}
+/* Cut off at the tray the held tool stands behind, 10px down and as much as it's lifted,
+   which it rises with. */
+.dot-clip {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: calc(10px + var(--up));
+  clip-path: inset(-100px -100px 0);
+  animation: lift-dot 0.18s ease-out;
+}
+@keyframes lift-dot {
+  from {
+    height: 10px;
+  }
+}
+/* the held tool's size and color, true size at 100% in a chip of the tray's color; its top
+   stays put above the tip, so a bigger one grows down behind the tool and the tray */
+.ink-dot {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  overflow: visible;
+}
+.ink-dot .chip {
+  fill: var(--surface);
+}
+/* white and pale inks show on the gray */
+.ink-dot .ink {
+  stroke: rgba(0, 0, 0, 0.15);
+}
+.ink-dot path {
+  fill: var(--surface);
+  stroke: var(--surface);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}

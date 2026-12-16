@@ -1,0 +1,75 @@
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.timeline .play {
+  flex: none;
+  width: var(--control);
+  padding: 0;
+  border-radius: 50%;
+}
+/* a video's timeline: a thin borderless track, filled up to a round playhead.
+   Chrome and Safari fill from --played; Firefox has its own part for it */
+.timeline .scrub {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: var(--control);
+  margin: 0;
+  background: none;
+  outline: none;
+  cursor: pointer;
+}
+.timeline .scrub::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--played), var(--track) var(--played));
+}
+.timeline .scrub::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  /* centered on the 4px track */
+  margin-top: -5px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.timeline .scrub::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+}
+.timeline .scrub::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.timeline .scrub::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* no ring; keyboard focus darkens the playhead */
+.timeline .scrub:focus-visible::-webkit-slider-thumb {
+  background: #2563c9;
+}
+.timeline .scrub:focus-visible::-moz-range-thumb {
+  background: #2563c9;
+}
+.timeline .scrub:disabled {
+  cursor: default;
+}
+/* even digits, so the width holds while playing */
+.timeline .time {
+  flex: none;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.timeline .time > span {
+  color: var(--muted);
+}

@@ -33,7 +33,7 @@ export function ZoomControl() {
       >
         {Math.round(view.zoom.value * 100)}%
       </button>
-      <div id="zoom-menu" popover="auto" ref={menuRef}>
+      <div id="zoom-menu" class="menu" popover="auto" ref={menuRef}>
         <div class="menu-items">
           <button
             class="ghost"

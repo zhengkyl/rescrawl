@@ -1,0 +1,150 @@
+/* a label over the delay, hold and reset fields */
+#export-dialog .phase-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#export-dialog .phase-fields > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+#export-dialog .phase-fields .field {
+  --prefix: 48px;
+}
+#export-dialog .phase-fields input {
+  font-variant-numeric: tabular-nums;
+}
+#export-dialog .export-main.dark .export-timeline {
+  --surface: #2e2e2e;
+  --fill: #3a3a3a;
+  --fill-hover: #484848;
+  --track: #5a5a5a;
+  --ink: #ddd;
+  --muted: #999;
+}
+/* play, the time and the scrubber, then the phases */
+#export-dialog .export-timeline {
+  position: absolute;
+  left: var(--pad);
+  right: var(--pad);
+  bottom: var(--pad);
+  z-index: 1;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+}
+#export-dialog .transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#export-dialog .transport .play {
+  flex: none;
+  width: var(--control);
+  padding: 0;
+  border-radius: 50%;
+}
+/* even digits, so the width holds while playing */
+#export-dialog .transport .time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+#export-dialog .transport .time > span {
+  color: var(--muted);
+}
+/* A segment per phase under a range input with a
+   clear track. The thumb's center runs from 7 px to
+   7 px short of the end, and the segments with it. */
+#export-dialog .export-timeline .track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+}
+#export-dialog .track .segment {
+  position: absolute;
+  top: 8px;
+  left: calc(7px + (100% - 14px) * var(--from));
+  width: max(0px, calc((100% - 14px) * var(--length) - 2px));
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--track);
+}
+#export-dialog .track .segment > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+#export-dialog .track .scrub {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: none;
+  outline: none;
+  cursor: pointer;
+}
+#export-dialog .track .scrub::-webkit-slider-runnable-track {
+  height: 100%;
+  background: none;
+}
+#export-dialog .track .scrub::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+#export-dialog .track .scrub::-moz-range-track {
+  background: none;
+}
+#export-dialog .track .scrub::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* no ring; keyboard focus darkens the playhead */
+#export-dialog .track .scrub:focus-visible::-webkit-slider-thumb {
+  background: #2563c9;
+}
+#export-dialog .track .scrub:focus-visible::-moz-range-thumb {
+  background: #2563c9;
+}
+#export-dialog .track .scrub:disabled {
+  cursor: default;
+}
+/* the phase under the playhead is filled; a phone
+   has no room for them */
+#export-dialog .chips {
+  display: flex;
+  gap: 4px;
+}
+#export-dialog .chips button {
+  padding: 0 10px;
+  gap: 6px;
+  color: var(--muted);
+}
+#export-dialog .chips .name {
+  color: var(--ink);
+}
+#export-dialog .chips button.on {
+  background: var(--fill);
+}
+@media (max-width: 700px) {
+  #export-dialog .chips {
+    display: none;
+  }
+}

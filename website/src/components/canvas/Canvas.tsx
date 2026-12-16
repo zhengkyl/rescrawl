@@ -20,6 +20,7 @@ import { EditOverlay, useNodeEdit } from "./nodeEdit";
 import { usePattern } from "./pattern";
 import type { CanvasPress } from "./press";
 import { HoverLine, Marquee, SelectionBox, useSelect } from "./select";
+import "./canvas.css";
 
 const INK_CHUNK = 128; // strokes per band
 const ERASING_OPACITY = 0.3; // touched, not yet erased

@@ -1,0 +1,184 @@
+/* the tray, then a strip under it for the home indicator; only what is drawn takes clicks */
+#tray-wrap {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 0 auto;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+#tray-wrap > * {
+  pointer-events: auto;
+}
+/* Brush settings has the same tray, see settingsTray.css, whose tools rise as --shut goes
+   from 1 to 0. The carried tool and the bottom's shading go over all the rest. */
+.tray {
+  position: relative;
+  height: 40px;
+  /* the slot sits 3px in from the tray's edges */
+  padding-left: 3px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  /* the tools sink below it */
+  clip-path: inset(-100vh -100vw 0);
+}
+/* apart from it, so that brush settings' trash and plus
+   can go behind */
+.tray::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface);
+}
+#tray-wrap > .tray {
+  --shut: 1;
+}
+/* shades the bottom of the tools, as though they sit in a pocket */
+.tray::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 40px;
+  bottom: 0;
+  height: 6px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.08));
+  pointer-events: none;
+}
+.tray-foot {
+  height: var(--inset-bottom);
+  background: var(--surface);
+}
+/* Select or Hand, the last one used; a corner mark for the menu of the others */
+/* 3px from the tray's edges and the line after it, its corner following the tray's */
+.slot {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: calc(var(--radius-lg) - 3px) var(--radius) var(--radius) var(--radius);
+  background: none;
+}
+/* the gap around it still takes the press */
+.slot::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+.slot::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  border: 2.5px solid transparent;
+  border-right-color: var(--muted);
+  border-bottom-color: var(--muted);
+}
+/* held, as a pill's picked button */
+.slot.on {
+  background: var(--on);
+}
+@media (hover: hover) {
+  .slot:not(.on):hover {
+    background: var(--fill);
+  }
+}
+/* 8px more before the tools, and 12px after, so they're as far from either end */
+.tray-sep {
+  flex: none;
+  width: 1px;
+  height: 24px;
+  margin: 0 11px 0 3px;
+  background: var(--line);
+}
+.settings-toggle {
+  flex: none;
+  margin-left: 12px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: grid;
+  border-radius: 0 var(--radius-lg) 0 0;
+  background: none;
+  box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.08);
+}
+@media (hover: hover) {
+  .settings-toggle:hover {
+    background: var(--fill);
+  }
+}
+.settings-toggle svg {
+  grid-area: 1 / 1;
+  margin: auto;
+}
+@media (hover: hover) {
+  #tray-wrap .tool:not(.on):hover {
+    --up: 6px;
+  }
+}
+/* above the tray and clear of the tools' tips */
+.tray-menu {
+  position: absolute;
+  bottom: calc(100% + 15px);
+  left: 0;
+}
+.tray-menu .item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tray-menu button {
+  min-width: 140px;
+}
+/* over the held tool and its ink dot */
+.tray-bar {
+  position: absolute;
+  bottom: calc(100% + 48px);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  visibility: hidden;
+  opacity: 0;
+  translate: -50% 12px;
+  transition:
+    opacity 0.16s,
+    translate 0.16s,
+    visibility 0s 0.16s;
+}
+.tray-bar.open {
+  visibility: visible;
+  opacity: 1;
+  translate: -50%;
+  transition:
+    opacity 0.16s,
+    translate 0.16s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tray-bar {
+    transition: none !important;
+  }
+}
+
+/* On a phone the tray is as wide as the screen, to sit on
+   its drawers, with the tools in the middle. */
+@media (max-width: 700px) {
+  #tray-wrap {
+    width: auto;
+    max-width: none;
+  }
+  .rack {
+    margin: 0 auto;
+  }
+  .tray-menu {
+    left: 8px;
+  }
+}

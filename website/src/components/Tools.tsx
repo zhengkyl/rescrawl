@@ -8,6 +8,7 @@ import { BrushControls } from "./BrushControls";
 import { Icon } from "./Icon";
 import { colorName } from "./Swatches";
 import { ToolRack } from "./ToolRack";
+import "./tools.css";
 
 type SlotTool = "select" | "hand";
 
@@ -196,7 +197,7 @@ export function Tools({
       {panel === "slot" && (
         <div
           id={slotId}
-          class="tray-menu menu-items"
+          class="menu tray-menu menu-items"
           role="dialog"
           aria-label="Tools"
           ref={menuRef}

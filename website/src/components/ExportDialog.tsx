@@ -27,6 +27,7 @@ import { CanvasFrame, highlight, Preview, SvgFrame, VideoFrame } from "./ExportP
 import { ExportTimeline, PhaseFields, type PhaseName } from "./ExportTimeline";
 import { Icon } from "./Icon";
 import { SwatchMenu } from "./Swatches";
+import "./exportDialog.css";
 
 // animation only, but for the format
 type Settings = Omit<

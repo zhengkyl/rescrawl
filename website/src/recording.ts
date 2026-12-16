@@ -21,7 +21,7 @@ export type Recording = {
 // `ix, iy`, `ox, oy`: the handles in and out,
 // on the node at the ends
 // `edited`: changed by hand, where tests compare the fit
-export type EditNode = {
+type EditNode = {
   x: number;
   y: number;
   t: number;

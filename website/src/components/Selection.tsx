@@ -13,6 +13,7 @@ import { pauseOffsets, strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { TrayDrawer } from "./Drawer";
 import { Timeline } from "./Timeline";
+import "./selection.css";
 
 // undefined where they differ
 function common<T>(strokes: Stroke[], f: (s: Stroke) => T): T | undefined {

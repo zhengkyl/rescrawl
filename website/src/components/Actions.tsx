@@ -4,6 +4,7 @@ import { useStrokes } from "../strokeStore";
 import { Icon } from "./Icon";
 import { SettingsMenu } from "./SettingsMenu";
 import { ZoomControl } from "./ZoomControl";
+import "./actions.css";
 
 export function Actions({
   onExport,

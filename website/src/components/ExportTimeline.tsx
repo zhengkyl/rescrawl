@@ -2,8 +2,9 @@ import { useState } from "preact/hooks";
 import type { Timeline } from "../exportPlan";
 import type { Playhead } from "../hooks/usePlayhead";
 import { clamp } from "../math";
+import "./exportTimeline.css";
 
-export type Phase = "delay" | "hold" | "reset";
+type Phase = "delay" | "hold" | "reset";
 export type PhaseName = Phase | "drawing";
 
 // ms, the longest phase and the step between lengths

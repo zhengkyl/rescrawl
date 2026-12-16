@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useId } from "preact/hooks";
+import "./controls.css";
 
 // `decimals`: fixed decimals for the readout
 export function Slider({

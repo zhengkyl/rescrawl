@@ -6,6 +6,7 @@ import { IS_MAC, MOD, SHIFT } from "../keys";
 import { prefs } from "../prefs";
 import { Dialog } from "./Drawer";
 import { Icon } from "./Icon";
+import "./shortcutsDialog.css";
 
 // the keys, then what they do
 type Row = [ComponentChildren, string];

@@ -6,6 +6,7 @@ import type { Exported } from "../exportSvg";
 import { useGestures } from "../hooks/useGestures";
 import type { Playhead } from "../hooks/usePlayhead";
 import { clamp } from "../math";
+import "./exportPreview.css";
 
 // `zoom`: 1 fits the fit area
 // `x`, `y`: CSS px from the fit area's center to

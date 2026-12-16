@@ -1,0 +1,181 @@
+#export-dialog .export-preview,
+#export-dialog .export-code {
+  flex: 1;
+  min-height: 0;
+  background: var(--panel);
+}
+/* the stage fills the panel, the controls float over it */
+#export-dialog .export-preview {
+  position: relative;
+  overflow: hidden;
+}
+/* the view at the start; zoom and the light and dark
+   page, or the copy button, at the end
+   only the buttons take clicks */
+#export-dialog .preview-bar {
+  position: absolute;
+  top: var(--pad);
+  left: var(--pad);
+  right: var(--pad);
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+#export-dialog .preview-bar > * {
+  pointer-events: auto;
+}
+#export-dialog .preview-bar .end {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+/* buttons on the white panel */
+#export-dialog .preview-bar,
+#export-dialog .export-code {
+  --fill: var(--surface);
+  --fill-hover: #dedede;
+}
+#export-dialog .export-main.dark .preview-bar {
+  --fill: #3a3a3a;
+  --fill-hover: #484848;
+  --ink: #ddd;
+  --muted: #999;
+  --on: #5a5a5a;
+  --on-ink: #fff;
+}
+#export-dialog .code-toggle {
+  width: var(--control);
+  padding: 0;
+}
+#export-dialog .code-toggle[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+/* whether a GIF or MP4 preview is the file yet */
+#export-dialog .file-state {
+  height: var(--control);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius);
+  background: var(--fill);
+  color: var(--ink);
+  white-space: nowrap;
+}
+#export-dialog .preview-bar .zoom {
+  min-width: 56px;
+  font-variant-numeric: tabular-nums;
+}
+/* a round track, and a raised knob under the
+   buttons that slides to the picked page */
+#export-dialog .preview-bar .end .pill {
+  position: relative;
+  padding: 2px;
+  border-radius: calc(var(--control) / 2);
+  background: var(--fill);
+}
+#export-dialog .preview-bar .end .pill::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--on);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease-in-out;
+}
+#export-dialog .preview-bar .end .pill:has(button:last-child.on)::before {
+  transform: translateX(28px);
+}
+#export-dialog .preview-bar .end .pill button {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  transition: color 0.15s ease-in-out;
+}
+#export-dialog .preview-bar .end .pill button.on {
+  color: var(--on-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  #export-dialog .preview-bar .end .pill::before,
+  #export-dialog .preview-bar .end .pill button {
+    transition: none;
+  }
+}
+/* Preview sizes and places the frame, fitting it
+   in the fit area, clear of the bar and timeline */
+#export-dialog .export-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+#export-dialog .fit-area {
+  position: absolute;
+  inset: calc(2 * var(--pad) + var(--control)) var(--pad) var(--pad);
+  pointer-events: none;
+}
+/* the timeline: padding, transport and phases, with
+   a gap between */
+#export-dialog .export-preview:has(.export-timeline) .fit-area {
+  bottom: calc(2 * var(--pad) + 6px + var(--control) + 4px + var(--control) + 6px);
+}
+@media (max-width: 700px) {
+  #export-dialog .export-preview:has(.export-timeline) .fit-area {
+    bottom: calc(2 * var(--pad) + 6px + var(--control) + 6px);
+  }
+}
+/* the file's area, with a faint checkerboard under
+   its clear pixels on either page */
+#export-dialog .export-frame {
+  position: absolute;
+  outline: 1px dashed var(--accent);
+  background: repeating-conic-gradient(rgb(128 128 128 / 0.12) 0 25%, transparent 0 50%);
+  background-size: 16px 16px;
+}
+#export-dialog .export-frame > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* the bar stays on top while the code scrolls */
+#export-dialog .export-code {
+  display: flex;
+  flex-direction: column;
+}
+#export-dialog .export-code .preview-bar {
+  position: static;
+  padding: var(--pad) var(--pad) 0;
+}
+#export-dialog .export-code pre {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  font:
+    var(--font-sm)/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#export-dialog .export-code .tag {
+  color: #2563c9;
+}
+#export-dialog .export-code .attr,
+#export-dialog .export-code .prop {
+  color: #8e4ec6;
+}
+#export-dialog .export-code .value {
+  color: #1f7a4a;
+}

@@ -7,6 +7,7 @@ import { useNarrow } from "../hooks/useNarrow";
 import { type PressHandlers, useToolPress } from "../hooks/useToolPress";
 import { clamp } from "../math";
 import { InkDot, ToolArt } from "./ToolArt";
+import "./toolRack.css";
 
 // px between tools, down to the least that a finger can
 // tell apart, then they scroll
@@ -21,6 +22,7 @@ const EDGE = 8;
 const FADE = 16;
 // px, for a wheel that counts lines
 const WHEEL_LINE = 16;
+
 const page = document.documentElement;
 const pageWidth = signal(page.clientWidth);
 addEventListener("resize", () => (pageWidth.value = page.clientWidth));
@@ -154,7 +156,7 @@ export function ToolRack({
                 {...props}
               >
                 {on && brush != null && (
-                  <span class="dot">
+                  <span class="dot-clip">
                     <InkDot brush={brush} />
                   </span>
                 )}

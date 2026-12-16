@@ -16,6 +16,7 @@ import { Segmented, Slider, Switch } from "./Controls";
 import { Dialog } from "./Drawer";
 import { Icon } from "./Icon";
 import { PreviewPicker } from "./PreviewPicker";
+import "./settingsMenu.css";
 
 function CursorPreview({ crosshair, circle }: { crosshair: boolean; circle: boolean }) {
   return (
@@ -75,7 +76,7 @@ function MenuPopover({
 }) {
   usePopoverMenu(menu, button);
   return (
-    <div id="settings-menu" popover="auto" ref={menu}>
+    <div id="settings-menu" class="menu" popover="auto" ref={menu}>
       {children}
     </div>
   );

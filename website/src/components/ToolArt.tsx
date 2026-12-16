@@ -3,7 +3,7 @@ import { useApp } from "../context";
 import { TOOL_ARTS } from "../toolArts";
 
 // px over the tip, as iOS Safari clips the shadow of what
-// overflows; style.css lifts include it
+// overflows; toolRack.css lifts include it
 const HEADROOM = 6;
 // the tray shows the top of it
 const ART_HEIGHT = 190 + HEADROOM;

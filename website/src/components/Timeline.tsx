@@ -1,4 +1,5 @@
 import type { Playhead } from "../hooks/usePlayhead";
+import "./timeline.css";
 
 const seconds = (ms: number) => (ms / 1000).toFixed(1);
 
@@ -35,7 +36,7 @@ export function Timeline({ clock }: { clock: Playhead }) {
         onInput={(e) => seek(+(e.target as HTMLInputElement).value)}
         aria-label="Playhead"
         aria-valuetext={`${seconds(played)} of ${total} s`}
-        // how much of the track is played, for style.css to fill
+        // how much of the track is played, for timeline.css to fill
         style={{
           "--played": `${duration > 0 ? (100 * played) / duration : 0}%`,
         }}
