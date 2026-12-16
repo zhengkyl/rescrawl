@@ -7,8 +7,8 @@ import type { InkTexture, Stroke } from "./stroke";
 
 // what the editor offers, its sliders start there
 export const TEXTURES: Record<string, { label: string; texture: InkTexture }> = {
-  crayon: { label: "Crayon", texture: { size: 0.6, shift: 0.5, octaves: 5 } },
-  fine: { label: "Fine", texture: { size: 0.25, shift: 0.16, octaves: 5 } },
+  crayon: { label: "Crayon", texture: { size: 0.6, shift: 0.5, octaves: 3 } },
+  fine: { label: "Fine", texture: { size: 0.25, shift: 0.16, octaves: 3 } },
   // large, smooth noise, so the whole line wavers
   wobble: { label: "Wobble", texture: { size: 3, shift: 0.3, octaves: 2 } },
 };

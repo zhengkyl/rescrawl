@@ -5,8 +5,8 @@ import { download } from "../download";
 import { DEFAULT_TITLE, NO_OVERRIDES, overrides, stem } from "../exportOverrides";
 import { useNarrow } from "../hooks/useNarrow";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
-import { type CursorStyle, type Prefs, type Pattern, prefs, type ScrollDevice } from "../prefs";
-import { bugReport, hasInput, hasInputs, inputOf, KEPT_INPUTS, openInput } from "../recentInput";
+import { type CursorStyle, type Pattern, type Prefs, prefs, type ScrollDevice } from "../prefs";
+import { bugReport, hasInput, hasInputs, inputOf, openInput } from "../recentInput";
 import { readRecordings, writeRecordings } from "../recording";
 import { fromScrawl, toScrawl } from "../scrawl";
 import type { Stroke } from "../stroke";
@@ -249,6 +249,12 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
         />
       </section>
       <section>
+        <h2>Bug report</h2>
+        <button disabled={store.strokes.value.length === 0 && !hasInputs()} onClick={saveReport}>
+          Save report<span class="hint">.txt</span>
+        </button>
+      </section>
+      <section>
         <Switch label="Debug mode" on={prefs.value.debug} onChange={(on) => set({ debug: on })} />
         {prefs.value.debug && (
           <>
@@ -288,15 +294,6 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
             )}
           </>
         )}
-      </section>
-      <section>
-        <h2>Bug report</h2>
-        <button disabled={store.strokes.value.length === 0 && !hasInputs()} onClick={saveReport}>
-          Save report<span class="hint">.txt</span>
-        </button>
-        <p class="hint" style={{ contain: "inline-size" }}>
-          {`The drawing, and the pen's movement for the last ${KEPT_INPUTS} strokes drawn since the page loaded. Includes strokes you undid or erased.`}
-        </p>
       </section>
     </>
   );

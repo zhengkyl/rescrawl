@@ -34,7 +34,7 @@ export const SLOT: Record<
 };
 const SLOT_TOOLS = Object.keys(SLOT) as SlotTool[];
 export const isSlot = (tool: Tool): tool is SlotTool => tool in SLOT;
-export const slot = signal<SlotTool>("select");
+export const slot = signal<SlotTool>("hand");
 
 // brush settings turns it into an X
 export const SLIDERS = (

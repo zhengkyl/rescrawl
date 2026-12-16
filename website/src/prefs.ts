@@ -28,7 +28,7 @@ export const prefs = savedSignal<Prefs>("rescrawl-prefs-1", {
   cursor: "crosshair",
   pattern: "none",
   spacing: 48,
-  scroll: "trackpad",
+  scroll: "mouse",
   brushScaling: "canvas",
   debug: false,
   layers: ["nodes", "handles"],

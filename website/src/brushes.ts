@@ -1,19 +1,14 @@
 import { signal } from "@preact/signals";
-import { type BrushKnobs, PRESET_KNOBS } from "./ink";
+import type { BrushKnobs } from "./ink";
 import { clamp } from "./math";
 import { prefs } from "./prefs";
+import { type Preset, presetKnobs, PRESETS } from "./presets";
 import { savedSignal } from "./storage";
-import { type Preset, PRESET_LOOKS } from "./stroke";
 import type { BrushArt } from "./toolArts";
 
 // a number is a brush's id
 export type Tool = number | "select" | "eraser" | "hand";
 
-// A brush in the tray. It draws new strokes, finished
-// ones keep what it made.
-// `preset`: what it started as, for its size slider and
-// its reset
-// `art`: how it looks in the tray
 export type Brush = {
   id: number;
   name: string;
@@ -24,21 +19,16 @@ export type Brush = {
   knobs: BrushKnobs;
 };
 
-// it has no settings yet
+// no settings yet
 export type Eraser = { id: "eraser"; name: string };
 const ERASER: Eraser = { id: "eraser", name: "Eraser" };
 
 export type TrayTool = Brush | Eraser;
 
-export const PRESET_NAMES: Record<Preset, string> = { pen: "Pen", brush: "Brush" };
-
-export const presetBrush = (preset: Preset): Omit<Brush, "id"> => ({
-  name: PRESET_NAMES[preset],
-  preset,
-  art: preset,
-  ...PRESET_LOOKS[preset],
-  knobs: PRESET_KNOBS[preset],
-});
+export function presetBrush(preset: Preset): Omit<Brush, "id"> {
+  const { name, art, size } = PRESETS[preset];
+  return { name, preset, art, size, color: "#000000", knobs: presetKnobs(preset) };
+}
 
 // `tools`: in the tray's order
 // `held`: the last brush held, its id
@@ -47,6 +37,8 @@ export const tray = savedSignal("rescrawl-tray-3", {
   tools: [
     { id: 1, ...presetBrush("pen") },
     { id: 2, ...presetBrush("brush") },
+    { id: 3, ...presetBrush("fountain") },
+    { id: 4, ...presetBrush("crayon") },
     ERASER,
   ] as TrayTool[],
   held: 2,
@@ -109,10 +101,7 @@ export const screenSize = (size: number, zoom: number): number =>
 export const strokeSize = (size: number, zoom: number): number =>
   prefs.peek().brushScaling === "screen" ? Number((size / zoom).toPrecision(3)) : size;
 
-export const SIZE_RANGE: Record<Preset, { min: number; max: number; step: number }> = {
-  pen: { min: 1, max: 20, step: 1 },
-  brush: { min: 1, max: 60, step: 1 },
-};
+export const MIN_SIZE = 1;
 
 // each [ or ] press, as a factor
 const SIZE_STEP = 1.2;
@@ -120,10 +109,9 @@ const SIZE_STEP = 1.2;
 // to the next whole size up or down, within the
 // brush's range
 export function stepSize({ id, preset, size }: Brush, dir: 1 | -1) {
-  const { min, max } = SIZE_RANGE[preset];
   const next =
     dir > 0
       ? Math.max(size + 1, Math.round(size * SIZE_STEP))
       : Math.min(size - 1, Math.round(size / SIZE_STEP));
-  editBrush(id, { size: clamp(next, min, max) });
+  editBrush(id, { size: clamp(next, MIN_SIZE, PRESETS[preset].maxSize) });
 }

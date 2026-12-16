@@ -4,7 +4,6 @@ import {
   type Brush,
   brushOf,
   presetBrush,
-  PRESET_NAMES,
   removeBrush,
   removed,
   type Tool,
@@ -17,7 +16,7 @@ import { useApp } from "../context";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
 import type { Press } from "../hooks/useToolPress";
 import { clamp } from "../math";
-import type { Preset } from "../stroke";
+import { type Preset, PRESETS } from "../presets";
 import { Icon } from "./Icon";
 import { colorName } from "./Swatches";
 import { ToolArt } from "./ToolArt";
@@ -175,7 +174,7 @@ export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose:
   // it was dragged
   function remove(brush: Brush, before: Tool) {
     const next = removeBrush(brush.id, before);
-    setTool(before === brush.id ? (next?.id ?? "select") : before);
+    setTool(before === brush.id ? (next?.id ?? "hand") : before);
   }
   function add(brush: Omit<Brush, "id">, at: number): number {
     menuRef.current?.hidePopover();
@@ -263,13 +262,13 @@ export function SettingsTray({ onPick, onClose }: { onPick: () => void; onClose:
               </button>
               <div id="add-brush" class="menu raised" popover="auto" ref={menuRef}>
                 <div class="menu-items">
-                  {(Object.keys(PRESET_NAMES) as Preset[]).map((preset) => (
+                  {(Object.keys(PRESETS) as Preset[]).map((preset) => (
                     <button
                       key={preset}
                       class="ghost"
                       onClick={() => add(presetBrush(preset), tools.length)}
                     >
-                      {PRESET_NAMES[preset]}
+                      {PRESETS[preset].name}
                     </button>
                   ))}
                   {held && (

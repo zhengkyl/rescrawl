@@ -1,4 +1,4 @@
-import { type Preset, PRESET_LOOKS } from "./stroke.ts";
+import { type Preset, PRESETS } from "./presets.ts";
 
 export type Point = { x: number; y: number; t: number; p?: number };
 
@@ -174,7 +174,7 @@ function readNodes(line: string, start: number, fail: (why: string) => never): E
 }
 
 export function readRecordings(text: string): Recording[] {
-  const style: Style = { brush: "pen", ...PRESET_LOOKS.pen, zoom: 1 };
+  const style: Style = { brush: "pen", size: PRESETS.pen.size, color: "#000000", zoom: 1 };
   const strokes: Recording[] = [];
   let knobs: Recording["knobs"];
   let first = true;
@@ -213,8 +213,8 @@ export function readRecordings(text: string): Recording[] {
         if (value == null) continue;
 
         if (key === "brush") {
-          if (value !== "pen" && value !== "brush") fail(`unknown brush "${value}"`);
-          style.brush = value as Style["brush"];
+          if (!(value in PRESETS)) fail(`unknown brush "${value}"`);
+          style.brush = value as Preset;
         } else if (key === "size" || key === "zoom" || key === "dpr") {
           const n = Number(value);
           if (!(Number.isFinite(n) && n > 0)) fail(`${key} must be a positive number`);

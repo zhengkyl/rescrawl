@@ -43,11 +43,11 @@ export const CURVE_DEFAULTS: CurveOptions = {
 };
 
 export const OUTLINE_DEFAULTS: OutlineOptions = {
-  minSize: 2,
+  minSize: 8,
   maxSize: 16,
   sizeCurve: (p) => p,
   taper: 1,
-  pooling: 6,
+  pooling: 0,
 };
 
 export const SPEED_DEFAULTS: SpeedOptions = {

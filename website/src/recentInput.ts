@@ -2,10 +2,11 @@ import { signal } from "@preact/signals";
 import { trayBrushes } from "./brushes";
 import { cutAt, replayOf } from "./cut";
 import { fromCubics } from "./edit";
-import { lineOf, type Nib, PRESET_KNOBS, speedKnobs, startStroke } from "./ink";
+import { lineOf, type Nib, speedKnobs, startStroke } from "./ink";
+import { type Preset, presetKnobs } from "./presets";
 import { type Point, type Recording, writeRecordings } from "./recording";
 import { toScrawl } from "./scrawl";
-import { type Preset, type Stroke, strokeStart } from "./stroke";
+import { type Stroke, strokeStart } from "./stroke";
 
 // The input of the last strokes drawn, for bug reports,
 // samples and debug mode. Only in memory, and kept when a
@@ -45,7 +46,7 @@ export function keepInput(
 export function openInput(recordings: Recording[]): Stroke[] {
   opened.value = recordings.map((input) => {
     const first = trayBrushes().find((b) => b.preset === input.brush);
-    const knobs = first?.knobs ?? PRESET_KNOBS[input.brush];
+    const knobs = first?.knobs ?? presetKnobs(input.brush);
     const { size, color, zoom, pointer = "", points } = input;
     const nib = { size, color, zoom, pointer, knobs, speed: speedKnobs.value };
     const made = startStroke(nib).end(points);

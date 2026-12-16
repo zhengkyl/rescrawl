@@ -53,7 +53,7 @@ export function Workspace() {
   const [brushSettingsOpen, setBrushSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const spring = useRef<Spring | null>(null);
-  const [tool, setToolState] = useState<Tool>(() => lastBrush()?.id ?? "select");
+  const [tool, setToolState] = useState<Tool>(() => lastBrush()?.id ?? "hand");
   // ids, as edits make new strokes
   const selected = useSignal<ReadonlySet<number>>(new Set());
   const selection = useComputed(() => {

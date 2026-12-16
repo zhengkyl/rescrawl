@@ -1,7 +1,8 @@
 import type { Signal } from "@preact/signals";
-import { type Brush, editBrush, SIZE_RANGE } from "../brushes";
+import { type Brush, editBrush, MIN_SIZE } from "../brushes";
 import { useApp } from "../context";
 import { useNarrow } from "../hooks/useNarrow";
+import { PRESETS } from "../presets";
 import { Swatches } from "./Swatches";
 import "./brushControls.css";
 
@@ -29,7 +30,8 @@ export function BrushControls({ brush: { id, preset, size, color } }: { brush: B
         <input
           type="range"
           aria-label="Size"
-          {...SIZE_RANGE[preset]}
+          min={MIN_SIZE}
+          max={PRESETS[preset].maxSize}
           value={size}
           style={{ "--dot": `${Math.min(size, DOT_MAX)}px`, "--color": color }}
           onInput={(e) => {

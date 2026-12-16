@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type Brush, brushOf, editBrush, lastBrush, PRESET_NAMES, removed } from "../brushes";
+import { type Brush, brushOf, editBrush, lastBrush, removed } from "../brushes";
 import { useApp } from "../context";
 import { PRESSURE_CURVES, type PressureCurve, SIZE_CURVES, type SizeCurve } from "../curves";
-import { type BrushKnobs, PRESET_KNOBS, SPEED_PRESET, type SpeedKnobs, speedKnobs } from "../ink";
+import { type BrushKnobs, SPEED_PRESET, type SpeedKnobs, speedKnobs } from "../ink";
 import { type BrushScaling, prefs } from "../prefs";
+import { presetKnobs, PRESETS } from "../presets";
 import { sameTexture, TEXTURES } from "../texture";
 import { type BrushArt, BRUSH_ARTS, TOOL_ARTS } from "../toolArts";
 import { BrushControls } from "./BrushControls";
@@ -147,7 +148,7 @@ function NameField({ brush: { id, name } }: { brush: Brush }) {
   // not blank, once left for another brush too
   const fill = () => {
     const brush = brushOf(id);
-    if (brush?.name.trim() === "") editBrush(id, { name: PRESET_NAMES[brush.preset] });
+    if (brush?.name.trim() === "") editBrush(id, { name: PRESETS[brush.preset].name });
   };
   useEffect(() => fill, []);
   return (
@@ -223,7 +224,7 @@ function BrushTab({ brush }: { brush: Brush }) {
         <KnobSliders values={knobs} knobs={LINE_KNOBS} onChange={set} />
       </section>
       <TextureControls texture={knobs.texture} onChange={(texture) => set({ texture })} />
-      <button class="reset" onClick={() => set(PRESET_KNOBS[preset])}>
+      <button class="reset" onClick={() => set(presetKnobs(preset))}>
         Reset brush
       </button>
     </>
