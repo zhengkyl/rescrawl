@@ -1,18 +1,18 @@
 import { type CubicNode, type Outline, outlineInk } from "rescrawl";
 import { along } from "./arcKeys";
-import { type Box, inkBox, union } from "./bounds";
+import { type Box, union } from "./box";
 import { isPlain, octavesAt, SEED, sharesFilter, SHIFT_X, SHIFT_Y } from "./components/textures";
 import { cutAt, replayOf } from "./cut";
+import { inkBounds } from "./hitTest";
 import {
   cycleKeys,
   type ExportOptions,
-  inkBounds,
   placement,
   type Timeline,
   timeline,
   timing,
 } from "./exportSvg";
-import { lineOf, outlineOf } from "./ink";
+import { boxOf, lineOf, outlineOf } from "./ink";
 import { clamp } from "./math";
 import { fractalNoise } from "./noise";
 import { type InkTexture, type Stroke, strokeStart } from "./stroke";
@@ -80,8 +80,8 @@ export function exportFrames(strokes: Stroke[], o: FrameOptions): Frames {
   // output px a stroke's ink can reach at any time,
   // moved by its texture, out a px for antialiasing;
   // null off the frame
-  const reach = strokes.map((s, i) => {
-    const b = inkBox(lineOf(s), outlines[i], s.size);
+  const reach = strokes.map((s) => {
+    const b = boxOf(s);
     const out = 1 + (shiftFor(s)?.pad ?? 0);
     const box = {
       x0: Math.max(0, Math.floor(b.x0 * scale + dx) - out),

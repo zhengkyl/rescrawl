@@ -13,7 +13,7 @@ import {
   writeCurve,
   writeOutline,
 } from "rescrawl";
-import { type Box, inkBox } from "./bounds";
+import { type Box, inkBox } from "./box";
 import { cached } from "./cached";
 import { PRESSURE_CURVES, type PressureCurve, SIZE_CURVES, type SizeCurve } from "./curves";
 import { fromCubics, toCubics } from "./edit";
@@ -146,7 +146,7 @@ const inkOf = cached((stroke: Stroke) => {
   const outline = outlineOf(stroke);
   return {
     d: outline == null ? writeCurve(line) : writeOutline(outline),
-    box: inkBox(line, outline, stroke.size),
+    box: inkBox(line.nodes, outline, stroke.size),
   };
 });
 

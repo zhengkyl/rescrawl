@@ -1,10 +1,12 @@
 import { type CubicNode, decimalsFor, type OutlineNode, writeCurve, writeOutline } from "rescrawl";
-import { type ArcKey, arcKeys, cubicLength, nodeArcs, simplifyArcKeys } from "./arcKeys";
-import { inkBox, union } from "./bounds";
+import { type ArcKey, arcKeys, nodeArcs, simplifyArcKeys } from "./arcKeys";
+import { bezierOf, lengthOf } from "./bezier";
+import { type Box, union } from "./box";
 import { isPlain, octavesAt, SEED, sharesFilter, SHIFT_X, SHIFT_Y } from "./components/textures";
-import { lineOf, outlineOf } from "./ink";
+import { inkBounds } from "./hitTest";
+import { boxOf, lineOf, outlineOf } from "./ink";
 import { type InkTexture, pauseOffsets, type Stroke, strokeEnd, strokeStart } from "./stroke";
-import { clamp } from "./math";
+import { clamp, type XY } from "./math";
 
 // `maxPause`: real ms, longer gaps are cut to it
 // `width`, `height`: output px, also the view box
@@ -160,7 +162,7 @@ export function exportSvg(strokes: Stroke[], o: ExportOptions): Exported {
   const filters = sets.map(({ plain, members }) => {
     if (plain) return null;
     const { size, texture } = strokes[members[0]];
-    const ink = union(members.map((i) => inkBox(curves[i], cut[i], size)));
+    const ink = union(members.map((i) => boxOf(strokes[i])));
     return textureFilter(texture!, size, ink, place.scale);
   });
   // ids differ between drawings on one page
@@ -332,15 +334,6 @@ function darkRules(strokes: Stroke[], o: ExportOptions, dark: DarkColors): strin
 const media = (query: string, rules: string[]) =>
   rules.length === 0 ? [] : [`@media (${query}) {`, ...rules.map((r) => `  ${r}`), "}"];
 
-export type Box = { left: number; top: number; width: number; height: number };
-
-// drawing px, the ink as drawn
-export function inkBounds(strokes: Stroke[]): Box {
-  const b = union(strokes.map((s) => inkBox(lineOf(s), outlineOf(s), s.size)));
-  if (b.x0 > b.x1) return { left: 0, top: 0, width: 0, height: 0 };
-  return { left: b.x0, top: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 };
-}
-
 // drawing px to output px: x * scale + dx
 type Placement = { scale: number; dx: number; dy: number };
 
@@ -351,14 +344,16 @@ export function placement(
 ): Placement {
   const margin = Math.max(o.margin, MIN_MARGIN);
 
+  const width = ink.x1 - ink.x0;
+  const height = ink.y1 - ink.y0;
   const scale = Math.min(
-    Math.max(1, o.width - 2 * margin) / Math.max(1, ink.width),
-    Math.max(1, o.height - 2 * margin) / Math.max(1, ink.height),
+    Math.max(1, o.width - 2 * margin) / Math.max(1, width),
+    Math.max(1, o.height - 2 * margin) / Math.max(1, height),
   );
   return {
     scale,
-    dx: (o.width - ink.width * scale) / 2 - ink.left * scale,
-    dy: (o.height - ink.height * scale) / 2 - ink.top * scale,
+    dx: (o.width - width * scale) / 2 - ink.x0 * scale,
+    dy: (o.height - height * scale) / 2 - ink.y0 * scale,
   };
 }
 
@@ -470,8 +465,6 @@ function strokeKeys(nodes: CubicNode[], start: number, duration: number, toleran
   return simplifyArcKeys(scaled, tolerance);
 }
 
-type P = [number, number];
-
 // a piece's share of a stroke's keys
 // `a`, `b`: where it starts and ends, as fractions
 // of the stroke, from nodeFractions
@@ -510,7 +503,7 @@ function nodeFractions(nodes: CubicNode[]): number[] {
 function textureFilter(
   texture: InkTexture,
   size: number,
-  ink: ReturnType<typeof inkBox>,
+  ink: Box,
   scale: number,
 ): [string[], string[]] {
   const noiseSize = texture.size * size * scale;
@@ -574,21 +567,20 @@ function pathData(
 ) {
   const { scale, dx, dy } = place;
   const k = Math.pow(10, decimals);
-  const at = (x: number, y: number): P => [
-    Math.round((x * scale + dx) * k) / k,
-    Math.round((y * scale + dy) * k) / k,
-  ];
+  const at = ({ x, y }: XY): XY => ({
+    x: Math.round((x * scale + dx) * k) / k,
+    y: Math.round((y * scale + dy) * k) / k,
+  });
   // animates like other paths
   // round caps draw the dot
   if (nodes.length === 1) {
-    const [x, y] = at(nodes[0].x, nodes[0].y);
+    const { x, y } = at(nodes[0]);
     return { d: `M${x} ${y}h.01`, length: 0.01 };
   }
   let length = 0;
   for (let j = 1; j < nodes.length; j++) {
-    const a = nodes[j - 1];
-    const b = nodes[j];
-    length += cubicLength(at(a.x, a.y), at(a.c1x, a.c1y), at(a.c2x, a.c2y), at(b.x, b.y));
+    const [a, b, c, d] = bezierOf(nodes[j - 1], nodes[j]);
+    length += lengthOf([at(a), at(b), at(c), at(d)]);
   }
   const placed = { nodes: nodes.map(placeNode(place)), tolerance: tolerance * scale };
   return { d: writeCurve(placed, decimals), length };

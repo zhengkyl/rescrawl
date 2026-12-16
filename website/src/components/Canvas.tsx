@@ -1,21 +1,13 @@
 import type { Signal } from "@preact/signals";
 import { signal, useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { writeCurve } from "rescrawl";
-import type { Box } from "../bounds";
+import { type OutlineNode, writeCurve } from "rescrawl";
+import { nearestU } from "../bezier";
+import { type Box, boxAround } from "../box";
 import { brushOf, screenSize, strokeSize } from "../brushes";
 import { useApp, useSelection } from "../context";
 import { ACCENT, ACCENT_LINE, LAYERS, MAX_PAUSE, SAME_COLOR, SAME_PX, scrub } from "../debug";
-import {
-  bend,
-  moveHandle,
-  moveNodes,
-  moveStrokes,
-  nearestU,
-  setCorner,
-  split,
-  type XY,
-} from "../edit";
+import { bend, moveHandle, moveNodes, moveStrokes, segmentOf, setCorner, split } from "../edit";
 import { inkBounds, pickStroke, strokesInBox, strokesTouched } from "../hitTest";
 import { useDrawing } from "../hooks/useDrawing";
 import { TAP_MS, TAP_PX, useGestures } from "../hooks/useGestures";
@@ -26,7 +18,7 @@ import type { Preset, Stroke, StrokeNode } from "../stroke";
 import { pauseOffsets, strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
 import { drawInk, drawInks, LiveInk } from "./drawInk";
-import { clamp } from "../math";
+import { clamp, dist, type XY } from "../math";
 
 // device px a drawing px, to the nearest power of 2, so
 // zooming redraws textured ink once a doubling
@@ -311,11 +303,9 @@ function Line({ d, color, width }: { d: string; color: string; width: number }) 
   );
 }
 
-type Bezier = { x: number; y: number; c1x: number; c1y: number; c2x: number; c2y: number };
-
 // a segment from a to b, shaped by a's handles:
 // each end and its handle's tip
-function armsOf(a: Bezier, b: Bezier): [XY, XY][] {
+function armsOf(a: OutlineNode, b: XY): [XY, XY][] {
   return [
     [a, { x: a.c1x, y: a.c1y }],
     [b, { x: a.c2x, y: a.c2y }],
@@ -357,8 +347,7 @@ function PointsAndSamples({
 }) {
   const reach = SAME_PX / zoom.value;
   const [movedPoints, movedSamples, same] = useMemo(() => {
-    const among = (ps: XY[] | null, p: XY) =>
-      ps?.some((q) => Math.hypot(q.x - p.x, q.y - p.y) <= reach) ?? false;
+    const among = (ps: XY[] | null, p: XY) => ps?.some((q) => dist(p, q) <= reach) ?? false;
     return [
       (points ?? []).filter((p) => !among(samples, p)),
       (samples ?? []).filter((p) => !among(points, p)),
@@ -489,9 +478,8 @@ function Inspect({
 }
 
 function segmentPath(ns: StrokeNode[], k: number): string {
-  const a = ns[k];
-  const b = ns[k + 1];
-  return `M${a.x} ${a.y}C${a.ox} ${a.oy} ${b.ix} ${b.iy} ${b.x} ${b.y}`;
+  const [a, b, c, d] = segmentOf(ns, k);
+  return `M${a.x} ${a.y}C${b.x} ${b.y} ${c.x} ${c.y} ${d.x} ${d.y}`;
 }
 
 // the stylesheet shows it while the target before it
@@ -788,7 +776,7 @@ export function Canvas() {
       const edit = nodeEdit.peek();
       if (part != null && edit != null) {
         const { nodes } = selection[0];
-        const u = part.kind === "segment" ? nearestU(nodes, part.k, pt) : 0;
+        const u = part.kind === "segment" ? nearestU(segmentOf(nodes, part.k), pt) : 0;
         let moves = edit.nodes;
         let click = moves;
         if (part.kind === "node") {
@@ -921,12 +909,7 @@ export function Canvas() {
         moving.value = { x: pt.x - a.from.x, y: pt.y - a.from.y };
       }
     } else if (marquee.value != null || travel > DRAG_PX) {
-      marquee.value = {
-        x0: Math.min(a.from.x, pt.x),
-        y0: Math.min(a.from.y, pt.y),
-        x1: Math.max(a.from.x, pt.x),
-        y1: Math.max(a.from.y, pt.y),
-      };
+      marquee.value = boxAround([a.from, pt]);
     }
   }
 

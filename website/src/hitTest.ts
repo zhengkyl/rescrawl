@@ -1,61 +1,34 @@
-import type { OutlineNode } from "rescrawl";
-import { type Box, union } from "./bounds";
+import { bezierOf, polyline } from "./bezier";
+import { type Box, boxAround, grow, overlaps, union } from "./box";
 import { cached } from "./cached";
-import { flatten, type XY } from "./edit";
-import { boxOf, outlineOf } from "./ink";
+import { boxOf, lineOf, outlineOf } from "./ink";
+import { clamp, dist, type XY } from "./math";
 import type { Stroke } from "./stroke";
-import { clamp } from "./math";
 
 // the stroke's line as points
-const flatOf = cached((s: Stroke): XY[] => flatten(s.nodes, 0, s.nodes.length - 1, 1));
-
-const flatBoxOf = cached((s: Stroke): Box => {
-  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  for (const p of flatOf(s)) {
-    box.x0 = Math.min(box.x0, p.x);
-    box.y0 = Math.min(box.y0, p.y);
-    box.x1 = Math.max(box.x1, p.x);
-    box.y1 = Math.max(box.y1, p.y);
-  }
-  return box;
+const flatOf = cached((s: Stroke): XY[] => {
+  const { nodes: ns } = lineOf(s);
+  const segments = ns.slice(1).map((b, k) => bezierOf(ns[k], b));
+  return polyline(ns[0], segments, 1);
 });
 
-// a brush's outline, filled nonzero, none for the pen
-const ringsOf = cached((s: Stroke) => outlineOf(s)?.shapes.map((shape) => ring(shape.nodes)));
+const flatBoxOf = cached((s: Stroke) => boxAround(flatOf(s)));
 
-// a closed shape as a polyline, back to its start
-function ring(ns: OutlineNode[]): XY[] {
-  const out: XY[] = [];
-  ns.forEach((a, i) => {
-    const b = ns[(i + 1) % ns.length];
-    const polygon =
-      Math.hypot(a.c1x - a.x, a.c1y - a.y) +
-      Math.hypot(a.c2x - a.c1x, a.c2y - a.c1y) +
-      Math.hypot(b.x - a.c2x, b.y - a.c2y);
-    const n = Math.max(1, Math.ceil(polygon));
-    for (let j = 0; j < n; j++) {
-      const u = j / n;
-      const v = 1 - u;
-      const w0 = v * v * v;
-      const w1 = 3 * v * v * u;
-      const w2 = 3 * v * u * u;
-      const w3 = u * u * u;
-      out.push({
-        x: w0 * a.x + w1 * a.c1x + w2 * a.c2x + w3 * b.x,
-        y: w0 * a.y + w1 * a.c1y + w2 * a.c2y + w3 * b.y,
-      });
-    }
-  });
-  if (out.length > 0) out.push(out[0]);
-  return out;
-}
+// a brush's outline, filled nonzero, none for the pen
+// each shape goes back to its start
+const ringsOf = cached((s: Stroke) =>
+  outlineOf(s)?.shapes.map(({ nodes: ns }) => {
+    const segments = ns.map((a, k) => bezierOf(a, ns[(k + 1) % ns.length]));
+    return polyline(ns[0], segments, 1);
+  }),
+);
 
 function distToSegment(p: XY, a: XY, b: XY): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len2 = dx * dx + dy * dy;
   const f = len2 === 0 ? 0 : clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0, 1);
-  return Math.hypot(a.x + f * dx - p.x, a.y + f * dy - p.y);
+  return dist(p, { x: a.x + f * dx, y: a.y + f * dy });
 }
 
 // which side of ab p is on
@@ -87,15 +60,6 @@ function inside(lines: XY[][], p: XY): boolean {
   return winding !== 0;
 }
 
-const grow = (b: Box, d: number): Box => ({
-  x0: b.x0 - d,
-  y0: b.y0 - d,
-  x1: b.x1 + d,
-  y1: b.y1 + d,
-});
-
-const overlaps = (a: Box, b: Box) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
-
 // the line's box out by half the size, which holds a
 // brush's outline too, without building it
 const roughBox = (s: Stroke) => grow(flatBoxOf(s), s.size / 2);
@@ -104,11 +68,7 @@ const roughBox = (s: Stroke) => grow(flatBoxOf(s), s.size / 2);
 // Infinity when it's further than `reach` from the
 // rough box
 function gapToInk(s: Stroke, a: XY, b: XY, reach: number): number {
-  const ab = union([
-    { x0: a.x, y0: a.y, x1: a.x, y1: a.y },
-    { x0: b.x, y0: b.y, x1: b.x, y1: b.y },
-  ]);
-  if (!overlaps(roughBox(s), grow(ab, reach))) return Infinity;
+  if (!overlaps(roughBox(s), grow(boxAround([a, b]), reach))) return Infinity;
   const rings = ringsOf(s);
   if (rings != null) {
     if (inside(rings, a) || inside(rings, b)) return 0;

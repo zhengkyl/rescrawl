@@ -2,7 +2,7 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { Point } from "rescrawl";
 import { type Nib, startStroke } from "../ink";
-import type { XY } from "../edit";
+import type { XY } from "../math";
 import { eventTime, type Stroke, timeNow } from "../stroke";
 
 // Draws the stroke a press makes. `live` is the stroke so

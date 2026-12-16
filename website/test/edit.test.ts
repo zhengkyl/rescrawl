@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { finalWidth } from "rescrawl";
+import { pointAt, polyline } from "../src/bezier.ts";
 import {
   bend,
-  flatten,
   fromCubics,
   moveHandle,
   moveNodes,
   moveStrokes,
-  pointAt,
   remove,
+  segmentOf,
   setCorner,
   split,
   straighten,
@@ -42,7 +42,12 @@ const stroke: Stroke = {
   zoom: 1,
 };
 
-const line = (ns: StrokeNode[]): XY[] => flatten(ns, 0, ns.length - 1, 0.25);
+const line = (ns: StrokeNode[]): XY[] =>
+  polyline(
+    ns[0],
+    ns.slice(1).map((_, k) => segmentOf(ns, k)),
+    0.25,
+  );
 
 // the furthest a point of `a` is from `b`
 function off(a: XY[], b: XY[]): number {
@@ -82,7 +87,7 @@ test("a split's node comes between its neighbors in time", () => {
 const spots = ({ nodes, widths }: Stroke) =>
   widths!.map((p) => {
     const k = Math.min(nodes.length - 2, Math.floor(p.at));
-    return { ...pointAt(nodes[k], nodes[k + 1], p.at - k), w: finalWidth(p) };
+    return { ...pointAt(segmentOf(nodes, k), p.at - k), w: finalWidth(p) };
   });
 
 test("a split's widths stay in place", () => {
@@ -139,7 +144,7 @@ test("a straightened segment is a line, and a smooth end lines up with it", () =
   const ns = straighten(S, 1);
   const a = ns[1];
   const b = ns[2];
-  for (const p of flatten(ns, 1, 2, 1)) assert.ok(Math.abs(p.y) < 1e-9);
+  for (const p of polyline(ns[1], [segmentOf(ns, 1)], 1)) assert.ok(Math.abs(p.y) < 1e-9);
   // node 1 is smooth: its handle in turns to the line too
   assert.ok(Math.abs(a.iy) < 1e-9 && a.ix < a.x);
   assert.ok(Math.abs(b.oy) < 1e-9 && b.ox > b.x);
@@ -167,9 +172,9 @@ test("moved nodes take their handles", () => {
 });
 
 test("a bent segment's point follows the drag, its smooth ends staying smooth", () => {
-  const before = pointAt(S[1], S[2], 0.4);
+  const before = pointAt(segmentOf(S, 1), 0.4);
   const ns = bend(S, 1, 0.4, 10, 20);
-  const after = pointAt(ns[1], ns[2], 0.4);
+  const after = pointAt(segmentOf(ns, 1), 0.4);
   assert.ok(Math.abs(after.x - before.x - 10) < 1e-9 && Math.abs(after.y - before.y - 20) < 1e-9);
   for (const n of [ns[1], ns[2]]) {
     const cross = (n.ox - n.x) * (n.iy - n.y) - (n.oy - n.y) * (n.ix - n.x);

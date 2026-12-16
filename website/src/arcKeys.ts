@@ -1,49 +1,11 @@
 import type { CubicNode } from "rescrawl";
-
-type P = [number, number];
-
-const dist = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]);
-const mid = (a: P, b: P): P => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-
-// between the chord and the control polygon
-// split in half until they agree within 0.01
-export function cubicLength(a: P, b: P, c: P, d: P, depth = 0): number {
-  const chord = dist(a, d);
-  const polygon = dist(a, b) + dist(b, c) + dist(c, d);
-  if (polygon - chord < 0.01 || depth > 16) return (chord + polygon) / 2;
-  const ab = mid(a, b);
-  const bc = mid(b, c);
-  const cd = mid(c, d);
-  const abc = mid(ab, bc);
-  const bcd = mid(bc, cd);
-  const m = mid(abc, bcd);
-  return cubicLength(a, ab, abc, m, depth + 1) + cubicLength(m, bcd, cd, d, depth + 1);
-}
+import { bezierOf, lengthOf, splitAt } from "./bezier.ts";
 
 // arc length from the start to each node
 export function nodeArcs(ns: CubicNode[]): number[] {
   const at = ns.length > 0 ? [0] : [];
-  for (let i = 1; i < ns.length; i++) {
-    const a = ns[i - 1];
-    const b = ns[i];
-    at.push(at[i - 1] + cubicLength([a.x, a.y], [a.c1x, a.c1y], [a.c2x, a.c2y], [b.x, b.y]));
-  }
+  for (let i = 1; i < ns.length; i++) at.push(at[i - 1] + lengthOf(bezierOf(ns[i - 1], ns[i])));
   return at;
-}
-
-const lerp = (a: P, b: P, u: number): P => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
-
-// the part of the segment before `u`
-export function before(a: CubicNode, b: CubicNode, u: number): [P, P, P, P] {
-  const p0: P = [a.x, a.y];
-  const p1: P = [a.c1x, a.c1y];
-  const p2: P = [a.c2x, a.c2y];
-  const p3: P = [b.x, b.y];
-  const p01 = lerp(p0, p1, u);
-  const p12 = lerp(p1, p2, u);
-  const p012 = lerp(p01, p12, u);
-  const p0123 = lerp(p012, lerp(p12, lerp(p2, p3, u), u), u);
-  return [p0, p01, p012, p0123];
 }
 
 // arc length from the start to a node index + u
@@ -51,19 +13,7 @@ export function before(a: CubicNode, b: CubicNode, u: number): [P, P, P, P] {
 export function arcAt(ns: CubicNode[], arcs: number[], at: number): number {
   const k = Math.floor(at);
   if (k === at) return arcs[k];
-  return arcs[k] + cubicLength(...before(ns[k], ns[k + 1], at - k));
-}
-
-// the u where the segment is `length` long
-export function uAfter(a: CubicNode, b: CubicNode, length: number): number {
-  let lo = 0;
-  let hi = 1;
-  for (let j = 0; j < 16; j++) {
-    const u = (lo + hi) / 2;
-    if (cubicLength(...before(a, b, u)) < length) lo = u;
-    else hi = u;
-  }
-  return (lo + hi) / 2;
+  return arcs[k] + lengthOf(splitAt(bezierOf(ns[k], ns[k + 1]), at - k)[0]);
 }
 
 // `t`: ms, `s`: arc length drawn by then

@@ -1,5 +1,6 @@
 import { type CubicNode, finalWidth, type WidthPoint } from "rescrawl";
-import { along, arcAt, type ArcKey, arcKeys, before, nodeArcs, uAfter } from "./arcKeys.ts";
+import { along, arcAt, type ArcKey, arcKeys, nodeArcs } from "./arcKeys.ts";
+import { bezierOf, splitAt, uAfter } from "./bezier.ts";
 import { clamp, lerp } from "./math.ts";
 
 // a stroke's line and widths, to cut where the pen was
@@ -56,11 +57,10 @@ export function cutAt(r: Replay, time: number): { nodes: CubicNode[]; widths?: W
     const nodes = total === 0 ? ns : ns.slice(0, k + 1);
     return { nodes, widths: cutWidths(r, time, s, (at) => at, k) };
   }
-  const a = ns[k];
-  const b = ns[k + 1];
-  const u = uAfter(a, b, within);
-  const [, c1, c2, [x, y]] = before(a, b, u);
-  const head = { ...a, c1x: c1[0], c1y: c1[1], c2x: c2[0], c2y: c2[1] };
+  const segment = bezierOf(ns[k], ns[k + 1]);
+  const u = uAfter(segment, within);
+  const [[, c1, c2, { x, y }]] = splitAt(segment, u);
+  const head = { ...ns[k], c1x: c1.x, c1y: c1.y, c2x: c2.x, c2y: c2.y };
   const tip = { x, y, tStart: time, tEnd: time, corner: false, c1x: x, c1y: y, c2x: x, c2y: y };
   const place = (at: number) => (at <= k ? at : Math.min(k + 1, k + (at - k) / u));
   return { nodes: [...ns.slice(0, k), head, tip], widths: cutWidths(r, time, s, place, k + 1) };

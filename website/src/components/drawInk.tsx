@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from "@preact/signals";
 import type { ComponentChildren, VNode } from "preact";
 import { useId } from "preact/hooks";
-import { union } from "../bounds";
+import { union } from "../box";
 import { boxOf, pathOf } from "../ink";
 import type { Stroke } from "../stroke";
 import { isPlain, sharesFilter, TextureFilter } from "./textures";

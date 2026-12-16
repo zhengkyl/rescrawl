@@ -1,4 +1,4 @@
-import { type Box, union } from "./bounds";
+import { type Box, union } from "./box";
 import type { Frames } from "./exportFrames";
 import { clamp } from "./math";
 

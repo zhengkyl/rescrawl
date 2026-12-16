@@ -12,13 +12,8 @@ import {
   overrides,
   stem,
 } from "../exportOverrides";
-import {
-  type DarkColors,
-  type ExportOptions,
-  exportSvg,
-  inkBounds,
-  type Timeline,
-} from "../exportSvg";
+import { type DarkColors, type ExportOptions, exportSvg, type Timeline } from "../exportSvg";
+import { inkBounds } from "../hitTest";
 import { useNarrow } from "../hooks/useNarrow";
 import { usePlayhead } from "../hooks/usePlayhead";
 import { savedSignal } from "../storage";
@@ -142,10 +137,13 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       colors: Object.fromEntries(drawnColors.map((c) => [c, dark[c] ?? lightColor(c)])),
     };
   }, [overrides.value, drawnColors, svg]);
-  const ink = useMemo(() => (open ? inkBounds(strokes) : null), [open, strokes]);
+  const ink = useMemo(
+    () => (open && strokes.length > 0 ? inkBounds(strokes) : null),
+    [open, strokes],
+  );
   const out = size ?? {
-    width: Math.max(1, Math.ceil(ink?.width ?? 0)),
-    height: Math.max(1, Math.ceil(ink?.height ?? 0)),
+    width: Math.max(1, Math.ceil(ink == null ? 0 : ink.x1 - ink.x0)),
+    height: Math.max(1, Math.ceil(ink == null ? 0 : ink.y1 - ink.y0)),
   };
   const exported = useMemo(() => {
     if (ink == null || !svg) return null;

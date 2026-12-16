@@ -1,58 +1,17 @@
 import type { CubicNode, WidthPoint } from "rescrawl";
-import { arcAt, nodeArcs, uAfter } from "./arcKeys.ts";
+import { arcAt, nodeArcs } from "./arcKeys.ts";
+import { type Bezier, bezierOf, nearerU, polyline, splitAt, uAfter, weights } from "./bezier.ts";
 import { widthAt } from "./cut.ts";
-import { clamp, lerp } from "./math.ts";
+import { clamp, dist, lerp, type XY } from "./math.ts";
 import type { Stroke, StrokeNode } from "./stroke.ts";
 
-export type XY = { x: number; y: number };
-
-// a cubic's weights at u
-function bernstein(u: number): [number, number, number, number] {
-  const v = 1 - u;
-  return [v * v * v, 3 * v * v * u, 3 * v * u * u, u * u * u];
-}
-
-// the segment from a to b at u
-export function pointAt(a: StrokeNode, b: StrokeNode, u: number): XY {
-  const [w0, w1, w2, w3] = bernstein(u);
-  return {
-    x: w0 * a.x + w1 * a.ox + w2 * b.ix + w3 * b.x,
-    y: w0 * a.y + w1 * a.oy + w2 * b.iy + w3 * b.y,
-  };
-}
-
-// points along the curve from node `from` to node `to`,
-// at most `step` apart
-export function flatten(ns: StrokeNode[], from: number, to: number, step: number): XY[] {
-  const out: XY[] = [ns[from]];
-  for (let k = from; k < to; k++) {
-    const a = ns[k];
-    const b = ns[k + 1];
-    const polygon =
-      Math.hypot(a.ox - a.x, a.oy - a.y) +
-      Math.hypot(b.ix - a.ox, b.iy - a.oy) +
-      Math.hypot(b.x - b.ix, b.y - b.iy);
-    const n = Math.max(1, Math.ceil(polygon / step));
-    for (let j = 1; j <= n; j++) out.push(pointAt(a, b, j / n));
-  }
-  return out;
-}
-
-// the u on segment k nearest p, to 1/64 of the segment
-export function nearestU(ns: StrokeNode[], k: number, p: XY): number {
-  const N = 64;
-  let best = 0;
-  let bestD = Infinity;
-  for (let j = 0; j <= N; j++) {
-    const q = pointAt(ns[k], ns[k + 1], j / N);
-    const d = Math.hypot(q.x - p.x, q.y - p.y);
-    if (d < bestD) {
-      best = j / N;
-      bestD = d;
-    }
-  }
-  return best;
-}
+// from node k to the next
+export const segmentOf = (ns: StrokeNode[], k: number): Bezier => [
+  ns[k],
+  { x: ns[k].ox, y: ns[k].oy },
+  { x: ns[k + 1].ix, y: ns[k + 1].iy },
+  ns[k + 1],
+];
 
 // each node takes the handle into it from the
 // segment before
@@ -178,7 +137,7 @@ const BEND_END = 0.15;
 // they move as for there, so the point lags.
 // A smooth end's other handle turns to stay opposite
 export function bend(ns: StrokeNode[], k: number, u: number, dx: number, dy: number): StrokeNode[] {
-  const [, b1, b2] = bernstein(clamp(u, BEND_END, 1 - BEND_END));
+  const [, b1, b2] = weights(clamp(u, BEND_END, 1 - BEND_END));
   const sum = b1 * b1 + b2 * b2;
   const a = ns[k];
   const b = ns[k + 1];
@@ -192,23 +151,17 @@ export function split(stroke: Stroke, k: number, u: number): Stroke {
   const ns = stroke.nodes;
   const a = ns[k];
   const b = ns[k + 1];
-  const mix = (p: XY, q: XY): XY => ({ x: lerp(p.x, q.x, u), y: lerp(p.y, q.y, u) });
-  const p01 = mix(a, { x: a.ox, y: a.oy });
-  const p12 = mix({ x: a.ox, y: a.oy }, { x: b.ix, y: b.iy });
-  const p23 = mix({ x: b.ix, y: b.iy }, b);
-  const p012 = mix(p01, p12);
-  const p123 = mix(p12, p23);
-  const m = mix(p012, p123);
+  const [[, aOut, mIn, m], [, mOut, bIn]] = splitAt(segmentOf(ns, k), u);
   const added: StrokeNode = {
     x: m.x,
     y: m.y,
     // the rest can end after the next node's time
     t: lerp(Math.min(a.t + a.dur, b.t), b.t, u),
     dur: 0,
-    ix: p012.x,
-    iy: p012.y,
-    ox: p123.x,
-    oy: p123.y,
+    ix: mIn.x,
+    iy: mIn.y,
+    ox: mOut.x,
+    oy: mOut.y,
     corner: false,
   };
   const place = (at: number) => {
@@ -221,9 +174,9 @@ export function split(stroke: Stroke, k: number, u: number): Stroke {
     ...stroke,
     nodes: [
       ...ns.slice(0, k),
-      { ...a, ox: p01.x, oy: p01.y },
+      { ...a, ox: aOut.x, oy: aOut.y },
       added,
-      { ...b, ix: p23.x, iy: p23.y },
+      { ...b, ix: bIn.x, iy: bIn.y },
       ...ns.slice(k + 2),
     ],
     widths: stroke.widths?.map((p) => ({ ...p, at: place(p.at) })),
@@ -268,7 +221,8 @@ export function remove(stroke: Stroke, ks: number[]): Stroke {
     const end = ns[kb - 1];
     const ta = unit(a.ox - a.x, a.oy - a.y) ?? unit(first.x - a.x, first.y - a.y) ?? chord;
     const tb = unit(b.x - b.ix, b.y - b.iy) ?? unit(b.x - end.x, b.y - end.y) ?? chord;
-    const { inLen, outLen } = fitHandles(a, b, ta, tb, flatten(ns, ka, kb, 1));
+    const segments = ns.slice(ka, kb).map((_, i) => segmentOf(ns, ka + i));
+    const { inLen, outLen } = fitHandles(a, b, ta, tb, polyline(ns[ka], segments, 1));
     out[j] = { ...a, ox: a.x + ta.x * outLen, oy: a.y + ta.y * outLen };
     out[j + 1] = { ...b, ix: b.x - tb.x * inLen, iy: b.y - tb.y * inLen };
   }
@@ -298,7 +252,7 @@ function keepWidths({ nodes, widths }: Stroke, kept: number[], joined: StrokeNod
     let u = p.at - a;
     if (b > a + 1) {
       const part = length > 0 ? (spots[i] - arcs[a]) / length : 0;
-      u = uAfter(after[j], after[j + 1], part * (afterArcs[j + 1] - afterArcs[j]));
+      u = uAfter(bezierOf(after[j], after[j + 1]), part * (afterArcs[j + 1] - afterArcs[j]));
     }
     out.push({ ...p, at: j + u });
   });
@@ -322,11 +276,11 @@ const FIT_ITERATIONS = 9;
 // the points spaced by chord length at first
 // (Schneider's method)
 function fitHandles(a: XY, b: XY, ta: XY, tb: XY, ps: XY[]): { inLen: number; outLen: number } {
-  const chord = Math.hypot(b.x - a.x, b.y - a.y);
+  const chord = dist(a, b);
   let fit = { inLen: chord / 3, outLen: chord / 3 };
   const s = [0];
   for (let i = 1; i < ps.length; i++) {
-    s.push(s[i - 1] + Math.hypot(ps[i].x - ps[i - 1].x, ps[i].y - ps[i - 1].y));
+    s.push(s[i - 1] + dist(ps[i - 1], ps[i]));
   }
   const total = s[s.length - 1];
   if (total === 0) return fit;
@@ -338,7 +292,7 @@ function fitHandles(a: XY, b: XY, ta: XY, tb: XY, ps: XY[]): { inLen: number; ou
     let x0 = 0;
     let x1 = 0;
     for (let i = 0; i < ps.length; i++) {
-      const [b0, b1, b2, b3] = bernstein(us[i]);
+      const [b0, b1, b2, b3] = weights(us[i]);
       // the curve is base + b1 * outLen * ta - b2 * inLen * tb
       const A0 = { x: ta.x * b1, y: ta.y * b1 };
       const A1 = { x: -tb.x * b2, y: -tb.y * b2 };
@@ -357,37 +311,13 @@ function fitHandles(a: XY, b: XY, ta: XY, tb: XY, ps: XY[]): { inLen: number; ou
     // handles pointing backward fold the segment
     if (outLen <= 0 || inLen <= 0) break;
     fit = { inLen, outLen };
-    const c = [
+    const c: Bezier = [
       a,
       { x: a.x + ta.x * outLen, y: a.y + ta.y * outLen },
       { x: b.x - tb.x * inLen, y: b.y - tb.y * inLen },
       b,
     ];
-    for (let i = 0; i < ps.length; i++) us[i] = newton(c, ps[i], us[i]);
+    for (let i = 0; i < ps.length; i++) us[i] = nearerU(c, ps[i], us[i]);
   }
   return fit;
-}
-
-// one axis of a cubic at u, and its first two derivatives
-function axis(a: number, b: number, c: number, d: number, u: number): [number, number, number] {
-  const v = 1 - u;
-  const [w0, w1, w2, w3] = bernstein(u);
-  return [
-    w0 * a + w1 * b + w2 * c + w3 * d,
-    3 * (v * v * (b - a) + 2 * v * u * (c - b) + u * u * (d - c)),
-    6 * (v * (c - 2 * b + a) + u * (d - 2 * c + b)),
-  ];
-}
-
-// one Newton step toward the u on cubic c nearest p
-function newton(c: XY[], p: XY, u: number): number {
-  const [x, dx, ddx] = axis(c[0].x, c[1].x, c[2].x, c[3].x, u);
-  const [y, dy, ddy] = axis(c[0].y, c[1].y, c[2].y, c[3].y, u);
-  const ex = x - p.x;
-  const ey = y - p.y;
-  const f = ex * dx + ey * dy;
-  const df = dx * dx + dy * dy + ex * ddx + ey * ddy;
-  // past a turning point, a step can go the wrong way
-  if (df <= 0) return u;
-  return clamp(u - f / df, 0, 1);
 }
