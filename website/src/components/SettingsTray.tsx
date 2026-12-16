@@ -7,12 +7,13 @@ import {
   PRESET_NAMES,
   removeBrush,
   removed,
+  type Tool,
   tray,
   trayBrushes,
   type TrayTool,
   undoRemove,
 } from "../brushes";
-import { type Tool, useApp } from "../context";
+import { useApp } from "../context";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
 import type { Press } from "../hooks/useToolPress";
 import { clamp } from "../math";

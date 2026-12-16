@@ -1,6 +1,6 @@
 import { useSignal, useSignalEffect } from "@preact/signals";
 import { useLayoutEffect, useState } from "preact/hooks";
-import { useApp, useSelection } from "../context";
+import { useApp } from "../context";
 import { EDIT_LAYERS, INPUT_LAYERS, LAYER_GROUPS, LAYERS, MAX_PAUSE, scrub } from "../debug";
 import { remove, setCorner, split, straighten } from "../edit";
 import { useNarrow } from "../hooks/useNarrow";
@@ -196,10 +196,10 @@ function LayerToggles({ strokes, editing }: { strokes: Stroke[]; editing: boolea
 }
 
 export function Selection() {
-  const { select, deleteSelected, nodeEdit } = useApp();
+  const { selection, select, deleteSelected, nodeEdit } = useApp();
   const narrow = useNarrow();
   const store = useStrokes();
-  const strokes = useSelection();
+  const strokes = selection.value;
 
   // debug mode plays the selected strokes, up to where
   // they're finished

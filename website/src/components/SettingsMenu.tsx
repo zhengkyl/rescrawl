@@ -5,13 +5,13 @@ import { download } from "../download";
 import { DEFAULT_TITLE, NO_OVERRIDES, overrides, stem } from "../exportOverrides";
 import { useNarrow } from "../hooks/useNarrow";
 import { usePopoverMenu } from "../hooks/usePopoverMenu";
-import { type CursorStyle, type Prefs, prefs, type ScrollDevice, type Texture } from "../prefs";
+import { type CursorStyle, type Prefs, type Pattern, prefs, type ScrollDevice } from "../prefs";
 import { bugReport, hasInput, hasInputs, inputOf, KEPT_INPUTS, openInput } from "../recentInput";
 import { readRecordings, writeRecordings } from "../recording";
 import { fromScrawl, toScrawl } from "../scrawl";
 import type { Stroke } from "../stroke";
 import { useStrokes } from "../strokeStore";
-import { FADE_TO_PX, TEXTURE_STEP } from "./Canvas";
+import { SPACING_RANGE } from "./canvas/pattern";
 import { Segmented, Slider, Switch } from "./Controls";
 import { Dialog } from "./Drawer";
 import { Icon } from "./Icon";
@@ -31,21 +31,21 @@ function CursorPreview({ crosshair, circle }: { crosshair: boolean; circle: bool
   );
 }
 
-function TexturePreview({ texture }: { texture: Texture }) {
+function PatternPreview({ pattern }: { pattern: Pattern }) {
   return (
     <svg aria-hidden="true" width="48" height="48" viewBox="0 0 48 48">
-      {texture === "dots" &&
+      {pattern === "dots" &&
         [6, 18, 30, 42].flatMap((y) =>
           [6, 18, 30, 42].map((x) => (
             <circle key={`${x},${y}`} cx={x} cy={y} r="1" fill="#cfcfcf" />
           )),
         )}
-      {texture === "lines" && <path d="M0 6.5h48M0 18.5h48M0 30.5h48M0 42.5h48" stroke="#e8e8e8" />}
+      {pattern === "lines" && <path d="M0 6.5h48M0 18.5h48M0 30.5h48M0 42.5h48" stroke="#e8e8e8" />}
     </svg>
   );
 }
 
-const TEXTURES: { value: Texture; label: string }[] = [
+const PATTERNS: { value: Pattern; label: string }[] = [
   { value: "none", label: "Blank" },
   { value: "dots", label: "Dots" },
   { value: "lines", label: "Lines" },
@@ -204,22 +204,21 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts: () => void }) {
         </button>
       </div>
       <section>
-        <h2 id="texture-heading">Canvas</h2>
+        <h2 id="pattern-heading">Canvas</h2>
         <PreviewPicker
-          labelledBy="texture-heading"
-          options={TEXTURES.map((t) => ({
+          labelledBy="pattern-heading"
+          options={PATTERNS.map((t) => ({
             value: t.value,
             label: t.label,
-            art: <TexturePreview texture={t.value} />,
+            art: <PatternPreview pattern={t.value} />,
           }))}
-          value={prefs.value.texture}
-          onPick={(v) => set({ texture: v })}
+          value={prefs.value.pattern}
+          onPick={(v) => set({ pattern: v })}
         />
-        {prefs.value.texture !== "none" && (
+        {prefs.value.pattern !== "none" && (
           <Slider
             label="Spacing (drawing px)"
-            min={FADE_TO_PX}
-            max={FADE_TO_PX * TEXTURE_STEP}
+            {...SPACING_RANGE}
             step={1}
             value={prefs.value.spacing}
             onInput={(v) => set({ spacing: v })}

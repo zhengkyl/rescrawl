@@ -3,7 +3,8 @@ import { savedSignal } from "./storage";
 // for the pen, brush and eraser
 export type CursorStyle = "crosshair" | "circle" | "both";
 
-export type Texture = "none" | "dots" | "lines";
+// on the page, under the drawing
+export type Pattern = "none" | "dots" | "lines";
 
 // trackpad scrolling pans, mouse wheel zooms
 // pinches and Ctrl+scroll zoom with either
@@ -16,7 +17,7 @@ export type Layer = "points" | "samples" | "nodes" | "handles" | "outlineNodes" 
 
 export type Prefs = {
   cursor: CursorStyle;
-  texture: Texture;
+  pattern: Pattern;
   spacing: number; // of the middle layer, drawing px
   scroll: ScrollDevice;
   brushScaling: BrushScaling;
@@ -25,7 +26,7 @@ export type Prefs = {
 };
 export const prefs = savedSignal<Prefs>("rescrawl-prefs-1", {
   cursor: "crosshair",
-  texture: "none",
+  pattern: "none",
   spacing: 48,
   scroll: "trackpad",
   brushScaling: "canvas",

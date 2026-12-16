@@ -1,9 +1,9 @@
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { brushOf, lastBrush, tray, type TrayTool } from "../brushes";
-import { type Tool, useApp } from "../context";
-import { clamp } from "../math";
+import { brushOf, lastBrush, type Tool, tray, type TrayTool } from "../brushes";
+import { useApp } from "../context";
+import { useOutsidePress } from "../hooks/useOutsidePress";
 import { BrushControls } from "./BrushControls";
 import { Icon } from "./Icon";
 import { colorName } from "./Swatches";
@@ -44,83 +44,7 @@ export const SLIDERS = (
   </>
 );
 
-// px to the screen's edges, and from the button, clear of
-// the tools' tips
-const EDGE = 8;
-const GAP = 18;
-
 type Panel = "ink" | "slot";
-
-// The other icon tools, over the button they share.
-// Manual, since a press on the button while its tool is
-// held, which isn't its popovertarget, toggles it: an
-// auto popover would close on that press, then reopen.
-// Closes on a press elsewhere, before a stroke starts,
-// and on Escape, back to the anchor
-function SlotMenu({
-  id,
-  open,
-  focus,
-  anchor,
-  onClose,
-  children,
-}: {
-  id: string;
-  open: boolean;
-  // opened from the keyboard
-  focus: boolean;
-  anchor: () => HTMLElement | null;
-  onClose: () => void;
-  children: ComponentChildren;
-}) {
-  const { closingPress } = useApp();
-  const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useLayoutEffect(() => {
-    const menu = ref.current!;
-    if (!open) {
-      if (menu.matches(":popover-open")) menu.hidePopover();
-      return;
-    }
-    menu.showPopover();
-    const place = () => {
-      const a = anchor();
-      if (a == null) return;
-      const r = a.getBoundingClientRect();
-      const left = r.left + r.width / 2 - menu.offsetWidth / 2;
-      menu.style.left = `${clamp(left, EDGE, Math.max(EDGE, innerWidth - menu.offsetWidth - EDGE))}px`;
-      menu.style.top = `${r.top - GAP - menu.offsetHeight}px`;
-    };
-    place();
-    if (focus) menu.querySelector<HTMLElement>("button")?.focus();
-    const dismiss = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (menu.contains(target) || anchor()?.contains(target)) return;
-      close.current();
-      closingPress.current = e;
-    };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      if (menu.contains(document.activeElement)) anchor()?.focus();
-      close.current();
-    };
-    document.addEventListener("pointerdown", dismiss, true);
-    document.addEventListener("keydown", escape);
-    window.addEventListener("resize", place);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss, true);
-      document.removeEventListener("keydown", escape);
-      window.removeEventListener("resize", place);
-    };
-  }, [open]);
-  return (
-    <div id={id} class="tray-menu" popover="manual" role="dialog" aria-label="Tools" ref={ref}>
-      {open && children}
-    </div>
-  );
-}
 
 // `settingsOpen`: its tray is in this one's place
 // `children`: a drawer under the tray, on a phone
@@ -133,7 +57,7 @@ export function Tools({
   onSettings: () => void;
   children?: ComponentChildren;
 }) {
-  const { tool, setTool, closingPress } = useApp();
+  const { tool, setTool } = useApp();
   const [panel, setPanel] = useState<Panel | null>(null);
   // opened from the keyboard
   const [keyed, setKeyed] = useState(false);
@@ -143,6 +67,7 @@ export function Tools({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLButtonElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const inkId = useId();
   const slotId = useId();
 
@@ -194,31 +119,22 @@ export function Tools({
     };
   }
 
-  // a press on the drawing closes the bar, before a
-  // stroke starts
-  const inkOpen = panel === "ink";
+  useOutsidePress([wrapRef], () => panel != null, close);
   useLayoutEffect(() => {
-    if (!inkOpen) return;
-    const bar = barRef.current!;
-    if (keyed) bar.querySelector("input")!.focus();
-    const dismiss = (e: PointerEvent) => {
-      if (wrapRef.current!.contains(e.target as Node)) return;
-      setPanel(null);
-      closingPress.current = e;
-    };
+    if (panel == null) return;
+    const el = (panel === "ink" ? barRef : menuRef).current!;
+    if (keyed) el.querySelector<HTMLElement>("input, button")!.focus();
     const escape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
-      if (bar.contains(document.activeElement)) heldTool()?.focus();
-      setPanel(null);
+      // back to the button that opened it
+      const button = panel === "ink" ? heldTool() : slotRef.current;
+      if (el.contains(document.activeElement)) button?.focus();
+      close();
     };
-    document.addEventListener("pointerdown", dismiss, true);
     document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss, true);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [inkOpen]);
+    return () => document.removeEventListener("keydown", escape);
+  }, [panel]);
 
   return (
     <div id="tray-wrap" ref={wrapRef}>
@@ -273,20 +189,18 @@ export function Tools({
         </button>
       </div>
       {ink != null && (
-        <div id={inkId} class={`tray-bar${inkOpen ? " open" : ""}`} ref={barRef}>
+        <div id={inkId} class={`tray-bar${panel === "ink" ? " open" : ""}`} ref={barRef}>
           <BrushControls brush={ink} />
         </div>
       )}
-      {children}
-      <div class="tray-foot" />
-      <SlotMenu
-        id={slotId}
-        open={panel === "slot"}
-        focus={keyed}
-        anchor={() => slotRef.current}
-        onClose={close}
-      >
-        <div class="menu-items">
+      {panel === "slot" && (
+        <div
+          id={slotId}
+          class="tray-menu menu-items"
+          role="dialog"
+          aria-label="Tools"
+          ref={menuRef}
+        >
           {SLOT_TOOLS.map((t) => (
             <button
               key={t}
@@ -305,7 +219,9 @@ export function Tools({
             </button>
           ))}
         </div>
-      </SlotMenu>
+      )}
+      {children}
+      <div class="tray-foot" />
     </div>
   );
 }

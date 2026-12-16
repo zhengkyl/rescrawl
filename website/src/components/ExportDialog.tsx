@@ -1,7 +1,7 @@
 import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { blotTransition } from "../blot";
-import { useSelection } from "../context";
+import { useApp } from "../context";
 import { download } from "../download";
 import { type Encoded, encodeGif, encodeMp4 } from "../encode";
 import { encodePng, exportFrames, type Frames } from "../exportFrames";
@@ -87,7 +87,7 @@ const MOON = (
 );
 
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const selection = useSelection();
+  const selection = useApp().selection.value;
   const store = useStrokes();
   const all = store.strokes.value;
   const narrow = useNarrow();

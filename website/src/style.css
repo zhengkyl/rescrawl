@@ -719,26 +719,25 @@ button:not(:disabled, .tool):active,
   stroke-width: 3;
   stroke-linejoin: round;
 }
-/* above the tray; placed by Tools.tsx, gray on the white canvas like the other menus */
+/* above the tray and clear of the tools' tips */
 .tray-menu {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  border: none;
+  position: absolute;
+  bottom: calc(100% + 15px);
+  left: 0;
+  padding: 4px;
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
-  padding: 4px;
 }
-.tray-menu .menu-items .item {
+.tray-menu .item {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.tray-menu .menu-items button {
+.tray-menu button {
   min-width: 140px;
 }
-.tray-menu .menu-items [aria-pressed="true"] {
+.tray-menu [aria-pressed="true"] {
   background: var(--on);
 }
 /* On a phone the tray is as wide as the screen, to sit on
@@ -750,6 +749,9 @@ button:not(:disabled, .tool):active,
   }
   .rack {
     margin: 0 auto;
+  }
+  .tray-menu {
+    left: 8px;
   }
 }
 

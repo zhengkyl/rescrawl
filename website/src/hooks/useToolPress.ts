@@ -1,7 +1,7 @@
 import { type RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import type { TrayTool } from "../brushes";
-import { type Tool, useApp } from "../context";
+import type { Tool, TrayTool } from "../brushes";
+import { useApp } from "../context";
 import { keepTouches } from "./keepTouches";
 
 // px before a press is a drag

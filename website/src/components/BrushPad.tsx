@@ -1,4 +1,4 @@
-import { useComputed, useSignal } from "@preact/signals";
+import { useComputed } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Point } from "rescrawl";
@@ -7,9 +7,10 @@ import { inkBounds } from "../hitTest";
 import { useDrawing } from "../hooks/useDrawing";
 import { useGestures } from "../hooks/useGestures";
 import { useNarrow } from "../hooks/useNarrow";
+import { usePanZoom } from "../hooks/usePanZoom";
 import { type Nib, speedKnobs, startStroke } from "../ink";
 import { clamp } from "../math";
-import { drawInks, LiveInk } from "./drawInk";
+import { drawInks, LiveInk } from "./canvas/drawInk";
 import { Icon } from "./Icon";
 
 const MIN_ZOOM = 0.05;
@@ -50,9 +51,10 @@ export function BrushPad({
 }) {
   const narrow = useNarrow();
   const speed = speedKnobs.value;
-  const svgRef = useRef<SVGSVGElement>(null);
+  const view = usePanZoom({ min: MIN_ZOOM, max: MAX_ZOOM, centered: true });
+  const percent = useComputed(() => `${Math.round(view.zoom.value * 100)}%`);
   const [drawn, setDrawn] = useState<Input[]>([]);
-  const drawing = useDrawing(toContent);
+  const drawing = useDrawing(view.toContent);
   const busy = useComputed(() => drawing.live.value != null).value;
   const empty = drawn.length === 0;
   const inputs = empty && !busy ? SAMPLE : drawn;
@@ -76,65 +78,26 @@ export function BrushPad({
     [inputs, brush, speed],
   );
 
-  // screen px from the pad's middle to the origin
-  const panX = useSignal(0);
-  const panY = useSignal(0);
-  const zoom = useSignal(1);
-  const transform = useComputed(
-    () => `translate(${panX.value},${panY.value}) scale(${zoom.value})`,
-  );
-  const percent = useComputed(() => `${Math.round(zoom.value * 100)}%`);
-  const px = useComputed(() => 2 ** Math.round(Math.log2(zoom.value * devicePixelRatio)));
   function fit() {
-    const r = svgRef.current!.getBoundingClientRect();
-    const box = strokes.length > 0 ? inkBounds(strokes) : { x0: 0, y0: 0, x1: 0, y1: 0 };
-    const room = Math.min(
-      (r.width - 2 * FIT_PAD) / (box.x1 - box.x0),
-      (r.height - 2 * FIT_PAD) / (box.y1 - box.y0),
-    );
-    zoom.value = clamp(room, MIN_ZOOM, 1);
-    panX.value = (-(box.x0 + box.x1) / 2) * zoom.value;
-    panY.value = (-(box.y0 + box.y1) / 2) * zoom.value;
-  }
-
-  // screen px from the pad's middle
-  function fromMiddle(clientX: number, clientY: number) {
-    const r = svgRef.current!.getBoundingClientRect();
-    return { x: clientX - r.left - r.width / 2, y: clientY - r.top - r.height / 2 };
-  }
-  function toContent(clientX: number, clientY: number) {
-    const { x, y } = fromMiddle(clientX, clientY);
-    return { x: (x - panX.value) / zoom.value, y: (y - panY.value) / zoom.value };
+    if (strokes.length > 0) view.setView(view.fitted(inkBounds(strokes), FIT_PAD, 1));
   }
   // of the press
   const at = useRef({ pointer: "", zoom: 1 });
   const undo = () => setDrawn((drawn) => drawn.slice(0, -1));
   function clear() {
     setDrawn([]);
-    panX.value = 0;
-    panY.value = 0;
-    zoom.value = 1;
+    view.setView({ panX: 0, panY: 0, zoom: 1 });
   }
-  useGestures(svgRef, {
-    pan(dx, dy) {
-      panX.value += dx;
-      panY.value += dy;
-    },
-    zoomAt(clientX, clientY, factor) {
-      const { x, y } = fromMiddle(clientX, clientY);
-      const next = clamp(zoom.value * factor, MIN_ZOOM, MAX_ZOOM);
-      const k = next / zoom.value;
-      panX.value = x - (x - panX.value) * k;
-      panY.value = y - (y - panY.value) * k;
-      zoom.value = next;
-    },
+  useGestures(view.svgRef, {
+    pan: view.pan,
+    zoomAt: view.zoomAt,
     onTap: (fingers) => {
       if (fingers === 2) undo();
     },
     press: {
       down(e) {
         if (brush == null) return;
-        at.current = { pointer: e.pointerType, zoom: Math.round(zoom.value * 100) / 100 };
+        at.current = { pointer: e.pointerType, zoom: Math.round(view.zoom.value * 100) / 100 };
         drawing.start(e, nibOf(brush, at.current.pointer, at.current.zoom));
       },
       move: drawing.move,
@@ -157,12 +120,12 @@ export function BrushPad({
 
   return (
     <div class="pad">
-      <svg id="brush-pad" ref={svgRef} aria-label="Test pad">
+      <svg id="brush-pad" ref={view.svgRef} aria-label="Test pad">
         {/* its origin is the pad's middle at any size */}
         <svg x="50%" y="50%" overflow="visible">
-          <g transform={transform}>
-            {drawInks(strokes, px, (ink) => ink)}
-            <LiveInk live={drawing.live} px={px} />
+          <g transform={view.transform}>
+            {drawInks(strokes, view.inkPx, (ink) => ink)}
+            <LiveInk live={drawing.live} px={view.inkPx} />
           </g>
         </svg>
         {brush == null && (

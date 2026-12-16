@@ -1,16 +1,20 @@
 import type { RefObject } from "preact";
 import { useEffect } from "preact/hooks";
-import { useApp } from "../context";
+import { useOutsidePress } from "./useOutsidePress";
 
 // px to the screen edges
 const EDGE = 8;
 // and to the button
 const GAP = 6;
 
-// light dismiss waits for pointerup
-// close on pointerdown, before a stroke starts
+// places the menu by its button, and closes it sooner than
+// light dismiss, which waits for pointerup
 export function usePopoverMenu(popover: RefObject<HTMLElement>, button: RefObject<HTMLElement>) {
-  const { closingPress } = useApp();
+  useOutsidePress(
+    [popover, button],
+    () => popover.current?.matches(":popover-open") ?? false,
+    () => popover.current?.hidePopover(),
+  );
   useEffect(() => {
     const menu = popover.current;
     if (menu == null) return;
@@ -31,18 +35,7 @@ export function usePopoverMenu(popover: RefObject<HTMLElement>, button: RefObjec
         menu.style.top = `${Math.max(EDGE, top)}px`;
       });
     };
-    const dismiss = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (!menu.matches(":popover-open")) return;
-      if (menu.contains(target) || button.current?.contains(target)) return;
-      menu.hidePopover();
-      closingPress.current = e;
-    };
     menu.addEventListener("beforetoggle", place);
-    document.addEventListener("pointerdown", dismiss, true);
-    return () => {
-      menu.removeEventListener("beforetoggle", place);
-      document.removeEventListener("pointerdown", dismiss, true);
-    };
+    return () => menu.removeEventListener("beforetoggle", place);
   }, []);
 }

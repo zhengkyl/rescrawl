@@ -1,11 +1,13 @@
 import { signal } from "@preact/signals";
-import type { Tool } from "./context";
 import { type BrushKnobs, PRESET_KNOBS } from "./ink";
 import { clamp } from "./math";
 import { prefs } from "./prefs";
 import { savedSignal } from "./storage";
 import { type Preset, PRESET_LOOKS } from "./stroke";
 import type { BrushArt } from "./toolArts";
+
+// a number is a brush's id
+export type Tool = number | "select" | "eraser" | "hand";
 
 // A brush in the tray. It draws new strokes, finished
 // ones keep what it made.

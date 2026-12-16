@@ -1,10 +1,10 @@
 import type { ReadonlySignal } from "@preact/signals";
 import type { ComponentChildren, VNode } from "preact";
 import { useId } from "preact/hooks";
-import { union } from "../box";
-import { boxOf, pathOf } from "../ink";
-import type { Stroke } from "../stroke";
-import { inkRuns, type Noise, noiseOf, SEED, SHIFT_X, SHIFT_Y } from "../texture";
+import { union } from "../../box";
+import { boxOf, pathOf } from "../../ink";
+import type { Stroke } from "../../stroke";
+import { inkRuns, type Noise, noiseOf, SEED, SHIFT_X, SHIFT_Y } from "../../texture";
 
 // `px`: device px a drawing px, read when it's textured
 export function drawInk(stroke: Stroke, key: string | number, px: ReadonlySignal<number>) {
