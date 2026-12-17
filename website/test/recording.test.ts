@@ -109,7 +109,7 @@ test("a file that isn't a recording is refused, with the line", () => {
   assert.throws(() => read("# size=0"), /size/);
   assert.throws(() => read("# dpr=0"), /dpr/);
   assert.throws(() => read("1,2,3,0.5;0,0,16,4096"), /pressure/);
-  assert.throws(() => read("# brush=crayon"), /brush/);
+  assert.throws(() => read("# brush=sponge"), /brush/);
   assert.throws(() => read('# color="><script>'), /color/);
 });
 

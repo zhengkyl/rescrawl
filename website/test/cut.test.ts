@@ -81,7 +81,7 @@ test("a dot grows in place", () => {
     { x: 5, y: 5, t: 0 },
     { x: 5, y: 5, t: 500 },
   ]);
-  const at = replayOf(dot.nodes, makeWidths()(dot));
+  const at = replayOf(dot.nodes, makeWidths({ pooling: 1.5 })(dot));
   const [early, late] = [100, 400].map((time) => cutAt(at, time));
   assert.deepEqual(early.nodes, dot.nodes);
   assert.ok(finalWidth(early.widths![0]) < finalWidth(late.widths![0]));
