@@ -40,6 +40,7 @@ const dot: Stroke = {
   size: 16,
   color: "#000000",
   texture: { size: 0.6, shift: 0.5, octaves: 5 },
+  behind: true,
   zoom: 1,
 };
 // off the grid, so rounding could add up
@@ -64,6 +65,7 @@ function close(got: Stroke[], want: Stroke[]) {
     const b = want[i];
     assert.deepEqual([a.size, a.color, a.zoom], [b.size, b.color, b.zoom]);
     assert.deepEqual(a.texture, b.texture);
+    assert.equal(a.behind, b.behind);
     const px = 0.01 / b.zoom + 1e-6;
     assert.equal(a.nodes.length, b.nodes.length);
     a.nodes.forEach((n, j) => {
@@ -122,6 +124,7 @@ test("a file that isn't a drawing is refused, with the line", () => {
   for (const texture of ["1,1", "1,1,1,1", "0,1,1", "1,-1,1", "1,1,1.5", "1,1,9", "a"]) {
     assert.throws(() => read(`${style} texture=${texture}`), /line 2/, texture);
   }
+  assert.throws(() => read(`${style} layer=1`), /line 2.*layer/);
   assert.throws(() => read(node), /line 2.*above/);
 
   assert.throws(() => read(style, "hello"), /line 3.*numbers/);

@@ -196,6 +196,12 @@ function BrushTab({ brush }: { brush: Brush }) {
   return (
     <>
       <ArtPicker brush={brush} />
+      <Switch
+        label="Draw behind"
+        title="New strokes go under the ones drawn without this"
+        on={knobs.behind}
+        onChange={(behind) => set({ behind })}
+      />
       <section>
         <h2>Width</h2>
         <Slider

@@ -28,6 +28,8 @@ export type BrushKnobs = Omit<CurveOptions, "zoom"> & {
   taper: number;
   pooling: number;
   texture: InkTexture | null;
+  // draws under the strokes in front
+  behind: boolean;
 };
 
 // how speed turns to pressure, for every brush
@@ -102,6 +104,7 @@ export function startStroke({ size, color, zoom, pointer, knobs, speed }: Nib) {
     const stroke: Stroke = { id, nodes: fromCubics(curve.nodes), size, color, zoom };
     if (widths != null) stroke.widths = widths(curve, tolerance);
     if (knobs.texture != null) stroke.texture = knobs.texture;
+    if (knobs.behind) stroke.behind = true;
     return { stroke, samples: curve.samples };
   }
   return {

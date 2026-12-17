@@ -5,7 +5,7 @@ import { type InkTexture, newId, type Stroke, type StrokeNode } from "./stroke.t
 // .scrawl files, see ../scrawl-format.md
 //
 //   # scrawl 2
-//   # size=16 color=#000000 zoom=1[ texture=size,shift,octaves]
+//   # size=16 color=#000000 zoom=1[ texture=size,shift,octaves][ layer=-1]
 //   x,y,t,inX,inY,outX,outY[,dur][,c];…
 //   ~place,width[,ms,width]…;…
 
@@ -36,6 +36,7 @@ export function toScrawl(strokes: Stroke[]): string {
       const { size, shift, octaves } = s.texture;
       next += ` texture=${size},${shift},${octaves}`;
     }
+    if (s.behind) next += " layer=-1";
     next += "\n";
     if (next !== style) out += next;
     style = next;
@@ -156,7 +157,7 @@ function readWidths(line: string, last: number, fail: Fail): WidthPoint[] {
 
 export function fromScrawl(text: string): Stroke[] {
   const strokes: Stroke[] = [];
-  let style: Pick<Stroke, "size" | "color" | "zoom" | "texture"> | null = null;
+  let style: Pick<Stroke, "size" | "color" | "zoom" | "texture" | "behind"> | null = null;
   let first = true;
   for (const [i, raw] of text.split("\n").entries()) {
     const line = raw.trim();
@@ -187,6 +188,11 @@ export function fromScrawl(text: string): Stroke[] {
       style = { size: positive("size"), color, zoom: positive("zoom") };
       const texture = values.get("texture");
       if (texture != null) style.texture = readTexture(texture, fail);
+      const layer = values.get("layer");
+      if (layer != null) {
+        if (layer !== "-1") fail(`layer "${layer}" isn't -1`);
+        style.behind = true;
+      }
       continue;
     }
     if (line.startsWith("~")) {

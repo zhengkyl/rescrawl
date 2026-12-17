@@ -10,7 +10,7 @@ import { type Nib, speedKnobs } from "../../ink";
 import type { XY } from "../../math";
 import { prefs } from "../../prefs";
 import { keepInput } from "../../recentInput";
-import { pauseOffsets, type Stroke } from "../../stroke";
+import { layersOf, pauseOffsets, type Stroke } from "../../stroke";
 import { useStrokes } from "../../strokeStore";
 import { drawInk, drawInks, LiveInk } from "./drawInk";
 import { ERASER_PX, EraserTrail, useErase } from "./erase";
@@ -58,6 +58,28 @@ function InkBand({
         );
       })}
     </g>
+  );
+}
+
+// a new stroke re-renders one band
+function InkLayer({ strokes, ...rest }: Parameters<typeof InkBand>[0]) {
+  const bandsRef = useRef<Stroke[][]>([]);
+  const bands = useMemo(() => {
+    const next: Stroke[][] = [];
+    for (let i = 0; i < strokes.length; i += INK_CHUNK) {
+      const chunk = strokes.slice(i, i + INK_CHUNK);
+      const old = bandsRef.current[next.length];
+      next.push(old && sameStrokes(old, chunk) ? old : chunk);
+    }
+    bandsRef.current = next;
+    return next;
+  }, [strokes]);
+  return (
+    <>
+      {bands.map((band, i) => (
+        <InkBand key={i} strokes={band} {...rest} />
+      ))}
+    </>
   );
 }
 
@@ -199,7 +221,7 @@ export function Canvas() {
   // debug mode's scrubber fades the selected strokes
   const scrubbing = useComputed(() => scrub.value != null).value;
   // a drag moves the selected strokes' ink, or the
-  // reshaped one's, into the group over the bands
+  // reshaped one's, into a group over its layer
   const ghosted = useMemo(() => {
     const hidden = dragging || reshaping;
     const opacity = hidden ? 0 : GHOST_OPACITY;
@@ -211,18 +233,14 @@ export function Canvas() {
     return m == null ? undefined : `translate(${m.x} ${m.y})`;
   });
   const bounds = useMemo(() => (selected.length === 0 ? null : inkBounds(selected)), [selected]);
-  // a new stroke re-renders one band
-  const bandsRef = useRef<Stroke[][]>([]);
-  const bands = useMemo(() => {
-    const next: Stroke[][] = [];
-    for (let i = 0; i < strokes.length; i += INK_CHUNK) {
-      const chunk = strokes.slice(i, i + INK_CHUNK);
-      const old = bandsRef.current[next.length];
-      next.push(old && sameStrokes(old, chunk) ? old : chunk);
-    }
-    bandsRef.current = next;
-    return next;
-  }, [strokes]);
+  const layers = useMemo(() => layersOf(strokes), [strokes]);
+  // the stroke being drawn or reshaped, in its layer
+  const liveIn = (behind: boolean) =>
+    useComputed(() => {
+      const s = drawing.live.value ?? draft.value;
+      return !s?.behind === behind ? null : s;
+    });
+  const lives = [liveIn(true), liveIn(false)];
 
   // a finger doesn't hover
   function trackPointer(e: PointerEvent | null) {
@@ -249,30 +267,23 @@ export function Canvas() {
       onDragStart={(e) => e.preventDefault()}
     >
       <g transform={view.transform}>
-        {bands.map((band, i) => (
-          <InkBand
-            key={i}
-            strokes={band}
-            erasing={eraser.erasing}
-            ghosted={ghosted}
-            px={view.inkPx}
-          />
+        {layers.map((layer, i) => (
+          <g key={i}>
+            <InkLayer strokes={layer} erasing={eraser.erasing} ghosted={ghosted} px={view.inkPx} />
+            <LiveInk live={lives[i]} px={view.inkPx} />
+            {dragging && (
+              <g transform={shift} opacity={scrubbing ? GHOST_OPACITY : undefined}>
+                {layersOf(selected)[i].map((s) => drawInk(s, s.id, view.inkPx))}
+              </g>
+            )}
+          </g>
         ))}
-        <LiveInk live={drawing.live} px={view.inkPx} />
         <g transform={shift}>
           {editing ? (
-            <>
-              <LiveInk live={draft} px={view.inkPx} />
-              <EditOverlay stroke={selected[0]} draft={draft} zoom={view.zoom} />
-            </>
+            <EditOverlay stroke={selected[0]} draft={draft} zoom={view.zoom} />
           ) : (
             <>
               {bounds != null && <SelectionBox box={bounds} zoom={view.zoom} />}
-              {dragging && (
-                <g opacity={scrubbing ? GHOST_OPACITY : undefined}>
-                  {selected.map((s) => drawInk(s, s.id, view.inkPx))}
-                </g>
-              )}
               {selected.map((s, k) => (
                 <Inspect
                   key={s.id}

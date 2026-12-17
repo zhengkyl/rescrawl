@@ -30,6 +30,7 @@ Blank lines are ignored.
 - `color`: `#rrggbb`
 - `zoom`: canvas zoom when drawn. Sets the precision, not the scale.
 - `texture`: `size,shift,octaves`, see [Texture](#texture). Optional, experimental.
+- `layer`: `-1` paints the strokes under those without a layer, also earlier ones. Optional.
 
 ## Stroke
 
@@ -109,7 +110,7 @@ Absolute values are rounded before taking differences, so errors don't accumulat
 Rejected with the line number:
 
 - missing or wrong first line
-- missing or invalid style, or a texture with over 8 octaves
+- missing or invalid style, a texture with over 8 octaves, or a `layer` other than `-1`
 - non-numeric or missing values
 - `t`, `at` or `ms` going backwards, or a negative `dur`
 - `at` past the last node

@@ -12,6 +12,8 @@ export type Stroke = {
   color: string;
   // none for plain ink
   texture?: InkTexture;
+  // in the layer painted under the other strokes
+  behind?: boolean;
   // the view's when it was drawn, for how finely
   // it's drawn and saved
   zoom: number;
@@ -49,15 +51,24 @@ export const strokeEnd = (s: Stroke): number => {
   return last.t + last.dur;
 };
 
+// the layer behind, then the one in front
+export const layersOf = (strokes: Stroke[]): Stroke[][] => [
+  strokes.filter((s) => s.behind),
+  strokes.filter((s) => !s.behind),
+];
+export const inPaintOrder = (strokes: Stroke[]): Stroke[] => layersOf(strokes).flat();
+
 // ms cut from before each stroke by capping pauses
 export function pauseOffsets(strokes: Stroke[], maxPause: number): number[] {
   const offsets: number[] = [];
-  let offset = strokes.length > 0 ? strokeStart(strokes[0]) : 0;
+  // the paint order can differ from the drawing order
+  const drawn = [...strokes.entries()].sort(([, a], [, b]) => strokeStart(a) - strokeStart(b));
+  let offset = drawn.length > 0 ? strokeStart(drawn[0][1]) : 0;
   let last = offset;
-  for (const s of strokes) {
+  for (const [i, s] of drawn) {
     offset += Math.max(0, strokeStart(s) - last - maxPause);
     last = Math.max(last, strokeEnd(s));
-    offsets.push(offset);
+    offsets[i] = offset;
   }
   return offsets;
 }

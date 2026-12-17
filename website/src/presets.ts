@@ -37,6 +37,7 @@ const DEFAULT_KNOBS: BrushKnobs = {
   taper: OUTLINE_DEFAULTS.taper,
   pooling: OUTLINE_DEFAULTS.pooling,
   texture: null,
+  behind: false,
 };
 
 export const presetKnobs = (preset: Preset): BrushKnobs => ({

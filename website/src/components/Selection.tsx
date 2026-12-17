@@ -11,6 +11,7 @@ import { writeRecordings } from "../recording";
 import type { Stroke } from "../stroke";
 import { pauseOffsets, strokeEnd, strokeStart } from "../stroke";
 import { useStrokes } from "../strokeStore";
+import { Switch } from "./Controls";
 import { TrayDrawer } from "./Drawer";
 import { Timeline } from "./Timeline";
 import "./selection.css";
@@ -248,6 +249,12 @@ export function Selection() {
     if (changing.size === 0) return;
     store.replace(store.strokes.peek().map((s) => (changing.has(s) ? { ...s, ...patch } : s)));
   }
+  // on top of the layer they move to
+  function changeLayer(behind: boolean) {
+    const moved = new Set(strokes.filter((s) => !s.behind === behind));
+    const others = store.strokes.peek().filter((s) => !moved.has(s));
+    store.replace([...others, ...[...moved].map((s) => ({ ...s, behind }))]);
+  }
   const size = common(strokes, (s) => s.size);
   // one slice of the swatch for each color
   const colors = [...new Set(strokes.map((s) => s.color))];
@@ -286,6 +293,12 @@ export function Selection() {
           />
         </label>
       </div>
+      <Switch
+        label="Behind"
+        title="Put the selected strokes under the ones in front"
+        on={strokes.every((s) => s.behind)}
+        onChange={changeLayer}
+      />
       {strokes.length === 1 && <CurveEdit stroke={strokes[0]} />}
       {debug && (
         <>

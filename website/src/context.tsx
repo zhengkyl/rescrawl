@@ -17,7 +17,7 @@ type AppContextValue = {
   sizePreview: Signal<number | null>;
   tool: Tool;
   setTool: (tool: Tool) => void;
-  // the strokes selected, in drawing order
+  // the strokes selected, in paint order
   selection: ReadonlySignal<Stroke[]>;
   // also stops editing nodes
   select: (ids: Iterable<number>) => void;

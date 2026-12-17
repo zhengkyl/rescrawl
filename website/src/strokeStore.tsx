@@ -4,14 +4,14 @@ import { createContext } from "preact";
 import { useContext, useMemo } from "preact/hooks";
 import { NO_OVERRIDES, overrides } from "./exportOverrides";
 import { fromScrawl, toScrawl } from "./scrawl";
-import type { Stroke } from "./stroke";
+import { inPaintOrder, type Stroke } from "./stroke";
 
 const STROKES_STORAGE_KEY = "rescrawl-strokes-2";
 
 const MAX_UNDO = 200;
 
 function createStrokeStore(initial: Stroke[]) {
-  const strokes = signal(initial);
+  const strokes = signal(inPaintOrder(initial));
   const past = signal<Stroke[][]>([]);
   const future = signal<Stroke[][]>([]);
 
@@ -21,10 +21,11 @@ function createStrokeStore(initial: Stroke[]) {
       if (strokes.value.length === 0) overrides.value = NO_OVERRIDES;
       past.value = [...past.value, strokes.value].slice(-MAX_UNDO);
       future.value = [];
-      strokes.value = next;
+      strokes.value = inPaintOrder(next);
     });
   }
 
+  // on top of its layer
   function append(stroke: Stroke) {
     replace([...strokes.value, stroke]);
   }
